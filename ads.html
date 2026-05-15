@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="tr">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>EvolutionAI v0.0.1 | Dashboard</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&amp;family=Geist:wght@400;600&amp;family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet" />
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "outline": "#849495",
+                        "surface": "#131313",
+                        "on-secondary-container": "#fff6fc",
+                        "on-error-container": "#ffdad6",
+                        "on-tertiary-container": "#106f00",
+                        "on-error": "#690005",
+                        "surface-container-low": "#1c1b1b",
+                        "surface-tint": "#00dbe7",
+                        "on-secondary": "#520072",
+                        "error": "#ffb4ab",
+                        "secondary": "#ebb2ff",
+                        "on-primary": "#00363a",
+                        "background": "#131313",
+                        "secondary-fixed-dim": "#ebb2ff",
+                        "surface-container-highest": "#353534",
+                        "on-tertiary-fixed-variant": "#095300",
+                        "tertiary-fixed": "#79ff5b",
+                        "inverse-on-surface": "#313030",
+                        "surface-dim": "#131313",
+                        "primary": "#e1fdff",
+                        "on-background": "#e5e2e1",
+                        "surface-container-high": "#2a2a2a",
+                        "on-surface": "#e5e2e1",
+                        "secondary-fixed": "#f8d8ff",
+                        "primary-container": "#00f2ff",
+                        "on-primary-fixed": "#002022",
+                        "inverse-surface": "#e5e2e1",
+                        "on-tertiary-fixed": "#022100",
+                        "error-container": "#93000a",
+                        "inverse-primary": "#00696f",
+                        "outline-variant": "#3a494b",
+                        "on-secondary-fixed": "#320047",
+                        "on-surface-variant": "#b9cacb",
+                        "primary-fixed-dim": "#00dbe7",
+                        "on-primary-container": "#006a71",
+                        "on-primary-fixed-variant": "#004f54",
+                        "surface-container": "#201f1f",
+                        "primary-fixed": "#74f5ff",
+                        "on-secondary-fixed-variant": "#74009f",
+                        "tertiary": "#e4ffd6",
+                        "tertiary-container": "#34fc0d",
+                        "surface-bright": "#3a3939",
+                        "surface-container-lowest": "#0e0e0e",
+                        "surface-variant": "#353534",
+                        "secondary-container": "#b600f8",
+                        "tertiary-fixed-dim": "#2ae500",
+                        "on-tertiary": "#053900"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "unit": "8px",
+                        "container-max": "1440px",
+                        "margin-desktop": "64px",
+                        "margin-mobile": "16px",
+                        "gutter": "24px"
+                    },
+                    "fontFamily": {
+                        "body-lg": ["Geist"],
+                        "metric-glow": ["Sora"],
+                        "label-sm": ["Geist"],
+                        "display-lg": ["Sora"],
+                        "headline-md": ["Sora"],
+                        "display-lg-mobile": ["Sora"],
+                        "headline-lg": ["Sora"],
+                        "body-md": ["Geist"]
+                    },
+                    "fontSize": {
+                        "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }],
+                        "metric-glow": ["48px", { "lineHeight": "56px", "fontWeight": "700" }],
+                        "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+                        "display-lg": ["64px", { "lineHeight": "72px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "display-lg-mobile": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+                    }
+                },
+            },
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0e0e0e;
+            color: #e5e2e1;
+            overflow-x: hidden;
+        }
+
+        .glass-panel {
+            background: rgba(20, 20, 20, 0.4);
+            backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8);
+        }
+
+        .glass-stroke {
+            border: 1px solid transparent;
+            background-image: linear-gradient(rgba(20, 20, 20, 0.4), rgba(20, 20, 20, 0.4)), linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05));
+            background-origin: border-box;
+            background-clip: padding-box, border-box;
+        }
+
+        .neon-glow-primary {
+            filter: drop-shadow(0 0 8px rgba(0, 219, 231, 0.4));
+        }
+
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+
+        .chart-gradient-cyan {
+            background: linear-gradient(to bottom, rgba(0, 242, 255, 0.15), transparent);
+        }
+
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #3a494b;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+
+<body class="font-body-md antialiased">
+    <!-- Top Navigation / Header -->
+    <header
+        class="fixed top-0 left-0 w-full z-50 glass-panel h-20 flex items-center px-margin-desktop justify-between border-b border-white/10">
+        <div class="flex items-center gap-6">
+            <div class="flex flex-col">
+                <h1
+                    class="font-display-lg text-headline-md bg-gradient-to-r from-primary via-secondary to-tertiary bg-clip-text text-transparent">
+                    EvolutionAI v0.0.1</h1>
+                <p class="font-label-sm text-[10px] text-outline uppercase tracking-[0.2em]">Kuark SLM • RX 6650 XT /
+                    ROCm 7.2 / FP16</p>
+            </div>
+            <div class="flex gap-2">
+                <span
+                    class="px-3 py-1 rounded-full text-[10px] font-bold bg-primary-container/10 border border-primary-container/40 text-primary-container">v0_genesis</span>
+                <span
+                    class="px-3 py-1 rounded-full text-[10px] font-bold bg-tertiary-container/10 border border-tertiary-container/40 text-tertiary-container">STEADY</span>
+                <span
+                    class="px-3 py-1 rounded-full text-[10px] font-bold bg-secondary-container/10 border border-secondary-container/40 text-secondary-container">turnuva
+                    0</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <div class="flex gap-2 mr-6 text-on-surface-variant font-medium text-sm">
+                <span class="hover:text-primary cursor-pointer transition-colors">Evolution Tree</span>
+                <span class="hover:text-primary cursor-pointer transition-colors">Diagnostics</span>
+                <span class="hover:text-primary cursor-pointer transition-colors">Hardware</span>
+                <span class="hover:text-primary cursor-pointer transition-colors">Logs</span>
+            </div>
+            <button class="material-symbols-outlined p-2 hover:bg-white/5 rounded-full transition-all">memory</button>
+            <button
+                class="material-symbols-outlined p-2 hover:bg-white/5 rounded-full transition-all">notifications_active</button>
+            <button
+                class="material-symbols-outlined p-2 hover:bg-white/5 rounded-full transition-all">account_circle</button>
+        </div>
+    </header>
+    <main class="pt-24 pb-12 px-margin-desktop max-w-container-max mx-auto space-y-gutter">
+        <!-- Master Control Bar -->
+        <section class="glass-panel p-4 flex items-center justify-between rounded-xl">
+            <div class="flex gap-4">
+                <button
+                    class="flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-primary-container to-secondary-container text-on-primary font-bold rounded-lg hover:brightness-110 active:scale-95 transition-all shadow-[0_0_20px_rgba(0,219,231,0.3)]">
+                    <span class="material-symbols-outlined">play_arrow</span>
+                    <span>Evrim Eğitimini Başlat</span>
+                </button>
+                <button
+                    class="flex items-center gap-2 px-8 py-3 bg-white/5 border border-white/10 text-on-surface font-bold rounded-lg hover:bg-error/10 hover:border-error/40 transition-all">
+                    <span class="material-symbols-outlined">stop</span>
+                    <span>Durdur</span>
+                </button>
+            </div>
+            <div class="flex items-center gap-3 pr-4">
+                <div class="w-2 h-2 rounded-full bg-outline animate-pulse"></div>
+                <span class="font-label-sm text-outline uppercase tracking-wider">Durum: <span
+                        class="text-on-surface-variant">eğitim çalışmıyor</span></span>
+            </div>
+        </section>
+        <!-- Status Strip -->
+        <section class="grid grid-cols-9 gap-4">
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">Step</span>
+                <span class="font-metric-glow text-[20px] text-primary">0%</span>
+            </div>
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">ETA</span>
+                <span class="font-label-sm text-on-surface">elapsed</span>
+            </div>
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">Train Loss</span>
+                <span class="font-label-sm text-on-surface">best: --</span>
+            </div>
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">Val Loss</span>
+                <span class="font-label-sm text-on-surface">best: --</span>
+            </div>
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">Throughput</span>
+                <span class="font-label-sm text-on-surface">best: --</span>
+            </div>
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">Plato Signal</span>
+                <span class="material-symbols-outlined text-outline">analytics</span>
+            </div>
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">SkyLadder</span>
+                <span class="material-symbols-outlined text-outline">vertical_align_top</span>
+            </div>
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">Params</span>
+                <span class="font-label-sm text-on-surface">init: 12.4M</span>
+            </div>
+            <div class="glass-panel p-4 rounded-xl flex flex-col justify-between h-24 glass-stroke">
+                <span class="font-label-sm text-outline">Last Winner</span>
+                <span class="font-label-sm text-on-surface text-secondary">None</span>
+            </div>
+        </section>
+        <!-- Main Dashboard: Grid of Charts -->
+        <section class="grid grid-cols-12 gap-gutter">
+            <!-- Large Main Chart -->
+            <div class="col-span-8 glass-panel p-6 rounded-2xl glass-stroke min-h-[400px] flex flex-col">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="font-headline-md text-primary flex items-center gap-2">
+                        <span class="material-symbols-outlined">legend_toggle</span> Loss (nat) &amp; Perplexity
+                    </h3>
+                    <div class="flex gap-2">
+                        <span class="flex items-center gap-1 font-label-sm text-primary-container"><span
+                                class="w-2 h-2 rounded-full bg-primary-container"></span> Training</span>
+                        <span class="flex items-center gap-1 font-label-sm text-secondary-container"><span
+                                class="w-2 h-2 rounded-full bg-secondary-container"></span> Validation</span>
+                    </div>
+                </div>
+                <div class="flex-grow relative overflow-hidden bg-black/20 rounded-lg border border-white/5">
+                    <svg class="w-full h-full p-4" viewbox="0 0 800 300">
+                        <path class="neon-glow-primary" d="M0,150 Q100,100 200,180 T400,120 T600,200 T800,50"
+                            fill="none" stroke="#00f2ff" stroke-width="2"></path>
+                        <path d="M0,150 Q100,100 200,180 T400,120 T600,200 T800,50 L800,300 L0,300 Z"
+                            fill="url(#grad1)"></path>
+                        <path d="M0,200 Q150,220 300,180 T500,150 T800,100" fill="none" stroke="#b600f8"
+                            stroke-width="2"></path>
+                        <defs>
+                            <lineargradient id="grad1" x1="0%" x2="0%" y1="0%" y2="100%">
+                                <stop offset="0%" style="stop-color:#00f2ff;stop-opacity:0.2"></stop>
+                                <stop offset="100%" style="stop-color:#00f2ff;stop-opacity:0"></stop>
+                            </lineargradient>
+                        </defs>
+                    </svg>
+                </div>
+            </div>
+            <!-- Secondary Charts Column -->
+            <div class="col-span-4 flex flex-col gap-gutter">
+                <div class="glass-panel p-4 rounded-xl glass-stroke flex-grow">
+                    <h4 class="font-label-sm text-outline mb-2 uppercase">Gradient (norm + scale, log y)</h4>
+                    <div class="h-32 bg-black/20 rounded border border-white/5 relative">
+                        <svg class="w-full h-full" viewbox="0 0 300 100">
+                            <polyline fill="none"
+                                points="0,80 30,75 60,85 90,60 120,70 150,50 180,55 210,40 240,45 270,30 300,35"
+                                stroke="#79ff5b" stroke-width="1.5"></polyline>
+                        </svg>
+                    </div>
+                </div>
+                <div class="glass-panel p-4 rounded-xl glass-stroke flex-grow">
+                    <h4 class="font-label-sm text-outline mb-2 uppercase">Throughput &amp; LR</h4>
+                    <div class="h-32 bg-black/20 rounded border border-white/5 relative">
+                        <svg class="w-full h-full" viewbox="0 0 300 100">
+                            <polyline fill="none" points="0,50 50,52 100,48 150,55 200,45 250,50 300,52"
+                                stroke="#e1fdff" stroke-width="1.5"></polyline>
+                        </svg>
+                    </div>
+                </div>
+            </div>
+        </section>
+        <!-- Evolution Tree Section -->
+        <section class="glass-panel rounded-2xl glass-stroke overflow-hidden relative min-h-[500px]">
+            <div class="absolute top-6 left-6 z-10">
+                <h3 class="font-headline-md text-primary">Evolutionary Tree Path</h3>
+                <p class="font-label-sm text-outline">Population: 128 | Generation: 42</p>
+            </div>
+            <div
+                class="absolute top-6 right-6 z-10 flex bg-surface-container/60 backdrop-blur-md rounded-lg border border-white/10 p-1">
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded">zoom_out</button>
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded">zoom_in</button>
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded">fit_screen</button>
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded">restart_alt</button>
+            </div>
+            <div class="absolute inset-0 flex items-center justify-center pointer-events-none opacity-40">
+                <img alt="Neural Graph" class="w-full h-full object-cover grayscale brightness-50 contrast-125"
+                    data-alt="A highly complex, detailed node-based neural network visualization featuring hundreds of interconnected points and glowing lines. The style is cinematic and technical with a dark obsidian background, deep blue and cyan neon light accents, and a sense of infinite mathematical depth. It looks like a high-end data visualization from a future-tech dashboard."
+                    src="https://lh3.googleusercontent.com/aida-public/AB6AXuCju1RavFIqHNGM_gImE95-s9cvfXSt3YrSE_8GdLW083MrglJUPMVErv-x9_RQGOfneA1BocNtqCLp87mVFCGs48ekIrJ22L48gWDJlqW6R7pXwbyDVgdGiRZgdCgA_7vCUio6rA1t8U6CuhOut5B4JzFuwGuY-bg-WMG8LI07OHSvuYzAh_GQhiaix2HtbfAdxgiA1XPceXBWHIjvZlJPtx3Eh1l2Z2uBTvi7SEmSkom_GxmNvTbs0e_tYEX04uXhi4VbMZaL5ag" />
+            </div>
+            <!-- Nodes (Simulated) -->
+            <div class="absolute inset-0 p-10 flex items-center justify-center">
+                <div class="relative w-full h-full">
+                    <div
+                        class="absolute top-1/2 left-1/4 w-4 h-4 rounded-full bg-primary-container shadow-[0_0_15px_#00f2ff] z-20">
+                    </div>
+                    <div
+                        class="absolute top-[45%] left-[35%] w-3 h-3 rounded-full bg-secondary shadow-[0_0_10px_#ebb2ff] z-20">
+                    </div>
+                    <div
+                        class="absolute top-[55%] left-[45%] w-3 h-3 rounded-full bg-tertiary-container shadow-[0_0_10px_#34fc0d] z-20">
+                    </div>
+                    <div class="absolute top-1/2 left-1/4 w-32 h-[1px] bg-primary/20 rotate-[15deg] origin-left"></div>
+                    <div class="absolute top-1/2 left-1/4 w-48 h-[1px] bg-primary/20 -rotate-[10deg] origin-left"></div>
+                </div>
+            </div>
+        </section>
+        <!-- Diagnostics (Tanılama) & Action Legend -->
+        <section class="grid grid-cols-12 gap-gutter">
+            <div class="col-span-9 glass-panel p-6 rounded-2xl glass-stroke">
+                <h3 class="font-headline-md text-primary mb-6 flex items-center gap-2">
+                    <span class="material-symbols-outlined">troubleshoot</span> Tanılama (Diagnostics)
+                </h3>
+                <div class="grid grid-cols-3 gap-6">
+                    <div>
+                        <h4 class="font-label-sm text-outline mb-4 uppercase tracking-widest">Per-layer sinyaller</h4>
+                        <div class="space-y-2">
+                            <div class="h-1 w-full bg-white/5 rounded-full overflow-hidden">
+                                <div class="h-full bg-primary w-2/3"></div>
+                            </div>
+                            <div class="h-1 w-full bg-white/5 rounded-full overflow-hidden">
+                                <div class="h-full bg-primary w-1/2"></div>
+                            </div>
+                            <div class="h-1 w-full bg-white/5 rounded-full overflow-hidden">
+                                <div class="h-full bg-primary w-3/4"></div>
+                            </div>
+                            <div class="h-1 w-full bg-white/5 rounded-full overflow-hidden">
+                                <div class="h-full bg-primary w-1/4"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <h4 class="font-label-sm text-outline mb-4 uppercase tracking-widest">Aksiyon ailesi dağılımı
+                        </h4>
+                        <div class="flex items-center justify-center">
+                            <div
+                                class="w-24 h-24 rounded-full border-8 border-primary/20 border-t-primary border-r-secondary border-b-tertiary">
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <h4 class="font-label-sm text-outline mb-4 uppercase tracking-widest">Veto sebepleri</h4>
+                        <ul class="text-[12px] space-y-1 font-mono text-on-surface-variant">
+                            <li>[0] GRAD_VANISH: 12%</li>
+                            <li>[1] DUP_DETECT: 4%</li>
+                            <li>[2] TOPOLOGY_ERR: 1%</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="col-span-3 glass-panel p-6 rounded-2xl glass-stroke">
+                <h4 class="font-label-sm text-outline mb-4 uppercase tracking-widest">Action Legend</h4>
+                <div class="flex flex-wrap gap-2">
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-white/10 bg-white/5 text-outline">no_op</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-primary-container/40 bg-primary-container/10 text-primary-container">atom_swap</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-primary/40 bg-primary/10 text-primary">atom</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-secondary-container/40 bg-secondary-container/10 text-secondary-container">micro</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-tertiary-container/40 bg-tertiary-container/10 text-tertiary-container">depth_add</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-error/40 bg-error/10 text-error">depth_remove</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-yellow-400/40 bg-yellow-400/10 text-yellow-400">dup</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-orange-400/40 bg-orange-400/10 text-orange-400">topology</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-pink-400/40 bg-pink-400/10 text-pink-400">width</span>
+                </div>
+            </div>
+        </section>
+        <!-- Tools Section -->
+        <section class="glass-panel p-6 rounded-2xl glass-stroke">
+            <h3 class="font-headline-md text-primary mb-6 flex items-center gap-2">
+                <span class="material-symbols-outlined">construction</span> Araçlar (Tools)
+            </h3>
+            <div class="grid grid-cols-4 gap-gutter">
+                <div class="space-y-3">
+                    <h5 class="font-label-sm text-outline border-b border-white/10 pb-2">Faz 0</h5>
+                    <button
+                        class="w-full text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm border border-white/10 transition-colors">ROCm
+                        Doğrula</button>
+                </div>
+                <div class="space-y-3">
+                    <h5 class="font-label-sm text-outline border-b border-white/10 pb-2">Faz 1</h5>
+                    <button
+                        class="w-full text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm border border-white/10 transition-colors">V0
+                        Smoke</button>
+                </div>
+                <div class="space-y-3">
+                    <h5 class="font-label-sm text-outline border-b border-white/10 pb-2">Faz 2</h5>
+                    <button
+                        class="w-full text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm border border-white/10 transition-colors">Tokenizer
+                        Doğrula</button>
+                    <div class="flex gap-2">
+                        <button
+                            class="flex-grow text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors">V0
+                            Veri Hazırla</button>
+                        <button
+                            class="flex-grow text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors">V1
+                            Veri Hazırla</button>
+                    </div>
+                    <button
+                        class="w-full text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm border border-white/10 transition-colors">Disk
+                        Durumu</button>
+                </div>
+                <div class="space-y-3">
+                    <h5 class="font-label-sm text-outline border-b border-white/10 pb-2">Faz 3</h5>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button
+                            class="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors">100-Step
+                            Smoke</button>
+                        <button
+                            class="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors">30000-Step
+                            Tam</button>
+                        <button
+                            class="px-4 py-2 bg-error/10 hover:bg-error/20 text-error rounded-lg text-[12px] border border-error/20 transition-colors">Durdur</button>
+                        <button
+                            class="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors">Disk
+                            Temizle</button>
+                    </div>
+                    <button
+                        class="w-full text-center px-4 py-2 bg-error-container/20 hover:bg-error-container/40 text-error font-bold rounded-lg text-sm border border-error/30 transition-all">Tüm
+                        Eğitimi Sıfırla</button>
+                </div>
+            </div>
+        </section>
+    </main>
+    <!-- Sidebar (Hidden visually but requested as part of navigation components) -->
+    <aside
+        class="fixed left-0 top-20 h-[calc(100vh-80px)] w-16 glass-panel border-r border-white/10 flex flex-col items-center py-6 gap-6 z-40">
+        <button
+            class="material-symbols-outlined text-primary p-2 bg-primary/10 rounded-lg border-r-4 border-primary">psychology</button>
+        <button class="material-symbols-outlined text-outline hover:text-primary transition-colors">hub</button>
+        <button
+            class="material-symbols-outlined text-outline hover:text-primary transition-colors">account_tree</button>
+        <button class="material-symbols-outlined text-outline hover:text-primary transition-colors">tune</button>
+        <button class="material-symbols-outlined text-outline hover:text-primary transition-colors">terminal</button>
+        <div class="mt-auto flex flex-col gap-6">
+            <button class="material-symbols-outlined text-outline hover:text-primary transition-colors">help</button>
+            <button
+                class="material-symbols-outlined text-outline hover:text-primary transition-colors">settings</button>
+        </div>
+    </aside>
+</body>
+
+</html>

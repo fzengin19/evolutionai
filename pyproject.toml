@@ -1,0 +1,26 @@
+[project]
+name = "evolutionai"
+version = "0.0.1"
+description = "Kuark-tabanlı evrimsel Türkçe SLM (RX 6650 XT 8GB / ROCm 7.2 / FP16)"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["mind*"]
+exclude = ["tests*", "scripts*", "docs*", "data*", "checkpoints*", "logs*", "tokenizer*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+markers = [
+    "unit: pure logic, no GPU, <1s",
+    "integration: multi-module, GPU optional, <10s",
+    "smoke: real training, GPU required, <60s",
+]
+addopts = "-ra --strict-markers"

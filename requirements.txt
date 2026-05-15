@@ -1,0 +1,32 @@
+# EvolutionAI bağımlılıkları
+#
+# torch / torchvision / torchaudio bu listede YOKTUR.
+# ROCm wheel olarak ayrıca kurulur (bkz. MIND_V2_MASTER_PLAN.md §3, Adım 6):
+#   .venv/bin/pip install --pre torch torchvision torchaudio \
+#       --index-url https://download.pytorch.org/whl/nightly/rocm7.2
+
+# Sayısal
+numpy<2
+safetensors
+
+# HuggingFace ekosistemi
+tokenizers          # Unigram tokenizer'ı yükleme (mevcut tokenizer/v2/)
+transformers        # PreTrainedTokenizerFast wrapper'ı
+datasets
+huggingface-hub
+
+# Yardımcı
+tqdm
+pyyaml
+psutil
+rich
+python-dotenv
+
+# Web server (Faz 14)
+fastapi
+uvicorn[standard]
+websockets
+
+# Test
+pytest>=7.0
+pytest-asyncio

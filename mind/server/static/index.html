@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="tr">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>EvolutionAI v0.0.1 | Dashboard</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&amp;family=Geist:wght@400;600&amp;family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap"
+        rel="stylesheet" />
+    <script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "outline": "#849495",
+                        "surface": "#131313",
+                        "on-secondary-container": "#fff6fc",
+                        "on-error-container": "#ffdad6",
+                        "on-tertiary-container": "#106f00",
+                        "on-error": "#690005",
+                        "surface-container-low": "#1c1b1b",
+                        "surface-tint": "#00dbe7",
+                        "on-secondary": "#520072",
+                        "error": "#ffb4ab",
+                        "secondary": "#ebb2ff",
+                        "on-primary": "#00363a",
+                        "background": "#131313",
+                        "secondary-fixed-dim": "#ebb2ff",
+                        "surface-container-highest": "#353534",
+                        "on-tertiary-fixed-variant": "#095300",
+                        "tertiary-fixed": "#79ff5b",
+                        "inverse-on-surface": "#313030",
+                        "surface-dim": "#131313",
+                        "primary": "#e1fdff",
+                        "on-background": "#e5e2e1",
+                        "surface-container-high": "#2a2a2a",
+                        "on-surface": "#e5e2e1",
+                        "secondary-fixed": "#f8d8ff",
+                        "primary-container": "#00f2ff",
+                        "on-primary-fixed": "#002022",
+                        "inverse-surface": "#e5e2e1",
+                        "on-tertiary-fixed": "#022100",
+                        "error-container": "#93000a",
+                        "inverse-primary": "#00696f",
+                        "outline-variant": "#3a494b",
+                        "on-secondary-fixed": "#320047",
+                        "on-surface-variant": "#b9cacb",
+                        "primary-fixed-dim": "#00dbe7",
+                        "on-primary-container": "#006a71",
+                        "on-primary-fixed-variant": "#004f54",
+                        "surface-container": "#201f1f",
+                        "primary-fixed": "#74f5ff",
+                        "on-secondary-fixed-variant": "#74009f",
+                        "tertiary": "#e4ffd6",
+                        "tertiary-container": "#34fc0d",
+                        "surface-bright": "#3a3939",
+                        "surface-container-lowest": "#0e0e0e",
+                        "surface-variant": "#353534",
+                        "secondary-container": "#b600f8",
+                        "tertiary-fixed-dim": "#2ae500",
+                        "on-tertiary": "#053900"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "unit": "8px",
+                        "container-max": "1440px",
+                        "margin-desktop": "64px",
+                        "margin-mobile": "16px",
+                        "gutter": "24px"
+                    },
+                    "fontFamily": {
+                        "body-lg": ["Geist"],
+                        "metric-glow": ["Sora"],
+                        "label-sm": ["Geist"],
+                        "display-lg": ["Sora"],
+                        "headline-md": ["Sora"],
+                        "display-lg-mobile": ["Sora"],
+                        "headline-lg": ["Sora"],
+                        "body-md": ["Geist"]
+                    },
+                    "fontSize": {
+                        "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }],
+                        "metric-glow": ["48px", { "lineHeight": "56px", "fontWeight": "700" }],
+                        "label-sm": ["12px", { "lineHeight": "16px", "letterSpacing": "0.08em", "fontWeight": "600" }],
+                        "display-lg": ["64px", { "lineHeight": "72px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }],
+                        "display-lg-mobile": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+                        "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }]
+                    }
+                },
+            },
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0e0e0e;
+            color: #e5e2e1;
+            overflow-x: hidden;
+        }
+
+        .glass-panel {
+            background: rgba(20, 20, 20, 0.4);
+            backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8);
+        }
+
+        .glass-stroke {
+            border: 1px solid transparent;
+            background-image: linear-gradient(rgba(20, 20, 20, 0.4), rgba(20, 20, 20, 0.4)), linear-gradient(135deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.05));
+            background-origin: border-box;
+            background-clip: padding-box, border-box;
+        }
+
+        .neon-glow-primary {
+            filter: drop-shadow(0 0 8px rgba(0, 219, 231, 0.4));
+        }
+
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+
+        .chart-gradient-cyan {
+            background: linear-gradient(to bottom, rgba(0, 242, 255, 0.15), transparent);
+        }
+
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #3a494b;
+            border-radius: 10px;
+        }
+    
+        .tree-host svg { user-select: none; }
+        .tnode-vertex { fill: #00dbe7; stroke: #fff; stroke-width: 1.5; }
+        .tnode-vertex-root { fill: #3fb950; }
+        .tnode-branch-stub { fill: #f85149; fill-opacity: 0.55; stroke: #30363d; stroke-width: 0.5; }
+        .tnode-branch-winner { fill: #3fb950; stroke: #fff; stroke-width: 1.2; }
+        .tnode-branch-vetoed { fill: #d29922; fill-opacity: 0.45; stroke: #30363d; stroke-width: 0.5; }
+        .tnode-branch-pending { fill: #00dbe7; fill-opacity: 0.35; stroke: #00dbe7; stroke-width: 1.0; animation: pulse-branch 1.1s ease-in-out infinite; }
+        .tnode-trunk { stroke: #3fb950; stroke-width: 2.2; fill: none; }
+        .tnode-branch-line { stroke: rgba(255,255,255,0.1); stroke-width: 1.5; fill: none; }
+        .tnode-branch-line.winner { stroke: #3fb950; stroke-width: 1.8; }
+        .tnode-branch-line.pending { stroke: #00dbe7; stroke-width: 1.4; stroke-dasharray: 3 3; animation: pulse-branch 1.1s ease-in-out infinite; }
+        .tnode-label { font-family: ui-monospace, Menlo, monospace; font-size: 11px; fill: #b9cacb; pointer-events: none; }
+        
+        .tnode-branch-stub.fam-atom_swap   { fill: #7d8590; }
+        .tnode-branch-stub.fam-atom        { fill: #58a6ff; }
+        .tnode-branch-stub.fam-micro       { fill: #2bd6c8; }
+        .tnode-branch-stub.fam-depth_add   { fill: #56d364; }
+        .tnode-branch-stub.fam-depth_remove{ fill: #f85149; }
+        .tnode-branch-stub.fam-dup         { fill: #a371f7; }
+        .tnode-branch-stub.fam-topology    { fill: #ff8c42; }
+        .tnode-branch-stub.fam-width       { fill: #ffd166; }
+        .tnode-branch-stub.fam-no_op       { fill: #4a525d; }
+        
+        @keyframes pulse-branch { 0%, 100% { opacity: 0.45; } 50% { opacity: 1.0; } }
+        
+        .signals-table table, .family-table table, .veto-table table { width: 100%; border-collapse: collapse; }
+        .signals-table th, .family-table th, .veto-table th { font-weight: 500; color: #b9cacb; text-align: left; padding: 0.15rem 0.4rem 0.25rem; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .signals-table td, .family-table td, .veto-table td { padding: 0.15rem 0.4rem; border-bottom: 1px dotted rgba(255,255,255,0.05); }
+        .signals-bar { display: inline-block; height: 6px; background: #00dbe7; border-radius: 3px; vertical-align: middle; margin-right: 0.3rem; }
+        
+        .fam-pill { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 9px; font-family: ui-monospace, Menlo, monospace; font-size: 0.72rem; color: #0e1116; font-weight: 600; margin-right: 0.25rem; }
+        .fam-pill.fam-atom_swap    { background: #7d8590; color: #fff; }
+        .fam-pill.fam-atom         { background: #58a6ff; }
+        .fam-pill.fam-micro        { background: #2bd6c8; }
+        .fam-pill.fam-depth_add    { background: #56d364; }
+        .fam-pill.fam-depth_remove { background: #f85149; color: #fff; }
+        .fam-pill.fam-dup          { background: #a371f7; color: #fff; }
+        .fam-pill.fam-topology     { background: #ff8c42; }
+        .fam-pill.fam-width        { background: #ffd166; }
+        .fam-pill.fam-no_op        { background: #4a525d; color: #aaa; }
+        
+        #app-container { transition: padding 0.3s ease; }
+        .fullscreen-tree { position: fixed !important; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 9999; background: #0e0e0e !important; padding: 0 !important; margin: 0 !important; border-radius: 0 !important; border: none !important; }
+
+        /* Tree node tooltip — Tailwind handles outer chrome; these style internal rows */
+        .tree-tooltip .tt-row { display: flex; gap: 0.6rem; justify-content: space-between; align-items: center; padding: 0.12rem 0; }
+        .tree-tooltip .tt-row .k { color: #b9cacb; font-weight: 500; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; }
+        .tree-tooltip .tt-row > span:not(.k):not(.fam-pill) { color: #e5e2e1; font-family: ui-monospace, Menlo, monospace; }
+        .tree-tooltip code { font-family: ui-monospace, Menlo, monospace; font-size: 0.72rem; color: #00dbe7; background: rgba(0, 219, 231, 0.08); padding: 0.05rem 0.35rem; border-radius: 3px; }
+        .tree-tooltip hr { border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 0.4em 0; }
+
+    </style>
+</head>
+
+<body class="font-body-md antialiased">
+    <!-- Top Navigation / Header -->
+    <header
+        class="fixed top-0 left-0 w-full z-50 glass-panel h-20 flex items-center px-margin-desktop justify-between border-b border-white/10">
+        <div class="flex items-center gap-6">
+            <div class="flex flex-col">
+                <h1
+                    class="font-display-lg text-headline-md bg-gradient-to-r from-primary via-secondary to-tertiary bg-clip-text text-transparent">
+                    EvolutionAI v0.0.1</h1>
+                <p class="font-label-sm text-[10px] text-outline uppercase tracking-[0.2em]">Kuark SLM • RX 6650 XT /
+                    ROCm 7.2 / FP16</p>
+            </div>
+            <div class="flex gap-2">
+                <span
+                    class="px-3 py-1 rounded-full text-[10px] font-bold bg-primary-container/10 border border-primary-container/40 text-primary-container" id="hdr-runname">v0_genesis</span>
+                <span
+                    class="px-3 py-1 rounded-full text-[10px] font-bold bg-tertiary-container/10 border border-tertiary-container/40 text-tertiary-container" id="hdr-phase">STEADY</span>
+                <span
+                    class="px-3 py-1 rounded-full text-[10px] font-bold bg-secondary-container/10 border border-secondary-container/40 text-secondary-container" id="hdr-tournaments">tournament 0</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <div class="flex gap-4 mr-2 text-on-surface-variant font-medium text-sm">
+                <a href="#tree" class="hover:text-primary cursor-pointer transition-colors">Evolution Tree</a>
+                <a href="#diagnostics" class="hover:text-primary cursor-pointer transition-colors">Diagnostics</a>
+            </div>
+        </div>
+    </header>
+    <main class="pt-24 pb-12 px-margin-desktop max-w-container-max mx-auto space-y-gutter">
+        <!-- Warmup Banner (hidden unless dataset cache warm-up active) -->
+        <section id="warmup-banner" class="glass-panel p-3 rounded-lg border border-yellow-400/40 bg-yellow-400/5 hidden items-center">
+            <span class="material-symbols-outlined text-yellow-400 mr-2">hourglass_top</span>
+            <span class="text-sm">Dataset warming up — page cache loading…</span>
+        </section>
+        <!-- Master Control Bar -->
+        <section class="glass-panel p-4 flex items-center justify-between rounded-xl">
+            <div class="flex gap-4">
+                <button id="btn-main-start"
+                    class="flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-[#008f97] to-primary text-[#0e0e0e] font-bold rounded-lg hover:brightness-110 active:scale-95 transition-all shadow-[0_0_20px_rgba(0,219,231,0.3)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 disabled:active:scale-100">
+                    <span class="material-symbols-outlined">play_arrow</span>
+                    <span>Start Evolution Training</span>
+                </button>
+                <button id="btn-main-stop"
+                    class="flex items-center gap-2 px-8 py-3 bg-white/5 border border-white/10 text-on-surface font-bold rounded-lg hover:bg-error/10 hover:border-error/40 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white/5 disabled:hover:border-white/10">
+                    <span class="material-symbols-outlined">stop</span>
+                    <span>Stop</span>
+                </button>
+            </div>
+            <div class="flex items-center gap-3 pr-4">
+                <div class="w-2 h-2 rounded-full bg-outline animate-pulse"></div>
+                <span class="font-label-sm text-outline uppercase tracking-wider">Status: <span class="text-on-surface-variant" id="main-train-status">training stopped</span></span>
+            </div>
+        </section>
+        <!-- Status Strip -->
+        <section class="grid grid-cols-5 gap-5">
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">Step</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">route</span>
+                </div>
+                <span class="font-metric-glow text-[22px] text-primary"><span id="s-step">0</span> <span id="s-pct" class="text-sm text-primary/70">0%</span></span>
+            </div>
+            
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">ETA</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">schedule</span>
+                </div>
+                <span class="font-label-sm text-on-surface text-[15px]"><span id="s-eta">--</span> <span class="text-outline">/</span> <span id="s-elapsed" class="text-sm text-on-surface-variant">--</span></span>
+            </div>
+            
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">Train Loss</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">trending_down</span>
+                </div>
+                <span class="font-label-sm text-on-surface text-[15px]"><span id="s-loss">--</span> <span id="s-loss-best" class="text-sm text-tertiary ml-1">--</span></span>
+            </div>
+            
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">Val Loss</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">monitoring</span>
+                </div>
+                <span class="font-label-sm text-on-surface text-[15px]"><span id="s-vloss">--</span> <span id="s-vloss-best" class="text-sm text-tertiary ml-1">--</span></span>
+            </div>
+            
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">Throughput</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">speed</span>
+                </div>
+                <span class="font-label-sm text-on-surface text-[15px]"><span id="s-tps">--</span> <span id="s-tps-best" class="text-sm text-tertiary ml-1">--</span></span>
+            </div>
+            
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">Plato Signal</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">analytics</span>
+                </div>
+                <span class="font-label-sm text-on-surface text-[15px]" id="s-plato">--</span>
+            </div>
+            
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">SkyLadder</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">vertical_align_top</span>
+                </div>
+                <div class="flex flex-col">
+                    <span class="font-label-sm text-on-surface text-[15px]" id="s-sky">--</span>
+                    <span class="text-xs text-outline" id="s-sky-sub">--</span>
+                </div>
+            </div>
+            
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">Params</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">memory</span>
+                </div>
+                <span class="font-label-sm text-on-surface text-[15px]"><span id="s-params">--</span> <span id="s-params-delta" class="text-sm text-tertiary ml-1">--</span></span>
+            </div>
+            
+            <div class="glass-panel p-5 rounded-xl flex flex-col justify-between h-28 glass-stroke transition-transform hover:scale-[1.02]">
+                <div class="flex items-center justify-between">
+                    <span class="font-label-sm text-outline uppercase tracking-wider">Last Winner</span>
+                    <span class="material-symbols-outlined text-[18px] text-outline opacity-40">emoji_events</span>
+                </div>
+                <span class="font-label-sm text-on-surface text-secondary text-[15px]" id="s-last-winner">None</span>
+            </div>
+        </section>
+        <!-- Main Dashboard: Grid of Charts -->
+        <section class="grid grid-cols-12 gap-gutter">
+            <!-- Large Main Chart -->
+            <div class="col-span-8 glass-panel p-6 rounded-2xl glass-stroke min-h-[400px] flex flex-col">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="font-headline-md text-primary flex items-center gap-2">
+                        <span class="material-symbols-outlined">legend_toggle</span> Loss (nat) &amp; Perplexity
+                    </h3>
+                    <div class="flex gap-2">
+                        <span class="flex items-center gap-1 font-label-sm text-primary-container"><span
+                                class="w-2 h-2 rounded-full bg-primary-container"></span> Training</span>
+                        <span class="flex items-center gap-1 font-label-sm text-secondary-container"><span
+                                class="w-2 h-2 rounded-full bg-secondary-container"></span> Validation</span>
+                    </div>
+                </div>
+                <div class="flex-grow relative bg-black/20 rounded-lg border border-white/5 flex">
+                    <div class="flex-1 min-h-[300px] relative p-2"><canvas id="chart-loss"></canvas></div>
+                    <div class="flex-1 min-h-[300px] relative p-2"><canvas id="chart-ppl"></canvas></div>
+                </div>
+            </div>
+            <!-- Secondary Charts Column -->
+            <div class="col-span-4 flex flex-col gap-gutter">
+                <div class="glass-panel p-4 rounded-xl glass-stroke flex-grow">
+                    <h4 class="font-label-sm text-outline mb-2 uppercase">Gradient (norm + scale, log y)</h4>
+                    <div class="h-32 bg-black/20 rounded border border-white/5 relative"><canvas id="chart-grad"></canvas></div>
+                </div>
+                <div class="glass-panel p-4 rounded-xl glass-stroke flex-grow">
+                    <h4 class="font-label-sm text-outline mb-2 uppercase">Throughput &amp; LR</h4>
+                    <div class="h-32 bg-black/20 rounded border border-white/5 relative"><canvas id="chart-tput"></canvas></div>
+                    <h4 class="font-label-sm text-outline mt-4 mb-2 uppercase">Stability</h4>
+                    <div class="h-32 bg-black/20 rounded border border-white/5 relative"><canvas id="chart-stab"></canvas></div>
+                </div>
+            </div>
+        </section>
+        <!-- Evolution Tree Section -->
+        <section id="tree" class="glass-panel rounded-2xl glass-stroke overflow-hidden relative min-h-[500px]">
+            <div class="absolute top-6 left-6 z-10">
+                <h3 class="font-headline-md text-primary">Evolutionary Tree Path</h3>
+                <p class="font-label-sm text-outline">Tournament: <span id="tree-tournament-idx">0</span></p>
+                <p class="font-label-sm text-outline/70 mt-1" id="tree-status">arena bekleniyor…</p>
+            </div>
+            <div
+                class="absolute top-6 right-6 z-10 flex bg-surface-container/60 backdrop-blur-md rounded-lg border border-white/10 p-1">
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded" id="tree-zoom-out">zoom_out</button>
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded" id="tree-zoom-in">zoom_in</button>
+                <span id="tree-zoom-readout" class="font-mono text-sm self-center px-2">100%</span>
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded" id="tree-fit">fit_screen</button>
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded" id="tree-reset">restart_alt</button>
+                <button class="material-symbols-outlined p-2 hover:bg-white/10 rounded" id="tree-fullscreen">fullscreen</button>
+            </div>
+            <div id="tree-host" class="tree-host absolute inset-0 mt-20 p-2 cursor-grab active:cursor-grabbing overflow-hidden">
+                <svg id="tree-svg" class="w-full h-full"></svg>
+            </div>
+            <div id="tree-tooltip" class="tree-tooltip hidden fixed bg-black/85 border border-white/20 px-3 py-2 rounded-lg text-xs z-[10000] pointer-events-none backdrop-blur-md shadow-2xl max-w-[340px] min-w-[240px]"></div>
+        </section>
+        <!-- Diagnostics (Tanılama) & Action Legend -->
+        <section id="diagnostics" class="grid grid-cols-12 gap-gutter">
+            <div class="col-span-9 glass-panel p-6 rounded-2xl glass-stroke">
+                <h3 class="font-headline-md text-primary mb-6 flex items-center gap-2">
+                    <span class="material-symbols-outlined">troubleshoot</span> Tanılama (Diagnostics)
+                </h3>
+                <div class="grid grid-cols-3 gap-6">
+                    <div>
+                        <h4 class="font-label-sm text-outline mb-4 uppercase tracking-widest">Per-layer Signals</h4>
+                        <div id="signals-table" class="signals-table text-on-surface"></div>
+                    </div>
+                    <div>
+                        <h4 class="font-label-sm text-outline mb-4 uppercase tracking-widest">Action Family Distribution</h4>
+                        <div id="family-table" class="family-table text-on-surface"></div>
+                    </div>
+                    <div>
+                        <h4 class="font-label-sm text-outline mb-4 uppercase tracking-widest">Veto Reasons</h4>
+                        <div id="veto-table" class="veto-table text-on-surface"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-span-3 glass-panel p-6 rounded-2xl glass-stroke">
+                <h4 class="font-label-sm text-outline mb-4 uppercase tracking-widest">Action Legend</h4>
+                <div class="flex flex-wrap gap-2">
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-white/10 bg-white/5 text-outline">no_op</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-primary-container/40 bg-primary-container/10 text-primary-container">atom_swap</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-primary/40 bg-primary/10 text-primary">atom</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-secondary-container/40 bg-secondary-container/10 text-secondary-container">micro</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-tertiary-container/40 bg-tertiary-container/10 text-tertiary-container">depth_add</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-error/40 bg-error/10 text-error">depth_remove</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-yellow-400/40 bg-yellow-400/10 text-yellow-400">dup</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-orange-400/40 bg-orange-400/10 text-orange-400">topology</span>
+                    <span
+                        class="px-2 py-1 text-[9px] font-bold rounded border border-pink-400/40 bg-pink-400/10 text-pink-400">width</span>
+                </div>
+            </div>
+        </section>
+        <!-- Tools Section -->
+        <section class="glass-panel p-6 rounded-2xl glass-stroke">
+            <h3 class="font-headline-md text-primary mb-6 flex items-center gap-2">
+                <span class="material-symbols-outlined">construction</span> Araçlar (Tools)
+            </h3>
+            <div class="grid grid-cols-4 gap-gutter">
+                <div class="space-y-3">
+                    <h5 class="font-label-sm text-outline border-b border-white/10 pb-2">Faz 0</h5>
+                    <button
+                        class="w-full text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm border border-white/10 transition-colors" id="btn-faz0-rocm">Verify ROCm</button>
+                </div>
+                <div class="space-y-3">
+                    <h5 class="font-label-sm text-outline border-b border-white/10 pb-2">Faz 1</h5>
+                    <button
+                        class="w-full text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm border border-white/10 transition-colors" id="btn-faz1-smoke">V0 Smoke</button>
+                </div>
+                <div class="space-y-3">
+                    <h5 class="font-label-sm text-outline border-b border-white/10 pb-2">Faz 2</h5>
+                    <button
+                        class="w-full text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm border border-white/10 transition-colors" id="btn-faz2-tok">Verify Tokenizer</button>
+                    <div class="flex gap-2">
+                        <button
+                            class="flex-grow text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors" id="btn-faz2-v0">Prepare V0 Data</button>
+                        <button
+                            class="flex-grow text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors" id="btn-faz2-v1">Prepare V1 Data</button>
+                    </div>
+                    <button
+                        class="w-full text-left px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-sm border border-white/10 transition-colors" id="btn-data-refresh">Disk Status</button>
+                    <div class="text-xs space-y-1 mt-2 pt-2 border-t border-white/5">
+                        <div><span class="text-outline">status:</span> <span id="data-status" class="text-on-surface-variant">--</span></div>
+                        <div><span class="text-outline">buckets:</span> <span id="data-buckets" class="text-on-surface-variant">--</span></div>
+                        <div id="data-disk" class="hidden"><span class="text-outline">disk:</span></div>
+                        <pre id="data-disk-pre" class="text-[10px] text-outline/60 hidden whitespace-pre-wrap break-all max-h-32 overflow-y-auto"></pre>
+                    </div>
+                </div>
+                <div class="space-y-3">
+                    <h5 class="font-label-sm text-outline border-b border-white/10 pb-2">Faz 3</h5>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button
+                            class="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors" id="btn-train-smoke">100-Step Smoke</button>
+                        <button
+                            class="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors" id="btn-train-full">30000-Step Full</button>
+                        <button
+                            class="px-4 py-2 bg-error/10 hover:bg-error/20 text-error rounded-lg text-[12px] border border-error/20 transition-colors" id="btn-train-stop">Stop</button>
+                        <button
+                            class="px-4 py-2 bg-white/5 hover:bg-white/10 rounded-lg text-[12px] border border-white/10 transition-colors" id="btn-train-clean">Clean Disk</button>
+                    </div>
+                    <button
+                        class="w-full text-center px-4 py-2 bg-error-container/20 hover:bg-error-container/40 text-error font-bold rounded-lg text-sm border border-error/30 transition-all" id="btn-train-reset">Factory Reset</button>
+                    <div class="text-xs space-y-1 mt-2 pt-2 border-t border-white/5">
+                        <div><span class="text-outline">status:</span> <span id="train-status" class="text-on-surface-variant">--</span></div>
+                        <div><span class="text-outline">ckpt:</span> <span id="train-ckpt" class="text-on-surface-variant break-all">--</span></div>
+                        <div><span class="text-outline">disk:</span> <span id="manage-status" class="text-on-surface-variant">--</span></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="/static/app.js"></script>
+</body>
+
+</html>

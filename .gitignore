@@ -1,0 +1,60 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+build/
+dist/
+
+# Virtualenv
+.venv/
+venv/
+ENV/
+
+# IDE / Editors
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Veri (büyük binary, ham metin) — gitignore
+data/raw_text/
+data/tokenized/
+data/eval_buckets/
+!data/raw_text/.gitkeep
+!data/tokenized/.gitkeep
+!data/eval_buckets/.gitkeep
+
+# Checkpoint ve loglar
+checkpoints/runs/
+!checkpoints/runs/.gitkeep
+logs/
+!logs/.gitkeep
+
+# Model artefakt formatları
+*.bin
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+
+# Jupyter
+.ipynb_checkpoints/
+
+# ROCm cache
+.rocm_cache/
