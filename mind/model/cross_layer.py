@@ -111,8 +111,11 @@ class HyperConnection(nn.Module):
             return x
         take = min(self.k, len(prior))
         # prior[-1] is the most recent; prior[-take] is the oldest within reach.
-        contrib = torch.zeros_like(x)
-        for j in range(take):
+        # Build from the first reachable prior instead of zeros_like(x) so a
+        # committed hyper link does not allocate a full activation-sized buffer
+        # every forward pass.
+        contrib = self.weights[0] * prior[-1]
+        for j in range(1, take):
             contrib = contrib + self.weights[j] * prior[-1 - j]
         return x + self.out_gate * contrib
 
@@ -134,3 +137,71 @@ def build_cross_connection(kind: str) -> nn.Module:
 
 
 CROSS_LAYER_OPTIONS: tuple[str, ...] = ("none", "single_skip", "multi_skip", "hyper")
+
+
+def cross_connection_effective_gain(module: nn.Module, layer_idx: int | None = None) -> float:
+    """Return a cheap upper bound for how much a cross-connection can affect x.
+
+    This is used only at safe structural boundaries (checkpoint load / mutation
+    absorb), never inside the hot forward path. Topology mutations are almost
+    parameter-free but can be compute-expensive; if their learned gates are still
+    effectively zero, keeping the module in runtime is all cost and no signal.
+    """
+    if hasattr(module, "new"):
+        module = module.new  # MaskedCross-like wrapper
+    if isinstance(module, NoCrossConnection):
+        return 0.0
+    if isinstance(module, SingleSkip):
+        if layer_idx is not None and layer_idx < module.skip_depth:
+            return 0.0
+        return _max_abs_param(module.alpha)
+    if isinstance(module, MultiSkip):
+        alphas = module.alphas
+        if layer_idx is not None:
+            reachable = [j for j, d in enumerate(module.depths) if layer_idx >= d]
+            if not reachable:
+                return 0.0
+            alphas = alphas[reachable]
+        return _max_abs_param(alphas)
+    if isinstance(module, HyperConnection):
+        if layer_idx is not None and layer_idx == 0:
+            return 0.0
+        return _max_abs_param(module.out_gate) * float(module.weights.detach().abs().sum().item())
+    return float("inf")
+
+
+def simplify_cross_connections(model: nn.Module, gate_threshold: float = 0.0) -> int:
+    """Collapse effectively-identity cross-connections back to NoCrossConnection.
+
+    The simplification is intentionally structural and sparse: it runs after
+    checkpoint load and after topology commit. It does not run in every forward,
+    so probe-time topology gates can still learn from zero without losing
+    gradients.
+    """
+    cross_connections = getattr(model, "cross_connections", None)
+    if cross_connections is None:
+        return 0
+    threshold = max(0.0, float(gate_threshold))
+    changed = 0
+    device = _first_param_device(model)
+    for i, module in enumerate(cross_connections):
+        if isinstance(module, NoCrossConnection):
+            continue
+        gain = cross_connection_effective_gain(module, layer_idx=i)
+        if gain <= threshold:
+            replacement = NoCrossConnection()
+            if device is not None:
+                replacement = replacement.to(device)
+            cross_connections[i] = replacement
+            changed += 1
+    return changed
+
+
+def _max_abs_param(t: torch.Tensor) -> float:
+    return float(t.detach().abs().max().item())
+
+
+def _first_param_device(module: nn.Module):
+    for p in module.parameters():
+        return p.device
+    return None

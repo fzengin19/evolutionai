@@ -201,6 +201,7 @@ def preload_model(
     path: Path | str,
     model: torch.nn.Module,
     map_location: str | torch.device = "cuda",
+    topology_prune_gate_threshold: float | None = None,
 ) -> dict[str, Any]:
     """Phase 1: load checkpoint, rebuild cross-connections, load model weights.
 
@@ -214,6 +215,7 @@ def preload_model(
     else:
         _rebuild_cross_connections(model, payload["model"])
     model.load_state_dict(payload["model"])
+    _simplify_loaded_topology(model, topology_prune_gate_threshold)
     return payload
 
 
@@ -258,6 +260,24 @@ def load_checkpoint(
         "step": int(payload.get("step", 0)),
         "extra": payload.get("extra", {}),
     }
+
+
+def _simplify_loaded_topology(
+    model: torch.nn.Module,
+    topology_prune_gate_threshold: float | None,
+) -> None:
+    threshold = topology_prune_gate_threshold
+    if threshold is None:
+        try:
+            from mind.config import SELECTION
+            threshold = SELECTION.topology_prune_gate_threshold
+        except Exception:
+            threshold = 0.0
+    if float(threshold) <= 0.0:
+        return
+    from mind.model.cross_layer import simplify_cross_connections
+
+    simplify_cross_connections(model, gate_threshold=float(threshold))
 
 
 def load_sm_state(ckpt_extra: dict[str, Any]):

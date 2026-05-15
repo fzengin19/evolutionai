@@ -426,7 +426,12 @@ def run_tournament(
         # Absorb per dispatcher contract (atom/micro/depth_add/dup → replace,
         # depth_remove → delete). MaskedBlock is located by identity inside
         # `absorb_mutation`, robust to any index shifts.
-        absorb_mutation(model, winner_mb, verdict.winner_action)
+        absorb_mutation(
+            model,
+            winner_mb,
+            verdict.winner_action,
+            topology_prune_gate_threshold=cfg.topology_prune_gate_threshold,
+        )
         # The old layer's params are gone from the model, so the snapshot's
         # optim state references dead tensors. Rebuild from scratch — momentum
         # for the swapped layer is invalid anyway (different connectivity).

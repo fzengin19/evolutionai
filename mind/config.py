@@ -472,6 +472,12 @@ class SelectionConfig:
     # can make ROCm/display-GPU scheduling choppier. Clamp periodically plus at
     # probe end instead.
 
+    topology_prune_gate_threshold: float = 0.01
+    # Cross-layer topology is cheap in parameters but not in runtime memory
+    # kernels. After checkpoint load or topology commit, collapse topology links
+    # whose effective learned gate is <= this threshold back to identity.
+    # Probe-time candidates are not pruned, so gates can still learn from zero.
+
     # --- Engine plumbing -----------------------------------------------------
     arena_log_filename: str = "arena_log.jsonl"
 

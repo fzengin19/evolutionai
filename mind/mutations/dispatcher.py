@@ -88,7 +88,13 @@ def apply(model, action_name: str):
     raise ValueError(f"unknown action prefix: {action_name!r}")
 
 
-def absorb(model, wrapped, action_name: str) -> None:
+def absorb(
+    model,
+    wrapped,
+    action_name: str,
+    *,
+    topology_prune_gate_threshold: float = 0.0,
+) -> None:
     """COMMIT-time absorb: replace the MSG wrapper with its post-mutation form.
 
     Most block mutations (atom, micro, depth_add, dup) replace
@@ -107,6 +113,13 @@ def absorb(model, wrapped, action_name: str) -> None:
         if idx is None:
             raise ValueError("absorb: MaskedCross not found in model.cross_connections")
         model.cross_connections[idx] = wrapped.new
+        if topology_prune_gate_threshold > 0.0:
+            from mind.model.cross_layer import simplify_cross_connections
+
+            simplify_cross_connections(
+                model,
+                gate_threshold=float(topology_prune_gate_threshold),
+            )
         return
 
     idx = None

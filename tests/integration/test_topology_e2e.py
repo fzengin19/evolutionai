@@ -209,3 +209,35 @@ def test_sequential_topology_mutations_stack():
     with torch.no_grad():
         out = model(x)
     assert out.shape == (1, 8, 64)
+
+
+def test_topology_absorb_prunes_effectively_identity_runtime_links():
+    model = _tiny_model(n_layers=4)
+    wrapped = apply_mutation(model, "topology:3.none_to_single_skip")
+    wrapped.set_mask(1.0)
+
+    absorb_mutation(
+        model,
+        wrapped,
+        "topology:3.none_to_single_skip",
+        topology_prune_gate_threshold=0.01,
+    )
+
+    assert isinstance(model.cross_connections[3], NoCrossConnection)
+
+
+def test_topology_absorb_keeps_material_runtime_links():
+    model = _tiny_model(n_layers=4)
+    wrapped = apply_mutation(model, "topology:3.none_to_single_skip")
+    with torch.no_grad():
+        wrapped.new.alpha.fill_(0.02)
+    wrapped.set_mask(1.0)
+
+    absorb_mutation(
+        model,
+        wrapped,
+        "topology:3.none_to_single_skip",
+        topology_prune_gate_threshold=0.01,
+    )
+
+    assert isinstance(model.cross_connections[3], SingleSkip)

@@ -36,7 +36,9 @@ def test_checkpoint_restores_evolved_block_and_cross_architecture(tmp_path: Path
     model = _tiny_model()
     _commit(model, "0.ffn.swiglu_to_geglu")
     _commit(model, "1.attention.softmax_to_sigmoid")
-    _commit(model, "topology:1.none_to_single_skip")
+    _commit(model, "topology:2.none_to_single_skip")
+    with torch.no_grad():
+        model.cross_connections[2].alpha.fill_(0.02)
     _commit(model, "width:0.ffn.h32_to_h160")
     _commit(model, "depth_add:after=1")
 
@@ -53,8 +55,8 @@ def test_checkpoint_restores_evolved_block_and_cross_architecture(tmp_path: Path
     assert len(fresh.cross_connections) == 4
     assert fresh.blocks[0].kuark_config["ffn"] == "geglu"
     assert fresh.blocks[1].kuark_config["attention"] == "sigmoid"
-    assert fresh.cross_connections[1].kuark_kind == "single_skip"
-    assert fresh.kuark_summary()["per_layer"][1]["cross_layer"] == "single_skip"
+    assert fresh.cross_connections[3].kuark_kind == "single_skip"
+    assert fresh.kuark_summary()["per_layer"][3]["cross_layer"] == "single_skip"
     assert infer_block_shape(fresh.blocks[0], fresh)["ffn_hidden"] == 160
 
 
