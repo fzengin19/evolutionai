@@ -264,6 +264,40 @@ class LayerSignalCollector:
             ))
         return SignalSnapshot(step=step, layers=out)
 
+    def snapshot_for_candidates(
+        self, step: int, val_loss: float, train_loss: float,
+    ):
+        """Adapter: project the live snapshot onto the candidate-pipeline shape.
+
+        The mutation pipeline (dispatcher topology bias, MultiSkip depth
+        selection, triage shortlist) consumes `mind.signals.candidates.SignalSnapshot`,
+        which is a dict-keyed-by-layer view of the same data. This adapter
+        builds it from the collector's live buffers without copying tensors.
+        NaN entries are dropped from the dicts so downstream z-score code
+        operates on clean values only.
+        """
+        from mind.signals.candidates import SignalSnapshot as CandidateSnapshot
+
+        live = self.snapshot(step)
+        per_entropy: dict[int, float] = {}
+        per_grad: dict[int, float] = {}
+        per_sat: dict[int, float] = {}
+        for layer in live.layers:
+            if layer.attn_entropy == layer.attn_entropy:    # not NaN
+                per_entropy[layer.layer_idx] = float(layer.attn_entropy)
+            if layer.grad_norm == layer.grad_norm:
+                per_grad[layer.layer_idx] = float(layer.grad_norm)
+            if layer.saturation == layer.saturation:
+                per_sat[layer.layer_idx] = float(layer.saturation)
+        return CandidateSnapshot(
+            per_layer_entropy=per_entropy,
+            per_layer_grad_norm=per_grad,
+            per_layer_saturation=per_sat,
+            val_loss=float(val_loss),
+            train_loss=float(train_loss),
+            step=int(step),
+        )
+
 
 # ---------------------------------------------------------------------------
 # Helpers

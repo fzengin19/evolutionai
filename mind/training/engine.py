@@ -576,6 +576,27 @@ def train(
                         sm_state.tournament_index,
                         active_cfg,
                     )
+                    # Plan §4.4 + Faz A1: hand the candidate pipeline a
+                    # snapshot of per-layer health so topology bias / MultiSkip
+                    # depth selection / dispatcher sort can use it. Without this
+                    # the snapshot stays None and the whole signal pipeline
+                    # downstream is a no-op (Remediation §3.A1).
+                    signal_snapshot = None
+                    if (
+                        signal_collector is not None
+                        and active_cfg.triage.topology_signal_bias_n > 0
+                    ):
+                        try:
+                            signal_snapshot = signal_collector.snapshot_for_candidates(
+                                step=progress.step,
+                                val_loss=pre_event_val,
+                                train_loss=(
+                                    float(last_loss_t.item())
+                                    if last_loss_t is not None else float("nan")
+                                ),
+                            )
+                        except Exception:
+                            signal_snapshot = None    # never let telemetry kill a tournament
                     common_kwargs = dict(
                         model=model,
                         train_corpus=train_corpus,
@@ -592,6 +613,7 @@ def train(
                         progress_cb=evolution_progress_cb,
                         cfg=active_cfg,
                         blacklist=mutation_blacklist,
+                        signal_snapshot=signal_snapshot,
                     )
                     if active_cfg.triage.enabled:
                         from mind.evolution.triage import run_triaged_tournament

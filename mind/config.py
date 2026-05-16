@@ -503,6 +503,16 @@ class SelectionConfig:
     arena_log_filename: str = "arena_log.jsonl"
     empty_cache_after_each_probe: bool = True
     scaler_underflow_floor: float = 8.0
+    # Hard veto reasons abort a candidate immediately — no stage-2 survival,
+    # no scoring. Single source of truth for triage._is_hard_veto and any
+    # other consumer. Adding a reason here automatically propagates.
+    hard_veto_reasons: frozenset[str] = frozenset({
+        "nan_or_inf",
+        "oom",
+        "grad_explode",
+        "invalid_action",
+        "gradient_underflow_collapse",
+    })
     adaptive_k_min: int = 4
     adaptive_k_max: int = 6
     adaptive_k_default: int = 5

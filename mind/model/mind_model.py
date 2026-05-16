@@ -98,7 +98,17 @@ class MindModel(nn.Module):
         return x @ weight.to(dtype=x.dtype).T
 
     def step_ramp(self, ramp_steps: int) -> None:
-        """Advance every active MSG wrapper by one ramp step."""
+        """Advance every active MSG wrapper by one ramp step.
+
+        **No live caller today.** `mind/evolution/probe.py` already advances
+        the single active MaskedBlock/MaskedCross per probe step via the
+        wrapper's own `step_mask(ramp_steps)`; current tournament shape only
+        has one wrap at a time, so this model-level helper is a no-op for
+        them. Kept as the canonical API surface for future multi-wrap
+        scenarios (e.g. promotion probe running base + new wrap concurrently)
+        — adding a caller from probe.py would double-advance the mask and
+        break MSG byte-exact invariants. Verified in Remediation §3.A3.
+        """
         for block in self.blocks:
             if hasattr(block, "step_mask"):
                 block.step_mask(ramp_steps)

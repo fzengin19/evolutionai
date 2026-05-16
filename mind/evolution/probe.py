@@ -145,6 +145,7 @@ def run_probe(
     grad_norm_history: list[float] = []
     loss_eval_pts: list[float] = []
     veto_reason: str | None = None
+    veto_step: int | None = None
     t0 = time.time()
     model.train()
     clamp_interval = max(1, int(cfg.kerple_clamp_interval_steps))
@@ -184,6 +185,17 @@ def run_probe(
                 use_scaler.update()
             else:
                 probe_optim.step()
+
+            # Plan §14A.2 + Remediation §3.A2: scale collapse → hard veto.
+            # 13+ halvings (scale < 8) means gradients have been silently
+            # zeroed for a while; further training is noise. Surface it as
+            # a vetoable signal so the selection engine never crowns this
+            # candidate.
+            if precision is not None and precision.detect_scale_collapse():
+                veto_reason = "gradient_underflow_collapse"
+                veto_step = step
+                break
+
             if (step + 1) % clamp_interval == 0 or step == probe_steps - 1:
                 regularize_kerple_parameters(
                     kerple_params,
@@ -243,6 +255,15 @@ def run_probe(
             use_amp=amp_active,
         )
 
+    # `during_ramp` lets the replay tool count "scale collapsed mid-mask-ramp"
+    # separately from "collapsed post-ramp" — the former often means false
+    # positive (ramp itself dipped the scale), the latter is a real signal.
+    during_ramp = (
+        veto_reason == "gradient_underflow_collapse"
+        and masked_block is not None
+        and veto_step is not None
+        and veto_step < ramp_steps
+    )
     return {
         "veto_reason": veto_reason,
         "bucket_val_loss": bucket_losses,
@@ -252,4 +273,5 @@ def run_probe(
         "probe_param_delta_M": float(probe_param_delta_M),
         "net_param_delta_M": float(net_param_delta_M),
         "probe_wall_clock_sec": wall,
+        "during_ramp": during_ramp,
     }

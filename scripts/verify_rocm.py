@@ -133,6 +133,23 @@ def _rocminfo_gfx() -> str:
         return f"rocminfo error: {exc}"
 
 
+def _check_alloc_conf() -> list[str]:
+    """Warn if PYTORCH_HIP_ALLOC_CONF lacks any of the master plan §14A.1 keys."""
+    from mind.runtime_env import ALLOC_CONF
+
+    warnings: list[str] = []
+    actual = os.environ.get("PYTORCH_HIP_ALLOC_CONF", "")
+    required_keys = {part.split(":", 1)[0] for part in ALLOC_CONF.split(",")}
+    present_keys = {part.split(":", 1)[0] for part in actual.split(",") if ":" in part}
+    missing = required_keys - present_keys
+    if missing:
+        warnings.append(
+            f"PYTORCH_HIP_ALLOC_CONF missing keys: {sorted(missing)}; "
+            f"expected '{ALLOC_CONF}', got '{actual}'"
+        )
+    return warnings
+
+
 def run_all() -> dict[str, Any]:
     """Run every check; never raises. Returns a JSON-serializable dict."""
     env = {
@@ -143,6 +160,7 @@ def run_all() -> dict[str, Any]:
     }
     info: dict[str, Any] = {
         "env": env,
+        "env_warnings": _check_alloc_conf(),
         "rocminfo": _rocminfo_gfx(),
         "rocm_smi": _rocm_smi_summary(),
         "checks": [],

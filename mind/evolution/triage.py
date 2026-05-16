@@ -50,16 +50,14 @@ from mind.mutations.dispatcher import (
 )
 
 
-# Stage-1 hard vetoes — candidate cannot proceed to stage-2.
-_HARD_VETO_REASONS: frozenset[str] = frozenset({
-    "nan_or_inf",
-    "oom",
-    "grad_explode",
-    "invalid_action",
-})
+# Single source of truth: `SelectionConfig.hard_veto_reasons`. The module-level
+# constant below mirrors the default for tests/other readers that don't want
+# the config dependency; live tournament dispatch reads from cfg at call time
+# so monkeypatched configs land correctly (Remediation §3.A2).
+_HARD_VETO_REASONS: frozenset[str] = SELECTION.hard_veto_reasons
 
 
-def _is_hard_veto(reason: str | None) -> bool:
+def _is_hard_veto(reason: str | None, cfg: SelectionConfig = SELECTION) -> bool:
     """True if the probe veto means this candidate cannot survive to stage-2.
 
     `invalid_action: <ExcType>` carries the exception type; match by the
@@ -69,7 +67,7 @@ def _is_hard_veto(reason: str | None) -> bool:
     """
     if reason is None:
         return False
-    if reason in _HARD_VETO_REASONS:
+    if reason in cfg.hard_veto_reasons:
         return True
     return reason.startswith("invalid_action: ")
 
