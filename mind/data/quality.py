@@ -108,6 +108,8 @@ def quality_filter(text: str, language: Language = "tr") -> FilterResult:
     top_count = word_counts.most_common(1)[0][1]
     if top_count / len(words) > MAX_TOP_WORD_SHARE:
         return False, "high_repetition"
+    if has_excessive_ngram_repetition(text):
+        return False, "high_repetition"
 
     # Stop-word presence (language sanity).
     word_set = set(lower_words)
@@ -116,6 +118,48 @@ def quality_filter(text: str, language: Language = "tr") -> FilterResult:
         return False, "no_stopwords"
 
     return True, ""
+
+
+def has_excessive_ngram_repetition(text: str, n: int = 4, threshold: float = 0.3) -> bool:
+    tokens = text.split()
+    if len(tokens) < n:
+        return False
+    ngrams = [tuple(tokens[i:i + n]) for i in range(len(tokens) - n + 1)]
+    if not ngrams:
+        return False
+    counts = Counter(ngrams)
+    top_count = counts.most_common(1)[0][1]
+    return (top_count / len(ngrams)) > threshold
+
+
+def turkish_score(text: str) -> float:
+    alpha = sum(1 for c in text if c.isalpha())
+    if alpha == 0:
+        return 0.0
+    tr_chars = sum(1 for c in text if c in TURKISH_CHARS)
+    diacritic_score = min(1.0, (tr_chars / alpha) * 10.0)
+    lower = text.lower()
+    markers = (" bir", " ve ", "lar ", "ler ", "dır", "dir", "yor", "mek", "mak")
+    hits = sum(lower.count(m) for m in markers)
+    marker_score = min(1.0, hits / max(1, len(text) // 200))
+    return 0.6 * diacritic_score + 0.4 * marker_score
+
+
+class HashDeduplicator:
+    """Small in-memory hash deduplicator."""
+
+    def __init__(self, max_size: int = 100_000) -> None:
+        self.max_size = int(max_size)
+        self._seen: set[int] = set()
+
+    def is_duplicate(self, text: str) -> bool:
+        key = hash(" ".join(text.lower().split()))
+        if key in self._seen:
+            return True
+        if len(self._seen) >= self.max_size:
+            self._seen.clear()
+        self._seen.add(key)
+        return False
 
 
 def empty_stats() -> dict[str, int]:

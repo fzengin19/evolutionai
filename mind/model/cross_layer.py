@@ -1,37 +1,36 @@
-"""Cross-layer connections — Faz 11 (master plan §11).
+"""Cross-layer connections for topology mutations.
 
-Each MindModel layer has a *cross-connection* slot that runs **before** the
-block's own forward. By default it's `NoCrossConnection` (identity passthrough,
-zero params). Mutations on the `cross_layer` axis (`topology:` namespace,
-Faz 11) swap this slot for one of:
-
-  - SingleSkip:  out = x + α * prior[i-k]    (k=2 default)
-  - MultiSkip:   out = x + sum_j α_j * prior[i-1-j]    (j∈[0..K-1])
-  - HyperConnection: K input rates × M routing weights — minimal-shape
-    realisation of `Hyper-Connections` paper. Same α=0 gate trick.
-
-**MSG byte-exact contract**: every variant initialises its gate(s) to **zero**
-so a freshly inserted cross-connection produces output == x byte-exact. The
-optimizer then learns the gates over the post-mask probe steps. Without this,
-the function-preserving promise of MSG breaks for topology mutations.
-
-Forward signature is `forward(x, prior)` where `prior` is a `list[Tensor]`
-of every preceding block's output. `prior` may be empty (first layer): all
-variants must handle that gracefully by returning `x` unchanged.
+Every learnable variant is exact identity at fresh init: output == x until its
+centered gate moves away from zero. Forward paths avoid per-step CPU sync and
+large avoidable activation allocations.
 """
 from __future__ import annotations
-
-from typing import Sequence
+from typing import Any, Sequence
 
 import torch
 from torch import nn
+from torch.nn import functional as F
+
+try:
+    from mind.signals.candidates import SignalSnapshot, select_multi_skip_depths
+except Exception:  # pragma: no cover - import safety during partial package import
+    SignalSnapshot = Any  # type: ignore
+    select_multi_skip_depths = None  # type: ignore
 
 
-# ---------- variants ----------
+def _centered_gate(param: torch.Tensor) -> torch.Tensor:
+    return 2.0 * torch.sigmoid(param) - 1.0
+
+
+def _identity_linear(dim: int) -> nn.Linear:
+    layer = nn.Linear(dim, dim, bias=False)
+    with torch.no_grad():
+        layer.weight.copy_(torch.eye(dim))
+    return layer
 
 
 class NoCrossConnection(nn.Module):
-    """Zero-parameter pass-through. The V0 default for every layer."""
+    """Zero-parameter pass-through."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -42,97 +41,112 @@ class NoCrossConnection(nn.Module):
 
 
 class SingleSkip(nn.Module):
-    """`out = x + α * prior[-k]` with α a learnable scalar, α(init)=0.
+    """Single projected skip with centered sigmoid gate."""
 
-    `skip_depth` is how many layers back we reach (1 = previous layer,
-    2 = two layers back, etc). When `prior` doesn't yet have `skip_depth`
-    entries (early layers), this collapses to identity.
-    """
-
-    def __init__(self, skip_depth: int = 2) -> None:
+    def __init__(self, dim: int, skip_depth: int = 2) -> None:
         super().__init__()
+        if dim <= 0:
+            raise ValueError(f"dim must be > 0, got {dim}")
         if skip_depth < 1:
             raise ValueError(f"skip_depth must be >= 1, got {skip_depth}")
-        self.skip_depth = skip_depth
-        self.alpha = nn.Parameter(torch.zeros(()))
+        self.dim = int(dim)
+        self.skip_depth = int(skip_depth)
+        self.proj = _identity_linear(self.dim)
+        self.gate_param = nn.Parameter(torch.zeros(()))
         self.kuark_kind = "single_skip"
 
     def forward(self, x: torch.Tensor, prior: Sequence[torch.Tensor]) -> torch.Tensor:
         if len(prior) < self.skip_depth:
             return x
-        skip = prior[-self.skip_depth]
-        return x + self.alpha * skip
+        gate = _centered_gate(self.gate_param).to(dtype=x.dtype, device=x.device)
+        return x + gate * self.proj(prior[-self.skip_depth])
 
 
 class MultiSkip(nn.Module):
-    """`out = x + sum_j α_j * prior[-1-j]` for j in [0..K-1], all α_j init 0.
+    """Projected multi-source skip with independent centered gates."""
 
-    Default K=3 reaches up to 3 layers back. Layers with shorter `prior` use
-    only the available skips; the rest of the gates are unused that step.
-    """
-
-    def __init__(self, depths: tuple[int, ...] = (1, 2, 3)) -> None:
+    def __init__(self, dim: int, depths: tuple[int, ...] = (1, 2, 3)) -> None:
         super().__init__()
-        if not depths or any(d < 1 for d in depths):
+        if dim <= 0:
+            raise ValueError(f"dim must be > 0, got {dim}")
+        if not depths or any(int(d) < 1 for d in depths):
             raise ValueError(f"depths must be non-empty positive ints, got {depths}")
-        self.depths = tuple(depths)
-        self.alphas = nn.Parameter(torch.zeros(len(depths)))
+        self.dim = int(dim)
+        self.depths = tuple(int(d) for d in depths)
+        self.register_buffer("depths_buf", torch.tensor(self.depths, dtype=torch.long), persistent=True)
+        self.projs = nn.ModuleList([_identity_linear(self.dim) for _ in self.depths])
+        self.gate_params = nn.Parameter(torch.zeros(len(self.depths)))
         self.kuark_kind = "multi_skip"
 
     def forward(self, x: torch.Tensor, prior: Sequence[torch.Tensor]) -> torch.Tensor:
         out = x
-        for j, d in enumerate(self.depths):
-            if len(prior) >= d:
-                out = out + self.alphas[j] * prior[-d]
+        gates = _centered_gate(self.gate_params).to(dtype=x.dtype, device=x.device)
+        for j, depth in enumerate(self.depths):
+            if len(prior) >= depth:
+                out = out + gates[j] * self.projs[j](prior[-depth])
         return out
 
 
 class HyperConnection(nn.Module):
-    """Minimal hyper-connection: learnable mixing matrix over the last K prior
-    layers (K=3 default). Routes the last K outputs into a single combined
-    skip via a `K`-vector of gates plus a `dim`-aligned scalar gate.
+    """Causal per-token softmax routing over the last K prior streams."""
 
-    Mask=0-init: both `weights` and `out_gate` start at zero so the full
-    expression `out = x + out_gate * (sum_k weights[k] * prior[-1-k])` is
-    exactly `x` at fresh init. The first gradient step breaks the symmetry.
-    """
-
-    def __init__(self, k: int = 3) -> None:
+    def __init__(self, dim: int, k: int = 3) -> None:
         super().__init__()
-        if k < 1:
-            raise ValueError(f"k must be >= 1, got {k}")
-        self.k = k
-        self.weights = nn.Parameter(torch.zeros(k))
-        self.out_gate = nn.Parameter(torch.zeros(()))
+        if dim <= 0:
+            raise ValueError(f"dim must be > 0, got {dim}")
+        if k < 2:
+            raise ValueError(f"k must be >= 2, got {k}")
+        self.dim = int(dim)
+        self.k = int(k)
+        self.route_proj = nn.Linear(self.dim, self.k, bias=True)
+        with torch.no_grad():
+            self.route_proj.weight.zero_()
+            self.route_proj.bias.zero_()
+        self.gate_param = nn.Parameter(torch.zeros(()))
         self.kuark_kind = "hyper"
 
     def forward(self, x: torch.Tensor, prior: Sequence[torch.Tensor]) -> torch.Tensor:
         if not prior:
             return x
         take = min(self.k, len(prior))
-        # prior[-1] is the most recent; prior[-take] is the oldest within reach.
-        # Build from the first reachable prior instead of zeros_like(x) so a
-        # committed hyper link does not allocate a full activation-sized buffer
-        # every forward pass.
-        contrib = self.weights[0] * prior[-1]
+        gate = _centered_gate(self.gate_param).to(dtype=x.dtype, device=x.device)
+        if take == 1:
+            return x + gate * prior[-1]
+        logits = self.route_proj(x)[..., :take]
+        weights = F.softmax(logits, dim=-1).to(dtype=x.dtype)
+        mixed = weights[..., 0:1] * prior[-1]
         for j in range(1, take):
-            contrib = contrib + self.weights[j] * prior[-1 - j]
-        return x + self.out_gate * contrib
+            mixed = mixed + weights[..., j:j + 1] * prior[-1 - j]
+        return x + gate * mixed
 
 
-# ---------- registry ----------
-
-
-def build_cross_connection(kind: str) -> nn.Module:
+def build_cross_connection(
+    kind: str,
+    *,
+    dim: int | None = None,
+    layer_idx: int | None = None,
+    signal_snapshot: SignalSnapshot | None = None,
+    max_sources: int = 3,
+) -> nn.Module:
     """Construct a cross-connection module by axis option name."""
     if kind == "none":
         return NoCrossConnection()
+    if dim is None:
+        raise ValueError(f"cross_layer_kind={kind!r} requires dim")
     if kind == "single_skip":
-        return SingleSkip()
+        return SingleSkip(dim=dim)
     if kind == "multi_skip":
-        return MultiSkip()
+        depths = (1, 2, 3)
+        if layer_idx is not None and select_multi_skip_depths is not None:
+            depths = select_multi_skip_depths(
+                signal_snapshot,
+                int(layer_idx),
+                k=max_sources,
+                fallback=(1, 2, 3),
+            )
+        return MultiSkip(dim=dim, depths=depths[:max_sources])
     if kind == "hyper":
-        return HyperConnection()
+        return HyperConnection(dim=dim, k=max(2, int(max_sources)))
     raise ValueError(f"cross_layer_kind={kind!r} not registered")
 
 
@@ -140,44 +154,32 @@ CROSS_LAYER_OPTIONS: tuple[str, ...] = ("none", "single_skip", "multi_skip", "hy
 
 
 def cross_connection_effective_gain(module: nn.Module, layer_idx: int | None = None) -> float:
-    """Return a cheap upper bound for how much a cross-connection can affect x.
-
-    This is used only at safe structural boundaries (checkpoint load / mutation
-    absorb), never inside the hot forward path. Topology mutations are almost
-    parameter-free but can be compute-expensive; if their learned gates are still
-    effectively zero, keeping the module in runtime is all cost and no signal.
-    """
+    """Return a cheap upper bound for how much a cross-connection can affect x."""
     if hasattr(module, "new"):
-        module = module.new  # MaskedCross-like wrapper
+        module = module.new
     if isinstance(module, NoCrossConnection):
         return 0.0
     if isinstance(module, SingleSkip):
         if layer_idx is not None and layer_idx < module.skip_depth:
             return 0.0
-        return _max_abs_param(module.alpha)
+        return _max_abs_param(_centered_gate(module.gate_param))
     if isinstance(module, MultiSkip):
-        alphas = module.alphas
+        gates = _centered_gate(module.gate_params)
         if layer_idx is not None:
             reachable = [j for j, d in enumerate(module.depths) if layer_idx >= d]
             if not reachable:
                 return 0.0
-            alphas = alphas[reachable]
-        return _max_abs_param(alphas)
+            gates = gates[reachable]
+        return _max_abs_param(gates)
     if isinstance(module, HyperConnection):
         if layer_idx is not None and layer_idx == 0:
             return 0.0
-        return _max_abs_param(module.out_gate) * float(module.weights.detach().abs().sum().item())
+        return _max_abs_param(_centered_gate(module.gate_param))
     return float("inf")
 
 
 def simplify_cross_connections(model: nn.Module, gate_threshold: float = 0.0) -> int:
-    """Collapse effectively-identity cross-connections back to NoCrossConnection.
-
-    The simplification is intentionally structural and sparse: it runs after
-    checkpoint load and after topology commit. It does not run in every forward,
-    so probe-time topology gates can still learn from zero without losing
-    gradients.
-    """
+    """Collapse effectively-identity cross-connections back to NoCrossConnection."""
     cross_connections = getattr(model, "cross_connections", None)
     if cross_connections is None:
         return 0
@@ -187,8 +189,7 @@ def simplify_cross_connections(model: nn.Module, gate_threshold: float = 0.0) ->
     for i, module in enumerate(cross_connections):
         if isinstance(module, NoCrossConnection):
             continue
-        gain = cross_connection_effective_gain(module, layer_idx=i)
-        if gain <= threshold:
+        if cross_connection_effective_gain(module, layer_idx=i) <= threshold:
             replacement = NoCrossConnection()
             if device is not None:
                 replacement = replacement.to(device)

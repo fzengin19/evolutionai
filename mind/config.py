@@ -36,6 +36,7 @@ class RuntimeConfig:
     amp_dtype: str = field(default_factory=lambda: _env("EVOL_AMP_DTYPE", "fp16"))
     run_name: str = field(default_factory=lambda: _env("EVOL_RUN_NAME", "v0_genesis"))
     log_level: str = field(default_factory=lambda: _env("EVOL_LOG_LEVEL", "INFO"))
+    sdp_math_threshold_seq_len: int = 512
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,30 @@ class ModelConfig:
     ffn_kind: str = "swiglu"
     norm_kind: str = "pre_rms"
     cross_layer_kind: str = "none"
+
+    def __post_init__(self) -> None:
+        if self.dim <= 0:
+            raise ValueError("ModelConfig.dim must be > 0")
+        if self.n_layers <= 0:
+            raise ValueError("ModelConfig.n_layers must be > 0")
+        if self.n_heads <= 0:
+            raise ValueError("ModelConfig.n_heads must be > 0")
+        if self.head_dim != self.dim // self.n_heads or self.dim % self.n_heads != 0:
+            raise ValueError("ModelConfig head_dim must equal dim // n_heads")
+        if self.attention_kind == "differential" and self.head_dim % 2 != 0:
+            raise ValueError("Differential attention requires even head_dim")
+        if self.vocab_size <= 0 or self.max_seq_len <= 0 or self.ffn_mult <= 0:
+            raise ValueError("ModelConfig sizes must be positive")
+        if self.position_kind not in {"kerple", "rope", "latent", "nope"}:
+            raise ValueError(f"unknown position_kind={self.position_kind!r}")
+        if self.attention_kind not in {"softmax", "relu2", "differential", "sigmoid"}:
+            raise ValueError(f"unknown attention_kind={self.attention_kind!r}")
+        if self.ffn_kind not in {"swiglu", "geglu", "vanilla", "relu2_ffn"}:
+            raise ValueError(f"unknown ffn_kind={self.ffn_kind!r}")
+        if self.norm_kind not in {"pre_rms", "post_rms", "sandwich", "deep"}:
+            raise ValueError(f"unknown norm_kind={self.norm_kind!r}")
+        if self.cross_layer_kind not in {"none", "single_skip", "multi_skip", "hyper"}:
+            raise ValueError(f"unknown cross_layer_kind={self.cross_layer_kind!r}")
 
 
 @dataclass(frozen=True)
@@ -88,6 +113,9 @@ class TrainPreset:
     # through to the scheduler; damp_window=0 disables damping entirely.
     post_commit_damp_window: int = 100
     post_commit_damp_factor: float = 0.85
+    post_growth_damp_window: int = 200
+    post_growth_damp_factor: float = 0.70
+    intradoc_masking: bool = True
     # Defaults match Faz 11+ dev/train split: train pulls from the large
     # tr_train.bin; cross-lingual val_loss reads the held-out en_dev.bin. These
     # are used by the non-evolution path (smoke runs) — evolution mode loads
@@ -279,6 +307,7 @@ class TriageConfig:
     empty_cache_after_reroll_veto: bool = True
     # Call `torch.cuda.empty_cache()` after each reroll-triggering veto.
     # Cheap insurance against allocator fragmentation from 50-probe stages.
+    topology_signal_bias_n: int = 4
 
 
 @dataclass(frozen=True)
@@ -449,14 +478,6 @@ class SelectionConfig:
     streak_penalty: float = 0.5      # in composite-z-score units (~0.5σ)
     explore_bonus: float = 0.0       # winner-family bonus disabled by default
 
-    winner_loss_gate_eps: float = 0.003
-    # Deprecated compatibility knob. Selection now uses the material-gain
-    # gates above instead of a post-hoc composite loss penalty.
-
-    winner_loss_gate_penalty: float = 1.2
-    # Deprecated compatibility knob; retained so old checkpoints/config
-    # overrides do not fail to deserialize.
-
     # --- Sampling slot allocation -------------------------------------------
     slots: tuple[tuple[str, int], ...] = (
         ("no_op",          1),
@@ -480,6 +501,14 @@ class SelectionConfig:
 
     # --- Engine plumbing -----------------------------------------------------
     arena_log_filename: str = "arena_log.jsonl"
+    empty_cache_after_each_probe: bool = True
+    scaler_underflow_floor: float = 8.0
+    adaptive_k_min: int = 4
+    adaptive_k_max: int = 6
+    adaptive_k_default: int = 5
+    adaptive_k_history_window: int = 10
+    adaptive_k_high_threshold: float = 0.25
+    adaptive_k_low_threshold: float = 0.15
 
     # --- Faz 14: triage (default off, V1 preset turns it on) ----------------
     triage: TriageConfig = TriageConfig()

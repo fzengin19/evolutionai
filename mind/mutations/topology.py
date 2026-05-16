@@ -58,7 +58,7 @@ def _current_kind(module) -> str:
     return getattr(module, "kuark_kind", "unknown")
 
 
-def enumerate_actions(model) -> list[TopologyMutation]:
+def enumerate_actions(model, signal_snapshot=None) -> list[TopologyMutation]:
     """All legal topology swaps against the model's current cross-connections.
 
     Skips layers that are already wrapped in MaskedCross (only one active
@@ -75,10 +75,18 @@ def enumerate_actions(model) -> list[TopologyMutation]:
             if opt == current:
                 continue
             out.append(TopologyMutation(layer_idx=i, old_kind=current, new_kind=opt))
+    if signal_snapshot is not None:
+        try:
+            from mind.signals.candidates import topology_target_candidates
+            targets = topology_target_candidates(signal_snapshot, top_k=len(model.cross_connections))
+            rank = {layer: idx for idx, layer in enumerate(targets)}
+            out.sort(key=lambda a: (rank.get(a.layer_idx, 10_000 + a.layer_idx), a.layer_idx, a.new_kind))
+        except Exception:
+            pass
     return out
 
 
-def apply_topology(model, action: TopologyMutation) -> MaskedCross:
+def apply_topology(model, action: TopologyMutation, signal_snapshot=None) -> MaskedCross:
     """Wrap `model.cross_connections[action.layer_idx]` with MSG."""
     if not hasattr(model, "cross_connections"):
         raise AttributeError("model has no cross_connections list")
@@ -98,13 +106,25 @@ def apply_topology(model, action: TopologyMutation) -> MaskedCross:
             f"expected old={action.old_kind!r}, model has {actual_kind!r}"
         )
 
-    new_module = build_cross_connection(action.new_kind)
+    dim = int(getattr(model, "dim", 0))
+    new_module = build_cross_connection(
+        action.new_kind,
+        dim=dim,
+        layer_idx=action.layer_idx,
+        signal_snapshot=signal_snapshot,
+    )
     # Move to the same device as any existing parameter on the model.
     device = _device_hint(model)
     if device is not None:
         new_module = new_module.to(device)
 
     wrapped = MaskedCross(base=current, new=new_module)
+    selected_depths = list(getattr(new_module, "depths", ()))
+    wrapped.mutation_metadata = {
+        "target_layer": action.layer_idx,
+        "source_layers": [action.layer_idx - d for d in selected_depths if action.layer_idx - d >= 0],
+        "selected_depths": selected_depths,
+    }
     model.cross_connections[action.layer_idx] = wrapped
     return wrapped
 

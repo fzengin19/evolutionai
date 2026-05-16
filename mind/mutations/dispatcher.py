@@ -1,20 +1,10 @@
-"""Unified mutation dispatcher.
-
-Mutation action names use a **prefix** to identify type:
-  - bare (no `:`)               → atom_swap (Faz 4, backward-compat)
-  - ``atom:<...>``              → atom_swap (explicit form, equivalent to bare)
-  - ``micro:<...>``             → A6 micro mutation (Faz 10)
-  - future:                     → ``depth_add:``, ``depth_remove:``, ``dup:``
-
-The orchestrator calls `apply(model, action_name)` and gets back a MaskedBlock.
-`enumerate_all_actions(model)` returns the complete pool as strings — the
-sampler doesn't need to know which type each action is, only the family it
-belongs to (handled in `mind/evolution/sampling.py`).
-"""
+"""Unified mutation dispatcher."""
 from __future__ import annotations
 
-from mind.model.masked_block import MaskedBlock
-from mind.model.masked_cross import MaskedCross
+from dataclasses import dataclass, field
+from typing import Any
+
+from mind.mutations._classify import mutation_type, same_type_streak
 from mind.mutations.atom_swap import (
     AtomSwap,
     apply_atom_swap,
@@ -49,19 +39,36 @@ from mind.mutations.topology import (
 )
 
 
-def enumerate_all_actions(model) -> list[str]:
+@dataclass(frozen=True)
+class MutationApplyResult:
+    """Result of applying a mutation, plus optional deterministic metadata."""
+    wrapped: Any
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.wrapped, name)
+
+
+def enumerate_all_actions(
+    model,
+    *,
+    watchdog_blacklist: set[str] | None = None,
+    signal_snapshot: Any | None = None,
+) -> list[str]:
     """Names of every legal mutation against `model`'s current topology."""
     out: list[str] = []
     out.extend(a.action_name for a in _enumerate_atom_swap(model))   # bare
     out.extend(a.action_name for a in _enumerate_micro(model))       # "micro:..."
     out.extend(a.action_name for a in _enumerate_depth(model))       # "depth_add:" / "depth_remove:"
     out.extend(a.action_name for a in _enumerate_duplicate(model))   # "dup:"
-    out.extend(a.action_name for a in _enumerate_topology(model))    # "topology:..."
+    out.extend(a.action_name for a in _enumerate_topology(model, signal_snapshot=signal_snapshot))    # "topology:..."
     out.extend(a.action_name for a in _enumerate_width(model))       # "width:..."
+    if watchdog_blacklist:
+        out = [a for a in out if a not in watchdog_blacklist]
     return out
 
 
-def apply(model, action_name: str):
+def apply(model, action_name: str, *, signal_snapshot: Any | None = None):
     """Dispatch `action_name` to the right mutator and apply.
 
     Returns either a MaskedBlock (atom/micro/depth_add/depth_remove/dup) or a
@@ -77,15 +84,30 @@ def apply(model, action_name: str):
     if action_name.startswith("dup:"):
         return apply_duplicate(model, Duplicate.parse(action_name))
     if action_name.startswith("topology:"):
-        return apply_topology(model, TopologyMutation.parse(action_name))
+        wrapped = apply_topology(model, TopologyMutation.parse(action_name), signal_snapshot=signal_snapshot)
+        return wrapped
     if action_name.startswith("width:"):
-        return apply_width_grow(model, WidthGrow.parse(action_name))
+        wrapped = apply_width_grow(model, WidthGrow.parse(action_name))
+        return wrapped
     if action_name.startswith("atom:"):
         inner = action_name[len("atom:"):]
         return apply_atom_swap(model, AtomSwap.parse(inner))
     if ":" not in action_name:
         return apply_atom_swap(model, AtomSwap.parse(action_name))
     raise ValueError(f"unknown action prefix: {action_name!r}")
+
+
+def apply_result(
+    model,
+    action_name: str,
+    *,
+    signal_snapshot: Any | None = None,
+) -> MutationApplyResult:
+    wrapped = apply(model, action_name, signal_snapshot=signal_snapshot)
+    return MutationApplyResult(
+        wrapped=wrapped,
+        metadata=dict(getattr(wrapped, "mutation_metadata", {}) or {}),
+    )
 
 
 def absorb(
@@ -105,6 +127,7 @@ def absorb(
     Locates the wrapper by object identity, robust against any index shifts.
     """
     if action_name.startswith("topology:"):
+        wrapped = getattr(wrapped, "wrapped", wrapped)
         idx = None
         for i, cc in enumerate(model.cross_connections):
             if cc is wrapped:
@@ -123,6 +146,7 @@ def absorb(
         return
 
     idx = None
+    wrapped = getattr(wrapped, "wrapped", wrapped)
     for i, blk in enumerate(model.blocks):
         if blk is wrapped:
             idx = i

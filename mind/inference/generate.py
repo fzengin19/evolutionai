@@ -70,8 +70,9 @@ def generate(
             # --- Top-k filtering ---
             if top_k > 0:
                 # bottom-k tokens are masked to -inf
-                top_k_vals, _ = scaled_logits.topk(top_k, dim=-1)
-                mask = scaled_logits < top_k_vals[:, -1:, None]
+                k = min(int(top_k), scaled_logits.size(-1))
+                top_k_vals, _ = scaled_logits.topk(k, dim=-1)
+                mask = scaled_logits < top_k_vals[:, -1:].expand_as(scaled_logits)
                 scaled_logits = scaled_logits.masked_fill(mask, float("-inf"))
 
             # --- Nucleus / top-p filtering ---

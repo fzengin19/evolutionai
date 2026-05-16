@@ -28,6 +28,7 @@ Why this shape — see advisor notes in COMPACT_CONTINUATION_2026-05-12.md §Faz
 from __future__ import annotations
 
 import collections
+import gc
 import json
 import time
 from pathlib import Path
@@ -254,13 +255,18 @@ def _write_triage_log(
     for cand, probe in stage1_records:
         rows.append({
             "tournament_id": tournament_id,
-            "stage": 1,
+            "tournament_stage": "stage1",
             "action": cand.action,
+            "family": triage_family(cand.action),
             "slot_role": cand.slot_role,
+            "is_no_op": cand.action is None,
             "veto_reason": probe.get("veto_reason"),
+            "bucket_losses": dict(probe.get("bucket_val_loss") or {}),
             "loss_eval_pts": list(probe.get("loss_eval_pts") or []),
+            "grad_norm_history": list(probe.get("grad_norm_history") or []),
             "param_delta_M": float(probe.get("param_delta_M", 0.0)),
             "probe_wall_clock_sec": float(probe.get("probe_wall_clock_sec", 0.0)),
+            "mutation_metadata": dict(probe.get("mutation_metadata") or {}),
             "survived_to_stage2": cand.action in survivor_actions,
         })
     with path.open("a", encoding="utf-8") as f:
@@ -289,6 +295,7 @@ def run_triaged_tournament(
     family_try_counts: dict[str, int] | None = None,
     progress_cb: Callable[[dict], None] | None = None,
     blacklist: set[str] | None = None,
+    signal_snapshot=None,
 ) -> TournamentOutcome:
     """Two-stage tournament: cheap survey → full V0 tournament on top-K survivors.
 
@@ -318,7 +325,11 @@ def run_triaged_tournament(
         if log_path.exists():
             recent_rows = ArenaLog(log_path).last_n_tournaments(triage_cfg.near_miss_lookback)
 
-    actions = enumerate_all_actions(model)
+    actions = enumerate_all_actions(
+        model,
+        watchdog_blacklist=blacklist,
+        signal_snapshot=signal_snapshot,
+    )
     stage1_candidates = sample_candidates_for_triage(
         actions,
         n=triage_cfg.stage1_candidates,
@@ -326,6 +337,8 @@ def run_triaged_tournament(
         blacklist=blacklist,
         recent_rows=recent_rows,
         family_bias_n=triage_cfg.near_miss_family_bias_n,
+        signal_snapshot=signal_snapshot,
+        topology_signal_bias_n=triage_cfg.topology_signal_bias_n,
     )
 
     if progress_cb is not None:
@@ -358,7 +371,7 @@ def run_triaged_tournament(
 
         # Apply mutation (may raise) → run probe (returns veto_reason on NaN/etc).
         try:
-            masked = apply_mutation(model, cand.action)
+            masked = apply_mutation(model, cand.action, signal_snapshot=signal_snapshot)
             probe = run_probe(
                 model, train_corpus, bucket_corpora,
                 masked_block=masked,
@@ -366,6 +379,7 @@ def run_triaged_tournament(
                 **stage1_probe_kwargs,
             )
             probe["action"] = cand.action
+            probe["mutation_metadata"] = getattr(masked, "mutation_metadata", {})
         except (KeyError, ValueError, TypeError, NotImplementedError) as exc:
             probe = {
                 "veto_reason": f"invalid_action: {type(exc).__name__}",
@@ -429,6 +443,13 @@ def run_triaged_tournament(
             # düşmeye devam → aşağıdaki normal kayıt yolu (slot vetolu kalır)
 
         stage1_records.append((cand, probe))
+        try:
+            del masked
+        except UnboundLocalError:
+            pass
+        gc.collect()
+        if cfg.empty_cache_after_each_probe and cuda_available:
+            torch.cuda.empty_cache()
 
         if progress_cb is not None:
             progress_cb({
@@ -486,6 +507,7 @@ def run_triaged_tournament(
         blacklist=blacklist,
         pre_captured_snapshot=snapshot,
         candidates_override=stage2_candidates,
+        signal_snapshot=signal_snapshot,
     )
 
     # Fold stage-1 wall-clock into the outcome so engine telemetry doesn't

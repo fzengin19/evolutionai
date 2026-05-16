@@ -1,20 +1,14 @@
-"""Passive arena log viewer.
-
-Tournament records are written by the engine state machine (Faz 6) whenever
-a plato detector (Faz 7) fires. The UI never starts a tournament — it only
-observes. This route returns the most recent N tournament records so the
-dashboard can show "what mutations the engine has been trying".
-
-No start/stop control endpoints here. See `feedback_no_manual_tournament_trigger.md`.
-"""
+"""Arena log, live tournament, and replay routes."""
 from __future__ import annotations
 
 from pathlib import Path
 
 from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
 
 from mind.config import PATHS, RUNTIME, SELECTION
 from mind.evolution.arena_log import ArenaLog
+from mind.evolution.replay import replay_arena
 
 
 router = APIRouter()
@@ -92,6 +86,34 @@ def get_summary() -> dict:
     }
 
 
+@router.get("/raw")
+def get_raw() -> StreamingResponse:
+    path = _arena_path()
+
+    def _iter():
+        if not path.exists():
+            return
+        with path.open("rb") as f:
+            for line in f:
+                yield line
+
+    headers = {"X-Arena-Log-Path": str(path)}
+    return StreamingResponse(_iter(), media_type="application/jsonl", headers=headers)
+
+
+@router.get("/replay")
+def get_replay(start: int | None = None, end: int | None = None) -> dict:
+    path = _arena_path()
+    triage_path = path.parent / SELECTION.triage.triage_log_filename
+    window = (int(start), int(end)) if start is not None and end is not None else None
+    report = replay_arena(
+        path,
+        triage_log_path=triage_path if triage_path.exists() else None,
+        window=window,
+    )
+    return report.to_dict()
+
+
 def _family_of(action: str | None) -> str:
     """Top-level mutation family for arena aggregation.
 
@@ -107,7 +129,7 @@ def _family_of(action: str | None) -> str:
 
 @router.get("/analysis")
 async def get_analysis() -> dict:
-    """Faz 13.B — on-demand aggregates over the whole arena log.
+    """On-demand aggregates over the whole arena log.
 
     Cheap enough to recompute per request at typical run sizes (a few
     thousand records). Returns:

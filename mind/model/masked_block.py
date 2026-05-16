@@ -30,22 +30,31 @@ class MaskedBlock(nn.Module):
         super().__init__()
         self.base = base
         self.new = new
+        target_device = torch.device("cpu")
+        for p in base.parameters():
+            target_device = p.device
+            break
         # Mask lives on the same device as the base block's parameters.
         # `register_buffer` makes it move with .cuda()/.to() and serialize in
         # checkpoints (so resuming mid-ramp picks up the correct mask value).
-        self.register_buffer("mask", torch.zeros((), dtype=torch.float32))
+        self.register_buffer("mask", torch.zeros((), dtype=torch.float32, device=target_device))
+        self._mask_val: float = 0.0
 
     @torch.no_grad()
     def set_mask(self, value: float) -> None:
-        self.mask.fill_(min(1.0, max(0.0, float(value))))
+        value = min(1.0, max(0.0, float(value)))
+        self._mask_val = value
+        self.mask.fill_(value)
 
     @torch.no_grad()
     def step_mask(self, ramp_steps: int) -> float:
         """Advance the mask one step along a linear 0→1 ramp; return new value."""
         if ramp_steps <= 0:
+            self._mask_val = 1.0
             self.mask.fill_(1.0)
             return 1.0
-        new_value = min(1.0, float(self.mask.item()) + 1.0 / ramp_steps)
+        new_value = min(1.0, self._mask_val + 1.0 / ramp_steps)
+        self._mask_val = new_value
         self.mask.fill_(new_value)
         return new_value
 
@@ -55,15 +64,41 @@ class MaskedBlock(nn.Module):
         return getattr(self.new, "kuark_config", {})
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        base_out = self.base(x)
         # Fast path: pure base when mask is exactly 0 (e.g. immediately after
         # injection). Saves the second forward pass.
-        if float(self.mask.item()) == 0.0:
-            return base_out
+        if self._mask_val == 0.0:
+            return self.base(x)
+        if self._mask_val == 1.0:
+            return self.new(x)
+        base_out = self.base(x)
         new_out = self.new(x)
         # Cast mask to whatever dtype the outputs use (fp16 under autocast).
         m = self.mask.to(base_out.dtype)
         return (1.0 - m) * base_out + m * new_out
+
+    def _load_from_state_dict(
+        self,
+        state_dict,
+        prefix,
+        local_metadata,
+        strict,
+        missing_keys,
+        unexpected_keys,
+        error_msgs,
+    ) -> None:
+        key = prefix + "mask"
+        if key in state_dict:
+            try:
+                self._mask_val = float(state_dict[key].detach().cpu().item())
+            except Exception:
+                self._mask_val = 0.0
+        else:
+            self._mask_val = 0.0
+            self.mask.fill_(0.0)
+        super()._load_from_state_dict(
+            state_dict, prefix, local_metadata, strict,
+            missing_keys, unexpected_keys, error_msgs,
+        )
 
 
 def msg_ramp_steps(probe_steps: int, ratio: float = 0.3) -> int:

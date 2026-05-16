@@ -15,15 +15,9 @@ def build_optimizer(
     model: nn.Module,
     lr: float = 3e-4,
     weight_decay: float = 0.01,
-    kerple_weight_decay: float | None = None,
     betas: tuple[float, float] = (0.9, 0.95),
     eps: float = 1e-8,
 ) -> torch.optim.AdamW:
-    # `kerple_weight_decay` is accepted for backwards compatibility, but it is
-    # intentionally not implemented as a separate AdamW param group. On ROCm +
-    # display GPUs, that tiny extra group adds per-step optimizer kernels and
-    # can make the compositor stutter. Kerple regularization is applied
-    # periodically by `regularize_kerple_parameters` instead.
     decay_params, nodecay_params = _split_params(model.parameters())
     groups = [
         {"params": decay_params, "weight_decay": weight_decay, "lr": lr},

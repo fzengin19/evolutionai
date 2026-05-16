@@ -131,7 +131,7 @@ def widen_ffn_in_place(
     new_ffn: nn.Module,
     *,
     seed: int,
-) -> None:
+) -> dict[str, torch.Tensor]:
     """Function-preservingly copy `old_ffn` into the wider `new_ffn`.
 
     Both modules must be the same FFN class (e.g. both SwiGLU). Mutates
@@ -180,6 +180,11 @@ def widen_ffn_in_place(
         gathered = old_down.index_select(1, src_idx_dev)
         divisor = counts_dev.index_select(0, src_idx_dev).unsqueeze(0)
         new_ffn.down_proj.weight.data.copy_(gathered / divisor)
+    return {
+        "src_idx": src_idx,
+        "replica_sources": g,
+        "counts": counts,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -250,12 +255,21 @@ def apply_width_grow(model, action: WidthGrow) -> MaskedBlock:
     # init by warm_init — we overwrite them below with the function-preserving
     # Net2WiderNet weights.
     warm_init(layer, new_block)
-    widen_ffn_in_place(
+    width_metadata = widen_ffn_in_place(
         layer.strategy.ffn,
         new_block.strategy.ffn,
         seed=_hash_seed(action),
     )
 
     wrapped = MaskedBlock(base=layer, new=new_block)
+    wrapped.mutation_metadata = {
+        "layer_idx": action.layer_idx,
+        "axis": action.axis,
+        "old_hidden": action.old_hidden,
+        "new_hidden": action.new_hidden,
+        "replica_sources": width_metadata["replica_sources"].tolist(),
+        "src_idx": width_metadata["src_idx"].tolist(),
+        "counts": width_metadata["counts"].tolist(),
+    }
     model.blocks[action.layer_idx] = wrapped
     return wrapped

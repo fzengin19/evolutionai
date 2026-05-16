@@ -1,4 +1,4 @@
-"""Faz 11 unit tests — TopologyMutation + dispatcher + snapshot interaction."""
+"""TopologyMutation, dispatcher, and snapshot interaction tests."""
 from __future__ import annotations
 
 import pytest
@@ -257,7 +257,7 @@ def test_tournament_family_topology():
 
 def test_model_forward_with_single_skip_at_layer_2():
     model = _make_model(n_layers=4)
-    model.cross_connections[2] = SingleSkip(skip_depth=2)
+    model.cross_connections[2] = SingleSkip(dim=model.dim, skip_depth=2)
     x = torch.randint(0, 64, (1, 8))
     with torch.no_grad():
         out = model(x)
@@ -266,7 +266,7 @@ def test_model_forward_with_single_skip_at_layer_2():
 
 def test_model_forward_with_hyper_connection_late_layer():
     model = _make_model(n_layers=4)
-    model.cross_connections[3] = HyperConnection(k=3)
+    model.cross_connections[3] = HyperConnection(dim=model.dim, k=3)
     x = torch.randint(0, 64, (1, 8))
     with torch.no_grad():
         out = model(x)

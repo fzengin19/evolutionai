@@ -20,6 +20,7 @@ import numpy as np
 
 from mind.config import SELECTION, SelectionConfig
 from mind.evolution.action_utils import action_family
+from mind.signals.candidates import topology_target_candidates
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,9 @@ def sample_candidates_for_triage(
     blacklist: set[str] | None = None,
     recent_rows: list[dict] | None = None,
     family_bias_n: int = 0,
+    *,
+    signal_snapshot=None,
+    topology_signal_bias_n: int = 4,
 ) -> list[Candidate]:
     """Faz 14 stage-1 sampler — uniform breadth with optional near-miss family bias.
 
@@ -130,15 +134,27 @@ def sample_candidates_for_triage(
     take = min(n, len(pool))
 
     biased_picks: list[str] = []
+    if signal_snapshot is not None and topology_signal_bias_n > 0:
+        targets = set(topology_target_candidates(signal_snapshot, top_k=topology_signal_bias_n))
+        if targets:
+            topo_pool = [
+                a for a in pool
+                if a.startswith("topology:")
+                and _topology_layer(a) in targets
+            ]
+            if topo_pool:
+                topo_take = min(topology_signal_bias_n, len(topo_pool), take)
+                topo_arr = rng.choice(topo_pool, size=topo_take, replace=False)
+                biased_picks.extend(str(a) for a in topo_arr)
     if family_bias_n > 0 and recent_rows:
         near_miss_pool = [a for a in _near_miss_actions(recent_rows) if a in pool]
         if near_miss_pool:
             nm_families = {_action_family(a) for a in near_miss_pool}
             family_pool = [a for a in pool if _action_family(a) in nm_families]
             if family_pool:
-                bias_take = min(family_bias_n, len(family_pool), take)
+                bias_take = min(family_bias_n, len(family_pool), max(0, take - len(biased_picks)))
                 biased_arr = rng.choice(family_pool, size=bias_take, replace=False)
-                biased_picks = [str(a) for a in biased_arr]
+                biased_picks.extend(str(a) for a in biased_arr if str(a) not in set(biased_picks))
 
     biased_set = set(biased_picks)
     remaining_pool = [a for a in pool if a not in biased_set]
@@ -149,6 +165,15 @@ def sample_candidates_for_triage(
         biased_picks.extend(str(a) for a in remaining_arr)
 
     return [Candidate(slot_role="triage", action=a) for a in biased_picks]
+
+
+def _topology_layer(action: str) -> int | None:
+    try:
+        body = action[len("topology:"):]
+        layer, _ = body.split(".", 1)
+        return int(layer)
+    except Exception:
+        return None
 
 
 def sample_candidates(

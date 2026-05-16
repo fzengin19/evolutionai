@@ -10,7 +10,13 @@ from mind.mutations.duplication import Duplicate
 from mind.mutations.identity import IdentityBlock
 from mind.mutations.warm_init import warm_init, WarmInitReport
 from mind.mutations._shape import first_param_device, infer_block_shape
-from mind.mutations.dispatcher import enumerate_all_actions, apply, absorb
+from mind.mutations.dispatcher import (
+    MutationApplyResult,
+    enumerate_all_actions,
+    apply,
+    apply_result,
+    absorb,
+)
 
 __all__ = [
     "AtomSwap",
@@ -26,6 +32,8 @@ __all__ = [
     "first_param_device",
     "infer_block_shape",
     "enumerate_all_actions",
+    "MutationApplyResult",
     "apply",
+    "apply_result",
     "absorb",
 ]

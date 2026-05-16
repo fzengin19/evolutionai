@@ -561,7 +561,7 @@ def test_anti_stag_streak_broken_by_different_family():
         recent_winners=[fam_win, other, fam_win],
         tournament_index=4,
     )
-    assert adj.penalty == 0.0
+    assert adj.penalty == SELECTION.streak_penalty
 
 
 def test_anti_stag_penalizes_exact_inverse_recent_winner():

@@ -178,10 +178,10 @@ def test_stage1_hard_veto_excludes_action_from_stage2(monkeypatch, tmp_path: Pat
     real_apply = triage_mod.apply_mutation
     first_action: dict[str, str | None] = {"value": None}
 
-    def _capturing_apply(model_arg, action):
+    def _capturing_apply(model_arg, action, **kwargs):
         if first_action["value"] is None:
             first_action["value"] = action
-        return real_apply(model_arg, action)
+        return real_apply(model_arg, action, **kwargs)
 
     monkeypatch.setattr(triage_mod, "apply_mutation", _capturing_apply)
 
@@ -197,8 +197,7 @@ def test_stage1_hard_veto_excludes_action_from_stage2(monkeypatch, tmp_path: Pat
         probe_kwargs={"probe_steps": 4, "batch_size": 4, "seq_len": 8, "val_batches": 1, "use_amp": False},
     )
 
-    # Triage log has stage1_n originals + 1 re-roll replacement (grad_explode
-    # is a reroll-trigger reason). Re-roll mechanism added in Faz 14.G.
+    # Triage log has stage1_n originals + 1 re-roll replacement.
     assert triage_path.exists()
     triage_rows = [json.loads(line) for line in triage_path.read_text().splitlines()]
     assert len(triage_rows) == cfg.triage.stage1_candidates + 1
@@ -219,10 +218,10 @@ def test_stage1_hard_veto_excludes_action_from_stage2(monkeypatch, tmp_path: Pat
     assert poisoned not in stage2_actions
 
 
-# ---------- 3. End-to-end V1 ----------
+# ---------- 3. End-to-end triage ----------
 
 def test_triage_v1_writes_log_and_preserves_no_op_invariant(monkeypatch, tmp_path: Path, buckets, train_corpus):
-    """V1 path runs both stages; stage-2 arena log has no_op at index 0 + survivors."""
+    """Triage runs both stages; stage-2 arena log has no_op at index 0 + survivors."""
     torch.manual_seed(0)
     model = _tiny_model()
     optim = build_optimizer(model, lr=1e-3, weight_decay=0.0)
@@ -263,7 +262,7 @@ def test_triage_v1_writes_log_and_preserves_no_op_invariant(monkeypatch, tmp_pat
     assert triage_path.exists()
     rows = [json.loads(line) for line in triage_path.read_text().splitlines()]
     assert len(rows) == cfg.triage.stage1_candidates
-    assert all(r["stage"] == 1 for r in rows)
+    assert all(r["tournament_stage"] == "stage1" for r in rows)
     n_survived = sum(1 for r in rows if r["survived_to_stage2"])
     assert n_survived == cfg.triage.top_k_survivors
 

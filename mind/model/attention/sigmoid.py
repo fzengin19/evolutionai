@@ -8,6 +8,8 @@ Niche choice; sometimes wins on small models per Ramapuram et al. 2024.
 """
 from __future__ import annotations
 
+import math
+
 import torch
 from torch import nn
 
@@ -24,6 +26,14 @@ class SigmoidAttention(nn.Module):
         self.k_proj = nn.Linear(dim, inner, bias=False)
         self.v_proj = nn.Linear(dim, inner, bias=False)
         self.o_proj = nn.Linear(inner, dim, bias=False)
+        self._cached_s = 0
+        self._cached_log_s = 0.0
+
+    def _log_seq_len(self, s: int) -> float:
+        if self._cached_s != s:
+            self._cached_s = int(s)
+            self._cached_log_s = math.log(float(s))
+        return self._cached_log_s
 
     def forward(self, x: torch.Tensor, position: PositionModule) -> torch.Tensor:
         b, s, _ = x.shape
@@ -43,7 +53,7 @@ class SigmoidAttention(nn.Module):
             torch.ones(s, s, dtype=torch.bool, device=x.device), diagonal=1
         )
         # Subtract log(s) to keep average gate magnitude ~ 1 (Ramapuram et al.).
-        scores = scores - float(torch.log(torch.tensor(float(s))))
+        scores = scores - self._log_seq_len(s)
         attn = torch.sigmoid(scores).masked_fill(causal, 0.0)
 
         out = torch.matmul(attn, v)

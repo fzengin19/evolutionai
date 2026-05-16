@@ -29,12 +29,7 @@ def _make_kerple_model() -> MindModel:
 
 def test_build_optimizer_keeps_kerple_logs_out_of_extra_param_group():
     model = _make_kerple_model()
-    opt = build_optimizer(
-        model,
-        lr=1e-3,
-        weight_decay=0.0,
-        kerple_weight_decay=0.123,
-    )
+    opt = build_optimizer(model, lr=1e-3, weight_decay=0.0)
     assert len(opt.param_groups) == 2
     assert {g["weight_decay"] for g in opt.param_groups} == {0.0}
 

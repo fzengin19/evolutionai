@@ -21,10 +21,11 @@ class RoPEPosition(PositionModule):
         self.n_heads = n_heads
         self.max_seq_len = max_seq_len
         self.head_dim = head_dim
+        self.base = float(base)
 
         # Precompute the cos/sin lookup tables once.
         half = head_dim // 2
-        inv_freq = 1.0 / (base ** (torch.arange(0, half, dtype=torch.float32) / half))
+        inv_freq = 1.0 / (self.base ** (torch.arange(0, half, dtype=torch.float32) / half))
         t = torch.arange(max_seq_len, dtype=torch.float32)
         freqs = torch.einsum("i,j->ij", t, inv_freq)  # (s, half)
         cos = freqs.cos()
@@ -62,8 +63,7 @@ class RoPEPosition(PositionModule):
         # Base freq is locked in __init__; we'd need to remember it to rebuild
         # cleanly. The cos/sin tables we recompute here match those built in
         # __init__ with the same `base=10000.0` (which is the only base in use).
-        base = 10000.0
-        inv_freq = 1.0 / (base ** (torch.arange(0, half, dtype=torch.float32, device=device) / half))
+        inv_freq = 1.0 / (self.base ** (torch.arange(0, half, dtype=torch.float32, device=device) / half))
         t = torch.arange(new_max_seq_len, dtype=torch.float32, device=device)
         freqs = torch.einsum("i,j->ij", t, inv_freq)
         cos = freqs.cos()

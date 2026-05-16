@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass, field
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,25 @@ class ArenaRecord:
     action: str | None
     slot_role: str
     veto_reason: str | None
+    tournament_stage: str = "stage2"
+    family: str | None = None
+    is_no_op: bool = False
+    bucket_losses: dict[str, float] = field(default_factory=dict)
+    bucket_gains_vs_no_op: dict[str, float] = field(default_factory=dict)
+    mean_gain: float | None = None
+    risk_adjusted_gain: float | None = None
+    worst_bucket_delta: float | None = None
+    train_val_gap: float | None = None
+    material_gate_decision: str = "n/a"
+    pareto_wins: int = 0
+    pareto_bypass_fired: bool = False
+    blacklist_hit: bool = False
+    cooldown_active: bool = False
+    streak_penalty_applied: float = 0.0
+    promotion_outcome: str = "n/a"
+    commit_id: str | None = None
+    rolled_back_at: int | None = None
+    mutation_metadata: dict[str, Any] = field(default_factory=dict)
     post_probe_veto_reason: str | None = None
     bucket_val_loss: dict[str, float] = field(default_factory=dict)
     loss_eval_pts: list[float] = field(default_factory=list)
@@ -57,6 +77,27 @@ class ArenaRecord:
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
+        if not d.get("bucket_losses"):
+            d["bucket_losses"] = dict(d.get("bucket_val_loss") or {})
+        if d.get("mean_gain") is None:
+            d["mean_gain"] = d.get("material_mean_gain")
+        if d.get("risk_adjusted_gain") is None:
+            d["risk_adjusted_gain"] = d.get("material_risk_adjusted_gain")
+        if d.get("worst_bucket_delta") is None:
+            d["worst_bucket_delta"] = d.get("material_worst_bucket_delta")
+        if not d.get("family"):
+            try:
+                from mind.evolution.action_utils import action_family
+                d["family"] = action_family(d.get("action")) or "noop"
+            except Exception:
+                d["family"] = "noop" if d.get("action") is None else "unknown"
+        d["is_no_op"] = bool(d.get("is_no_op") or d.get("action") is None)
+        if d.get("material_gate_decision") == "n/a" and d.get("material_gate_reason"):
+            d["material_gate_decision"] = (
+                "accept" if d.get("material_gate_pass") else str(d["material_gate_reason"])
+            )
+        if d.get("pareto_wins") == 0 and d.get("pareto_wins_vs_no_op"):
+            d["pareto_wins"] = d["pareto_wins_vs_no_op"]
         # JSON has no tuples — convert to a 2-list.
         if d.get("bootstrap_ci") is not None:
             d["bootstrap_ci"] = list(d["bootstrap_ci"])
@@ -71,13 +112,19 @@ class ArenaLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
     def append(self, record: ArenaRecord) -> None:
-        with self.path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(record.to_dict(), ensure_ascii=False) + "\n")
+        line = (json.dumps(record.to_dict(), ensure_ascii=False) + "\n").encode("utf-8")
+        with self.path.open("ab") as f:
+            f.write(line)
 
     def append_many(self, records: list[ArenaRecord]) -> None:
-        with self.path.open("a", encoding="utf-8") as f:
-            for r in records:
-                f.write(json.dumps(r.to_dict(), ensure_ascii=False) + "\n")
+        if not records:
+            return
+        payload = b"".join(
+            (json.dumps(r.to_dict(), ensure_ascii=False) + "\n").encode("utf-8")
+            for r in records
+        )
+        with self.path.open("ab") as f:
+            f.write(payload)
 
     def read_all(self) -> list[dict[str, Any]]:
         if not self.path.exists():
@@ -93,15 +140,49 @@ class ArenaLog:
 
     def last_n_tournaments(self, n: int) -> list[dict[str, Any]]:
         """All records from the most recent `n` distinct tournament_ids."""
-        rows = self.read_all()
-        if not rows:
+        if n <= 0 or not self.path.exists():
             return []
-        ids = sorted({r["tournament_id"] for r in rows})[-n:]
-        idset = set(ids)
-        return [r for r in rows if r["tournament_id"] in idset]
+        rows: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        for raw in self._read_backwards_lines():
+            try:
+                row = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            tid = int(row.get("tournament_id", -1))
+            if len(seen) == n and tid not in seen:
+                break
+            seen.add(tid)
+            rows.append(row)
+        rows.reverse()
+        return rows
 
     def __len__(self) -> int:
-        return len(self.read_all())
+        if not self.path.exists():
+            return 0
+        with self.path.open("rb") as f:
+            return sum(1 for _ in f)
+
+    def _read_backwards_lines(self, buf_size: int = 8192) -> Iterator[bytes]:
+        """Yield non-empty JSONL lines newest-to-oldest with bounded memory."""
+        if not self.path.exists():
+            return
+        with self.path.open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            pos = f.tell()
+            leftover = b""
+            while pos > 0:
+                read_size = min(buf_size, pos)
+                pos -= read_size
+                f.seek(pos)
+                chunk = f.read(read_size) + leftover
+                parts = chunk.split(b"\n")
+                leftover = parts[0]
+                for line in reversed(parts[1:]):
+                    if line:
+                        yield line
+            if leftover:
+                yield leftover
 
 
 def truncate_jsonl_to_tournament_index(path: Path | str, next_tournament_id: int) -> int:
@@ -118,25 +199,26 @@ def truncate_jsonl_to_tournament_index(path: Path | str, next_tournament_id: int
     p = Path(path)
     if not p.exists():
         return 0
-    rows: list[dict[str, Any]] = []
     removed = 0
-    with p.open("r", encoding="utf-8") as f:
-        for line in f:
+    tmp = p.with_suffix(p.suffix + ".tmp")
+    with p.open("rb") as f_in, tmp.open("wb") as f_out:
+        for line in f_in:
             raw = line.strip()
             if not raw:
                 continue
-            row = json.loads(raw)
+            try:
+                row = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                removed += 1
+                continue
             if int(row.get("tournament_id", -1)) >= int(next_tournament_id):
                 removed += 1
                 continue
-            rows.append(row)
+            f_out.write(raw + b"\n")
+        f_out.flush()
+        os.fsync(f_out.fileno())
     if removed == 0:
+        tmp.unlink(missing_ok=True)
         return 0
-    tmp = p.with_suffix(p.suffix + ".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        for row in rows:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
     os.replace(tmp, p)
     return removed

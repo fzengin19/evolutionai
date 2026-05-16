@@ -1,12 +1,4 @@
-"""CLI runner for the Faz 3 vanilla training loop.
-
-Usage examples:
-  # 100-step smoke
-  python scripts/run_train.py --steps 100 --val-every 50 --ckpt-every 0 --run-name smoke
-
-  # Full 5000-step V0 run
-  python scripts/run_train.py --steps 5000 --val-every 100 --ckpt-every 1000 --run-name v0_genesis
-"""
+"""CLI runner for the training loop."""
 from __future__ import annotations
 
 import argparse
@@ -15,12 +7,15 @@ import sys
 import time
 from pathlib import Path
 
-import torch
-
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+from mind.runtime_env import configure_torch_runtime
+
+configure_torch_runtime()
+
+import torch
 
 from mind.config import MODEL, PATHS
 from mind.data.corpus import MemmapCorpus
@@ -87,7 +82,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
-        print("ERROR: CUDA not available — Faz 3 requires GPU.", file=sys.stderr)
+        print("ERROR: CUDA not available.", file=sys.stderr)
         return 1
 
     train_corpus = MemmapCorpus(_PROJECT_ROOT / args.train_bin, seq_len=args.seq_len)

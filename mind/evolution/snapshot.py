@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import io
+import random
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -46,7 +47,9 @@ class TournamentSnapshot:
     optim_state: dict = field(default_factory=dict)
     scaler_state: dict | None = None
     rng_torch: bytes = b""
+    rng_cuda: list[bytes] | None = None
     rng_numpy: dict[str, Any] = field(default_factory=dict)
+    rng_python: object | None = None
 
     pre_event_val_loss: float = float("nan")
     pre_event_bucket_loss: dict[str, float] = field(default_factory=dict)
@@ -139,7 +142,9 @@ def capture(
         optim_state=_optim_to_snapshot(optim),
         scaler_state=_scaler_to_snapshot(scaler),
         rng_torch=bytes(torch.get_rng_state().tolist()),
+        rng_cuda=[bytes(s.tolist()) for s in torch.cuda.get_rng_state_all()] if torch.cuda.is_available() else None,
         rng_numpy={"state": np.random.get_state()},
+        rng_python=random.getstate(),
         pre_event_val_loss=pre_event_val_loss,
         pre_event_bucket_loss=dict(pre_event_bucket_loss or {}),
         tournament_index=tournament_index,
@@ -217,4 +222,10 @@ def restore(
     if scaler is not None and snapshot.scaler_state is not None:
         scaler.load_state_dict(snapshot.scaler_state)
     torch.set_rng_state(torch.tensor(list(snapshot.rng_torch), dtype=torch.uint8))
+    if snapshot.rng_cuda is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all([
+            torch.tensor(list(state), dtype=torch.uint8) for state in snapshot.rng_cuda
+        ])
     np.random.set_state(snapshot.rng_numpy["state"])
+    if snapshot.rng_python is not None:
+        random.setstate(snapshot.rng_python)

@@ -1,16 +1,6 @@
-"""Vanilla (no-evolution) training engine for V0 — Faz 3.
-
-This is the Faz 3 single-state loop: forward → loss → backward → clip → step,
-with periodic validation and atomic checkpoints. The full 6-state state
-machine (STEADY/EVALUATING/BRANCHING/SELECTING/COMMITTING/SETTLING) arrives
-in Faz 6 when tournaments turn on.
-
-Engine is fully driven by a `TrainConfig` dataclass and a `progress` callback
-so the web layer can poll status and stop early.
-"""
+"""Training engine with optional evolution tournaments."""
 from __future__ import annotations
 
-import json
 import threading
 import time
 from dataclasses import dataclass, field
@@ -21,92 +11,9 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-
-# --- Faz 0 GEÇİCİ instrumentation (PLAN_FREEZE_AND_PERF.md) -------------------
-# Donma teşhisi için step süresi histogramı + outlier event log.
-# 15 dk veri topladıktan sonra bu blok ve `_freeze_*` çağrıları kaldırılacak.
-_FREEZE_LOG_PATH = Path("/tmp/freeze_log.jsonl")
-_FREEZE_CALIBRATION_STEPS = 50
-_FREEZE_BUCKETS_MS = [50, 100, 200, 300, 500, 1000, 2000, 5000]  # right edges
-
-
-def _freeze_init() -> dict:
-    _FREEZE_LOG_PATH.unlink(missing_ok=True)
-    return {
-        "baselines": [],
-        "threshold_stutter_s": None,  # set after calibration
-        "threshold_hang_s": None,
-        "buckets": [0] * (len(_FREEZE_BUCKETS_MS) + 1),
-        "last_dump_step": 0,
-    }
-
-
-def _freeze_bucket_index(dt_ms: float) -> int:
-    for i, edge in enumerate(_FREEZE_BUCKETS_MS):
-        if dt_ms < edge:
-            return i
-    return len(_FREEZE_BUCKETS_MS)
-
-
-def _freeze_observe(state: dict, *, step: int, step_dt: float,
-                    val_ran: bool, ckpt_saved: bool, phase: str) -> None:
-    state["buckets"][_freeze_bucket_index(step_dt * 1000)] += 1
-    if step < _FREEZE_CALIBRATION_STEPS:
-        # Skip val and ckpt steps during calibration to get clean training baseline
-        if not val_ran and not ckpt_saved:
-            state["baselines"].append(step_dt)
-        if step == _FREEZE_CALIBRATION_STEPS - 1 and state["baselines"]:
-            sorted_b = sorted(state["baselines"])
-            median = sorted_b[len(sorted_b) // 2]
-            state["threshold_stutter_s"] = median + 0.030  # +30 ms = compositor frame
-            state["threshold_hang_s"] = median * 2.0       # 2× = real hang
-            _freeze_write_event({
-                "kind": "calibration",
-                "step": step + 1,
-                "baseline_median_ms": round(median * 1000, 2),
-                "samples": len(sorted_b),
-                "thresh_stutter_ms": round(state["threshold_stutter_s"] * 1000, 2),
-                "thresh_hang_ms": round(state["threshold_hang_s"] * 1000, 2),
-            })
-        return
-    thresh_s = state["threshold_stutter_s"]
-    thresh_h = state["threshold_hang_s"]
-    if thresh_s is None:
-        return
-    if step_dt > thresh_s:
-        kind = "hang" if step_dt > thresh_h else "stutter"
-        _freeze_write_event({
-            "kind": kind,
-            "step": step + 1,
-            "step_dt_ms": round(step_dt * 1000, 2),
-            "val_ran": val_ran,
-            "ckpt_saved": ckpt_saved,
-            "phase": phase,
-            "ts": round(time.time(), 3),
-        })
-    # Periodic histogram dump (every 500 steps)
-    if step - state["last_dump_step"] >= 500:
-        _freeze_write_event({
-            "kind": "histogram",
-            "step": step + 1,
-            "buckets_ms_right_edges": [*_FREEZE_BUCKETS_MS, "inf"],
-            "counts": state["buckets"],
-        })
-        state["last_dump_step"] = step
-
-
-def _freeze_write_event(ev: dict) -> None:
-    try:
-        with _FREEZE_LOG_PATH.open("a") as f:
-            f.write(json.dumps(ev) + "\n")
-    except Exception:
-        pass  # never let logging kill training
-# --- /Faz 0 instrumentation --------------------------------------------------
-
 from mind.signals.collector import LayerSignalCollector
 from mind.evolution.arena_log import truncate_jsonl_to_tournament_index
 from mind.training.checkpoint import (
-    load_checkpoint,
     load_optimizer_from_payload,
     load_sm_state,
     preload_model,
@@ -183,8 +90,7 @@ class EngineProgress:
     history: list[dict[str, float]] = field(default_factory=list)  # [{step, loss, val_loss, lr}]
     ckpt_path: str = ""
     last_val_step: int = -1
-    # Faz 6: SM snapshot — empty {} in vanilla runs, populated only when
-    # enable_evolution=True. UI uses it to surface plato_reason / phase / count.
+    # SM snapshot is populated only when evolution is enabled.
     sm: dict[str, Any] = field(default_factory=dict)
     # Live parameter count. cfg["model_params"] is the INITIAL count; this field
     # tracks the current count as commits add/remove parameters (depth_add,
@@ -253,12 +159,10 @@ def _draw_train_batch(
 ):
     """Pick the corpus to sample from this step and return its random batch.
 
-    Faz 8/11 wire: when `train_bucket_corpora` is provided, the season-mix
-    (mind.evolution.season.season_mix) decides which bucket dominates this
-    step. A single bucket is drawn per step weighted by the mix vector; this
-    keeps batches uncontaminated (all tokens from one source) while still
-    rotating across the curriculum over time. Falls back to the legacy single
-    `train_corpus` when no bucket dict is supplied.
+    When `train_bucket_corpora` is provided, the season-mix decides which
+    bucket dominates this step. A single bucket is drawn per step weighted by
+    the mix vector; this keeps batches uncontaminated while still rotating
+    across the curriculum over time.
     """
     if not train_bucket_corpora:
         return train_corpus.random_batch(batch_size, rng)
@@ -303,21 +207,7 @@ def _load_skyladder_state_from_extra(extra: dict) -> SkyLadderState:
     saved = extra.get("skyladder_state")
     if isinstance(saved, dict):
         return SkyLadderState.from_dict(saved)
-
-    # Backward-compatible recovery for old checkpoints that only have the
-    # history sidecar embedded. We cannot know commits_at_level exactly, but
-    # preserving the current rung prevents resume from re-running old ramps.
-    state = SkyLadderState()
-    for row in extra.get("history", []) or []:
-        event = row.get("skyladder") if isinstance(row, dict) else None
-        if not isinstance(event, dict):
-            continue
-        if event.get("event") != "skyladder_ramp":
-            continue
-        state.current_level = int(event.get("to_level", state.current_level))
-        state.commits_at_level = 0
-        state.last_ramp_step = int(event.get("step", state.last_ramp_step))
-    return state
+    raise ValueError("checkpoint missing required skyladder_state")
 
 
 def _checkpoint_extra(progress: EngineProgress, sm_state: EngineSMState, skyladder_state) -> dict:
@@ -374,13 +264,10 @@ def train(
         raise ValueError("enable_evolution=True requires bucket_corpora dict")
     if sm_state is None:
         sm_state = EngineSMState()
-    # Faz 12: keep the pre-commit snapshot alive across the watchdog window
-    # so a real model rollback is possible if val_loss regresses. Engine-local
-    # because the snapshot is heavy (model weights + optim) and not part of
-    # serialized SM state — checkpoint resume clears any in-flight watch.
+    # Keep the pre-commit snapshot alive across the watchdog window so a real
+    # model rollback is possible if val_loss regresses.
     last_commit_snapshot = None
-    # Faz 13: per-layer signals + SkyLadder ramp run only in evolution mode.
-    # Smoke runs (single-state V0) skip both — no plato, no curriculum.
+    # Per-layer signals and sequence ramping run only in evolution mode.
     signal_collector: LayerSignalCollector | None = None
     skyladder_state: SkyLadderState | None = SkyLadderState() if enable_evolution else None
     if enable_evolution:
@@ -390,9 +277,8 @@ def train(
     torch.manual_seed(cfg.seed)
     rng = np.random.default_rng(cfg.seed)
 
-    # Two-phase checkpoint loading: load model first (rebuilds cross-connections
-    # for topology mutations), THEN build optimizer on the updated architecture,
-    # THEN load optimizer state. This avoids parameter-group size mismatches.
+    # Load model architecture first, then build the optimizer on the restored
+    # parameter graph and load optimizer state.
     _ckpt_payload: dict | None = None
     start_step = 0
     if resume_ckpt_path is not None:
@@ -421,9 +307,7 @@ def train(
         post_commit_damp_window=cfg.post_commit_damp_window,
         post_commit_damp_factor=cfg.post_commit_damp_factor,
     )
-    # Engine-local — set on each tournament COMMIT, drives WSD damping.
-    # Not serialized to SM state: a few hundred residual damping steps
-    # across a checkpoint resume aren't worth checkpoint schema changes.
+    # Engine-local; set on each tournament commit to drive WSD damping.
     last_commit_step: int | None = None
     precision = PrecisionContext(device=device, dtype="fp16")
 
@@ -462,21 +346,10 @@ def train(
         progress.history = extra.get("history", [])
         progress.step = start_step
 
-    # --- Faz 0 freeze instrumentation ---
-    _freeze_state = _freeze_init()
-    _freeze_last_t = time.perf_counter()
-    _freeze_val_ran = False
-    _freeze_ckpt_saved = False
-    # ------------------------------------
-
     for step in range(start_step, cfg.total_steps):
         if stop_flag is not None and stop_flag.is_set():
             progress.phase = "stopped"
             break
-
-        # Faz 0 freeze-instrumentation: reset per-step flags
-        _freeze_val_ran = False
-        _freeze_ckpt_saved = False
 
         # ---- LR schedule ----
         # `lr_at_with_damping` falls back to plain `lr_at` when last_commit_step
@@ -533,7 +406,6 @@ def train(
 
         # ---- Validation ----
         if cfg.val_every > 0 and (step + 1) % cfg.val_every == 0:
-            _freeze_val_ran = True
             # Force sync of the latest train loss BEFORE entering eval so the
             # UI sees the most recent training value, not a stale one.
             progress.train_loss = float(last_loss_t.item())
@@ -542,11 +414,8 @@ def train(
             progress.phase = "validating"
             if cb:
                 cb(progress)
-            # Faz 13.A: snapshot per-layer signals BEFORE eval. Hooks fire on
-            # forward, so eval would otherwise pollute the entropy/saturation
-            # buffers with val activations. grad_norm reads from `param.grad`
-            # which is still populated from this step's backward (zero_grad
-            # only fires at the START of the next iteration).
+            # Snapshot per-layer signals before eval so validation activations
+            # cannot pollute the training signal window.
             if signal_collector is not None:
                 snap = signal_collector.snapshot(progress.step)
                 from mind.server import signals_live
@@ -566,12 +435,10 @@ def train(
             progress.last_val_step = progress.step
             progress.phase = "training"
 
-            # ---- Watchdog tick (Faz 7 + Faz 12 real rollback) ----
+            # ---- Watchdog tick ----
             # If a commit is being watched and val_loss has just landed, check
-            # for slow-onset regression. On trigger we now perform a *real*
-            # model rollback using the snapshot stashed by the orchestrator at
-            # COMMIT time (Faz 12). The action is also blacklisted and the
-            # cooldown blocks new tournaments for a stabilising window.
+            # for slow-onset regression. On trigger, restore the model snapshot
+            # captured by the orchestrator at commit time.
             if (
                 enable_evolution
                 and sm_state.watchdog is not None
@@ -660,11 +527,8 @@ def train(
                 )
                 sm_state.last_plato_reason = sig.reason
                 if sig.fired:
-                    # Faz 13.A: SkyLadder gets first dibs on the plato signal —
-                    # if it's time to graduate to the next curriculum level we
-                    # ramp instead of mutating. Mutation pool is unconstrained
-                    # by curriculum; we just don't want to do BOTH on one tick
-                    # because a ramp invalidates any in-flight tournament.
+                    # Sequence ramping gets first claim on the signal. A ramp
+                    # and a tournament must not run on the same tick.
                     ramp_dec = should_ramp_now(
                         skyladder_state,
                         plato_detected=True,
@@ -761,26 +625,19 @@ def train(
                             outcome.verdict.winner_action,
                             sm_state.tournament_index,
                         )
-                        # Faz 7: arm watchdog on the absorbed action.
                         arm_watchdog(
                             sm_state,
                             pre_commit_val_loss=pre_event_val,
                             commit_step=progress.step,
                             commit_action=outcome.verdict.winner_action,
                         )
-                        # Faz 12: stash the pre-commit snapshot so the
-                        # watchdog can perform a real model rollback if the
-                        # commit slow-regresses. Cleared by the tick handler
-                        # on trigger or clean window expiry. Sequential
-                        # commits within one watchdog window overwrite this
-                        # (only the most recent commit is watched — mirrors
-                        # Faz 7 watchdog state replacement).
+                        # Stash the pre-commit snapshot so the watchdog can
+                        # perform a real model rollback if the commit regresses.
                         last_commit_snapshot = outcome.pre_commit_snapshot
                         # Re-count params: commits like depth_add / width grows
                         # change the parameter count. UI strip reads this.
                         progress.current_model_params = sum(p.numel() for p in model.parameters())
-                        # Faz 13.A: count commits at the current SkyLadder
-                        # level — `commits_to_unlock_next` gates the next ramp.
+                        # Count commits at the current sequence level.
                         skyladder_state.commits_at_level += 1
                         from mind.server import skyladder_live
                         skyladder_live.update_state(skyladder_state)
@@ -794,7 +651,6 @@ def train(
 
         # ---- Checkpoint ----
         if cfg.ckpt_every > 0 and (step + 1) % cfg.ckpt_every == 0:
-            _freeze_ckpt_saved = True
             progress.phase = "checkpoint"
             if cb:
                 cb(progress)
@@ -806,18 +662,6 @@ def train(
             save_metrics_sidecar(ckpt_path, {"history": progress.history})
             progress.ckpt_path = str(ckpt_path)
             progress.phase = "training"
-
-        # --- Faz 0 freeze observation (end of step) ---
-        _freeze_now = time.perf_counter()
-        _freeze_observe(
-            _freeze_state,
-            step=step,
-            step_dt=_freeze_now - _freeze_last_t,
-            val_ran=_freeze_val_ran,
-            ckpt_saved=_freeze_ckpt_saved,
-            phase=progress.phase,
-        )
-        _freeze_last_t = _freeze_now
 
     # ---- Final checkpoint + done/stopped ----
     if progress.phase != "error":
@@ -836,9 +680,7 @@ def train(
 
     if cb:
         cb(progress)
-    # Faz 13.A: detach forward hooks so a follow-up run starts clean. The
-    # signals_live snapshot is left visible so the UI keeps the last reading
-    # after training stops (clear() flips active flags only on next train).
+    # Detach forward hooks so a follow-up run starts clean.
     if signal_collector is not None:
         signal_collector.stop()
     return progress

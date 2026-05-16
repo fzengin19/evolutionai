@@ -850,7 +850,7 @@ function buildTreeModel(records, liveSnap) {
       bucket_val_loss: c.bucket_val_loss || {},
       metric_z_scores: c.metric_z_scores || {},
       probe_wall_clock_sec: c.probe_wall_clock_sec,
-      phase: c.phase || 'done',
+      probe_state: c.probe_state || 'done',
       x: fanX(trunkX, n, i),
       y: fanEndY,
     }));
@@ -900,7 +900,7 @@ function buildTreeModel(records, liveSnap) {
         composite_score: null,
         veto_reason: c.veto_reason,
         is_winner: false,
-        phase: c.phase || 'queued',
+        probe_state: c.probe_state || 'queued',
         probe_wall_clock_sec: c.probe_wall_clock_sec,
         bucket_val_loss: {},
         metric_z_scores: {},
@@ -983,7 +983,7 @@ function renderTreeSVG(model) {
       } else if (isVet) {
         nodeCls = 'tnode-branch-vetoed';
       }
-      if (isLive && (c.phase === 'probing' || c.phase === 'queued')) {
+      if (isLive && (c.probe_state === 'probing' || c.probe_state === 'queued')) {
         lineCls += ' pending';
         nodeCls = 'tnode-branch-pending';
       }
@@ -1005,7 +1005,7 @@ function renderTreeSVG(model) {
         family: fam,
         composite: c.composite, veto: c.veto, is_winner: c.is_winner,
         bucket: c.bucket_val_loss, mz: c.metric_z_scores,
-        wc: c.probe_wall_clock_sec, phase: c.phase,
+        wc: c.probe_wall_clock_sec, probe_state: c.probe_state,
       });
       out.push(
         `<circle class="${nodeCls} fam-${fam}" cx="${c.x}" cy="${c.y}" r="${TREE_BRANCH_R}" ` +
@@ -1201,7 +1201,7 @@ function attachTreeTooltip() {
       <div class="tt-row"><span class="k">Turnuva</span><span>#${data.tid} • slot ${data.idx} • ${data.slot}</span></div>
       <div class="tt-row"><span class="k">Aksiyon</span><code>${data.action ?? '∅ no_op'}</code></div>
       <div class="tt-row"><span class="k">Family</span><span class="fam-pill fam-${data.family ?? 'no_op'}">${data.family ?? 'no_op'}</span></div>
-      <div class="tt-row"><span class="k">Faz</span><span>${data.phase}${data.veto ? ' / VETO:' + data.veto : ''}${data.is_winner ? ' / KAZANAN' : ''}</span></div>
+      <div class="tt-row"><span class="k">Durum</span><span>${data.probe_state}${data.veto ? ' / VETO:' + data.veto : ''}${data.is_winner ? ' / KAZANAN' : ''}</span></div>
       <div class="tt-row"><span class="k">Composite</span><span>${composite}</span></div>
       ${bucket ? '<hr style="border-color:#222; margin:0.4em 0"/>' + bucket : ''}
       ${mz ? '<hr style="border-color:#222; margin:0.4em 0"/>' + '<div class="tt-row"><span class="k">Z-scores</span><span></span></div>' + mz : ''}

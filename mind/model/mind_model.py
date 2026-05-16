@@ -1,11 +1,10 @@
-"""Top-level MindModel — V0 seed.
+"""Top-level MindModel.
 
 Composition: token embedding → N×Block → final RMSNorm → tied lm_head.
 
 `tied_embeddings=True` means logits are computed as `x @ tok_embed.weight.T`
 without a separate lm_head parameter. This makes the embedding (3.34M) the
-sole embedding-side cost, and final param count lands around 4.20M for V0.
-See MIND_V2_MASTER_PLAN.md §4.
+sole embedding-side cost.
 """
 from __future__ import annotations
 
@@ -58,15 +57,17 @@ class MindModel(nn.Module):
                 ffn_kind=ffn_kind,
                 norm_kind=norm_kind,
                 cross_layer_kind=cross_layer_kind,
+                n_layers_hint=n_layers,
+                layer_idx=i,
             )
-            for _ in range(n_layers)
+            for i in range(n_layers)
         ])
         # Cross-connections run BEFORE the corresponding block. Default is
-        # `none` (zero-param pass-through); Faz 11 topology mutations swap
-        # individual slots for SingleSkip / MultiSkip / HyperConnection. Each
-        # variant initialises gates to 0 so insertion is function-preserving.
+        # `none` is a zero-param pass-through. Topology mutations swap
+        # individual slots for SingleSkip, MultiSkip, or HyperConnection.
         self.cross_connections = nn.ModuleList([
-            build_cross_connection(cross_layer_kind) for _ in range(n_layers)
+            build_cross_connection(cross_layer_kind, dim=dim, layer_idx=i)
+            for i in range(n_layers)
         ])
         self.final_norm = RMSNorm(dim)
 
@@ -78,13 +79,11 @@ class MindModel(nn.Module):
         self._init_weights()
 
     def _init_weights(self) -> None:
-        # Conservative init for V0: small std on embeddings + linears.
+        # Top-level init owns only embedding/lm_head. Blocks initialise their
+        # own linears so topology-specific identity/zero init cannot be clobbered.
         nn.init.normal_(self.tok_embed.weight, mean=0.0, std=0.02)
-        for m in self.modules():
-            if isinstance(m, nn.Linear):
-                nn.init.normal_(m.weight, mean=0.0, std=0.02)
-                if m.bias is not None:
-                    nn.init.zeros_(m.bias)
+        if not self.tied_embeddings and self.lm_head is not None:
+            nn.init.normal_(self.lm_head.weight, mean=0.0, std=0.02)
 
     def forward(self, tokens: torch.Tensor) -> torch.Tensor:
         """tokens: (b, s) int64. Returns logits (b, s, vocab_size)."""
@@ -96,7 +95,16 @@ class MindModel(nn.Module):
             prior.append(x)
         x = self.final_norm(x)
         weight = self.tok_embed.weight if self.tied_embeddings else self.lm_head.weight
-        return x @ weight.T
+        return x @ weight.to(dtype=x.dtype).T
+
+    def step_ramp(self, ramp_steps: int) -> None:
+        """Advance every active MSG wrapper by one ramp step."""
+        for block in self.blocks:
+            if hasattr(block, "step_mask"):
+                block.step_mask(ramp_steps)
+        for cc in self.cross_connections:
+            if hasattr(cc, "step_mask"):
+                cc.step_mask(ramp_steps)
 
     @property
     def num_params(self) -> int:

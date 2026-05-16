@@ -1,4 +1,4 @@
-"""Round-trip tests for SM state in EngineCheckpoint (Faz 6)."""
+"""Round-trip tests for state-machine checkpoint payloads."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,6 +8,7 @@ import torch
 
 from mind.training.checkpoint import load_checkpoint, load_sm_state, save_checkpoint
 from mind.training.engine import _load_skyladder_state_from_extra
+from mind.training.skyladder import SkyLadderState
 from mind.training.state_machine import EngineSMState
 
 
@@ -55,23 +56,14 @@ def test_load_sm_state_handles_missing_field(tmp_path: Path):
     assert state.recent_winners == []
 
 
-def test_load_skyladder_state_recovers_latest_history_ramp():
-    state = _load_skyladder_state_from_extra({
-        "history": [
-            {"step": 100, "skyladder": {
-                "event": "skyladder_ramp",
-                "step": 100,
-                "to_level": 1,
-                "to_max_seq_len": 512,
-            }},
-            {"step": 300, "skyladder": {
-                "event": "skyladder_ramp",
-                "step": 300,
-                "to_level": 2,
-                "to_max_seq_len": 1024,
-            }},
-        ],
-    })
+def test_load_skyladder_state_requires_serialized_state():
+    saved = SkyLadderState(current_level=2, commits_at_level=4, last_ramp_step=300)
+    state = _load_skyladder_state_from_extra({"skyladder_state": saved.to_dict()})
     assert state.current_level == 2
-    assert state.commits_at_level == 0
+    assert state.commits_at_level == 4
     assert state.last_ramp_step == 300
+
+
+def test_load_skyladder_state_rejects_missing_state():
+    with pytest.raises(ValueError, match="skyladder_state"):
+        _load_skyladder_state_from_extra({})

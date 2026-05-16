@@ -1,4 +1,4 @@
-"""Faz 11 integration — topology mutations through a complete
+"""Topology mutation integration through a complete
 apply → forward → backward → mask-ramp → absorb cycle.
 
 Parallels `test_macro_depth_e2e.py` for the topology family. The unit tests
@@ -75,7 +75,7 @@ def test_topology_single_skip_full_cycle():
 
     # 4. Forward + backward + AdamW.step must not crash on a MaskedCross.
     # NB: at layer 1 with skip_depth=2, prior has only 1 entry → SingleSkip
-    # collapses to identity, so alpha gets zero gradient. Gate-receives-grad
+    # collapses to identity, so the gate gets zero gradient. Gate-receives-grad
     # is verified separately in test_topology_gates_receive_nonzero_gradient.
     loss = _train_step(model, x, y)
     assert torch.isfinite(torch.tensor(loss))
@@ -135,10 +135,8 @@ def test_topology_gates_appear_in_model_parameters():
     n_params_before = sum(p.numel() for p in model.parameters())
     apply_mutation(model, "topology:1.none_to_single_skip")
     n_params_after = sum(p.numel() for p in model.parameters())
-    # MaskedCross.new is SingleSkip (1 alpha); base is NoCrossConnection (0).
-    # MaskedCross.base is also registered → still part of parameters but adds
-    # 0 since NoCross has no params. Net delta = 1 (alpha).
-    assert n_params_after == n_params_before + 1
+    # SingleSkip adds a dim×dim projection plus one scalar gate.
+    assert n_params_after == n_params_before + model.dim * model.dim + 1
 
 
 def test_topology_gates_receive_nonzero_gradient_during_backward():
@@ -158,7 +156,7 @@ def test_topology_gates_receive_nonzero_gradient_during_backward():
         logits.reshape(-1, logits.shape[-1]), y.reshape(-1)
     )
     loss.backward()
-    # `wrapped.new.alpha` is the SingleSkip gate; SingleSkip activates only
+    # `wrapped.new.gate_param` is the SingleSkip gate; SingleSkip activates only
     # when `prior` has the required depth → at layer 1 with skip_depth=2 the
     # prior has only 1 entry, so contrib is 0 → gradient is 0. That's
     # function-correct, not a bug. Use a deeper layer to confirm grad flows.
@@ -170,8 +168,8 @@ def test_topology_gates_receive_nonzero_gradient_during_backward():
         model(x).reshape(-1, 64), y.reshape(-1)
     )
     loss.backward()
-    assert deeper.new.alpha.grad is not None
-    assert float(deeper.new.alpha.grad.abs().sum()) > 0
+    assert deeper.new.gate_param.grad is not None
+    assert float(deeper.new.gate_param.grad.abs().sum()) > 0
 
 
 def test_snapshot_restore_around_failed_topology_mutation():
@@ -230,7 +228,7 @@ def test_topology_absorb_keeps_material_runtime_links():
     model = _tiny_model(n_layers=4)
     wrapped = apply_mutation(model, "topology:3.none_to_single_skip")
     with torch.no_grad():
-        wrapped.new.alpha.fill_(0.02)
+        wrapped.new.gate_param.fill_(0.1)
     wrapped.set_mask(1.0)
 
     absorb_mutation(

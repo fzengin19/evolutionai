@@ -31,7 +31,9 @@ def save_checkpoint(
     tmp = final.with_suffix(final.suffix + ".tmp")
     extra_payload = dict(extra or {})
     arch = _capture_model_architecture(model)
-    if arch is not None and "model_architecture" not in extra_payload:
+    if _needs_architecture_record(model):
+        if not isinstance(arch, dict):
+            raise ValueError("failed to capture required model_architecture")
         extra_payload["model_architecture"] = arch
 
     payload = {
@@ -49,60 +51,14 @@ def save_checkpoint(
     return final
 
 
-def _rebuild_cross_connections(model: torch.nn.Module, state_dict: dict[str, Any]) -> None:
-    """Inspect checkpoint state_dict to infer per-layer cross-connection types
-    and rebuild the model's cross_connections ModuleList to match.
-
-    Topology mutations (Faz 11) swap NoCrossConnection for SingleSkip / MultiSkip /
-    HyperConnection during training. The checkpoint saves these parameters, but on
-    resume the model is constructed with the default config (all ``none``). This
-    function bridges the gap by detecting what each layer needs from the saved keys
-    and swapping modules BEFORE ``load_state_dict`` runs.
-    """
-    from mind.model.cross_layer import build_cross_connection
-
-    cross_connections = getattr(model, "cross_connections", None)
-    if cross_connections is None:
-        return
-
-    n_layers = len(cross_connections)
-    for i in range(n_layers):
-        prefix = f"cross_connections.{i}."
-        layer_keys = {k[len(prefix):] for k in state_dict if k.startswith(prefix)}
-
-        if not layer_keys:
-            kind = "none"
-        elif layer_keys == {"alpha"}:
-            kind = "single_skip"
-        elif layer_keys == {"alphas"}:
-            kind = "multi_skip"
-        elif layer_keys >= {"weights", "out_gate"}:
-            kind = "hyper"
-        else:
-            kind = "none"  # fallback — shouldn't happen
-
-        current_kind = getattr(cross_connections[i], "kuark_kind", "none")
-        if current_kind != kind:
-            cross_connections[i] = build_cross_connection(kind)
-
-
 def _capture_model_architecture(model: torch.nn.Module) -> dict[str, Any] | None:
-    """Capture enough MindModel structure to rebuild before state_dict load.
-
-    State dict keys alone cannot distinguish shape-compatible variants such as
-    SwiGLU vs GeGLU or softmax vs sigmoid attention. Persisting this small
-    architecture record prevents resume from silently loading evolved weights
-    into the default V0 block types.
-    """
-    if not hasattr(model, "blocks") or not hasattr(model, "kuark_summary"):
+    """Capture enough MindModel structure to rebuild before state_dict load."""
+    if not _needs_architecture_record(model):
         return None
 
-    try:
-        from mind.model.block import Block
-        from mind.model.masked_block import MaskedBlock
-        from mind.mutations._shape import infer_block_shape
-    except Exception:
-        return None
+    from mind.model.block import Block
+    from mind.model.masked_block import MaskedBlock
+    from mind.mutations._shape import infer_block_shape
 
     layers: list[dict[str, Any]] = []
     cross_connections = getattr(model, "cross_connections", None)
@@ -128,7 +84,6 @@ def _capture_model_architecture(model: torch.nn.Module) -> dict[str, Any] | None
         })
 
     return {
-        "schema_version": 1,
         "model_type": type(model).__name__,
         "vocab_size": int(getattr(model, "vocab_size", 0)),
         "dim": int(getattr(model, "dim", 0)),
@@ -178,8 +133,13 @@ def _rebuild_model_architecture(
             norm_kind=str(cfg["norm"]),
             cross_layer_kind=str(cfg.get("cross_layer", "none")),
             n_layers_hint=int(shape.get("n_layers_hint", n_layers)),
+            layer_idx=int(item.get("index", len(rebuilt_blocks))),
         )
-        cross = build_cross_connection(str(cfg.get("cross_layer", "none")))
+        cross = build_cross_connection(
+            str(cfg.get("cross_layer", "none")),
+            dim=int(shape["dim"]),
+            layer_idx=int(item.get("index", len(rebuilt_blocks))),
+        )
         if device is not None:
             block = block.to(device)
             cross = cross.to(device)
@@ -203,20 +163,20 @@ def preload_model(
     map_location: str | torch.device = "cuda",
     topology_prune_gate_threshold: float | None = None,
 ) -> dict[str, Any]:
-    """Phase 1: load checkpoint, rebuild cross-connections, load model weights.
-
-    Returns the raw payload dict so the caller can rebuild the optimizer with
-    the correct parameter groups before loading optimizer state (Phase 2).
-    """
+    """Load checkpoint payload, rebuild model architecture, then load weights."""
     payload = torch.load(str(path), map_location=map_location, weights_only=False)
     architecture = (payload.get("extra") or {}).get("model_architecture")
-    if isinstance(architecture, dict):
+    if _needs_architecture_record(model):
+        if not isinstance(architecture, dict):
+            raise ValueError("checkpoint missing required model_architecture")
         _rebuild_model_architecture(model, architecture)
-    else:
-        _rebuild_cross_connections(model, payload["model"])
     model.load_state_dict(payload["model"])
     _simplify_loaded_topology(model, topology_prune_gate_threshold)
     return payload
+
+
+def _needs_architecture_record(model: torch.nn.Module) -> bool:
+    return hasattr(model, "blocks") and hasattr(model, "kuark_summary")
 
 
 def load_optimizer_from_payload(
@@ -224,18 +184,9 @@ def load_optimizer_from_payload(
     optimizer: torch.optim.Optimizer | None = None,
     scaler: torch.amp.GradScaler | None = None,
 ) -> None:
-    """Phase 2: load optimizer + scaler state from an already-loaded payload."""
+    """Load optimizer and scaler state from an already-loaded payload."""
     if optimizer is not None and payload.get("optimizer") is not None:
-        try:
-            optimizer.load_state_dict(payload["optimizer"])
-        except ValueError as exc:
-            msg = str(exc)
-            if "parameter group" not in msg:
-                raise
-            # Older checkpoints may have been saved with a transient Kerple-only
-            # AdamW param group. Current optimizer intentionally has only the
-            # standard decay/no-decay groups to avoid per-step display-GPU
-            # stutter. In that case resume with fresh optimizer state.
+        optimizer.load_state_dict(payload["optimizer"])
     if scaler is not None and payload.get("scaler") is not None:
         scaler.load_state_dict(payload["scaler"])
 
@@ -249,10 +200,8 @@ def load_checkpoint(
 ) -> dict[str, Any]:
     """Load a checkpoint; restore model + (optionally) optimizer/scaler in place.
 
-    NOTE: If topology mutations changed cross-connection types, the optimizer
-    must be rebuilt AFTER model loading for parameter groups to match. Use the
-    two-phase API (``preload_model`` + ``load_optimizer_from_payload``) when the
-    engine controls optimizer construction.
+    If mutations changed model structure, the caller should rebuild the optimizer
+    after `preload_model` and before `load_optimizer_from_payload`.
     """
     payload = preload_model(path, model, map_location)
     load_optimizer_from_payload(payload, optimizer, scaler)
@@ -283,9 +232,8 @@ def _simplify_loaded_topology(
 def load_sm_state(ckpt_extra: dict[str, Any]):
     """Reconstruct EngineSMState from a checkpoint's `extra` dict.
 
-    Always forces `phase=STEADY` — any in-flight tournament from before the
-    crash is discarded. Tournament index / winner history are preserved so
-    sampling resumes coherently.
+    Any in-flight tournament is discarded on resume. Tournament index and
+    winner history are preserved so sampling resumes coherently.
     """
     from mind.training.state_machine import EngineSMState, resume_to_steady
 

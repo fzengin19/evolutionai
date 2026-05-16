@@ -171,20 +171,19 @@ def test_warm_init_position_swap_copies_attn_ffn_norm():
 # ---------------------------------------------------------------------------
 
 
-def test_warm_init_leaves_differential_lambda_param_alone():
-    """softmax→differential: differential has a `lambda_param` not in softmax."""
+def test_warm_init_leaves_differential_lambda_vectors_alone():
+    """softmax→differential: lambda vectors exist only on differential attention."""
     model = _make_v0_model()
     wrapped = apply_atom_swap(
         model, AtomSwap(0, "attention", "softmax", "differential")
     )
     new = wrapped.new
-    # lambda_param exists on the new attention only.
-    assert hasattr(new.strategy.attn, "lambda_param")
-    # Init value is 0.8 (per differential.py) — warm_init shouldn't have changed it.
-    assert torch.allclose(
-        new.strategy.attn.lambda_param,
-        torch.full_like(new.strategy.attn.lambda_param, 0.8),
-    )
+    attn = new.strategy.attn
+    for name in ("lambda_q1", "lambda_k1", "lambda_q2", "lambda_k2"):
+        param = getattr(attn, name)
+        assert torch.isfinite(param).all()
+        assert float(param.detach().abs().sum()) > 0.0
+    assert torch.isfinite(attn.head_norm.weight).all()
 
 
 # ---------------------------------------------------------------------------

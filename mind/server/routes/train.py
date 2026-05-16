@@ -93,7 +93,7 @@ def _runner(task_id: str, preset_name: str) -> None:
                 raise RuntimeError(f"no tokenized bucket .bin files found in {tokenized_dir}")
             # Training draws from the LARGE per-bucket *_train.bin files (held-out
             # eval = bucket_corpora's *_dev.bin stays disjoint). Falls back to the
-            # eval bins if no separate _train.bin exists (legacy single-file setup).
+            # eval bins if no separate _train.bin exists.
             train_bucket_corpora = load_train_corpora(
                 tokenized_dir, seq_len=preset.seq_len, include_v1=True,
             )

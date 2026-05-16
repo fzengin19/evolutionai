@@ -36,7 +36,15 @@ def _build_position(kind: str, n_heads: int, max_seq_len: int, head_dim: int) ->
     raise ValueError(f"position_kind={kind!r} not registered")
 
 
-def _build_attention(kind: str, dim: int, n_heads: int, head_dim: int) -> nn.Module:
+def _build_attention(
+    kind: str,
+    dim: int,
+    n_heads: int,
+    head_dim: int,
+    *,
+    layer_idx: int = 0,
+    depth: int = 1,
+) -> nn.Module:
     if kind == "softmax":
         from mind.model.attention.softmax import SoftmaxAttention
         return SoftmaxAttention(dim, n_heads, head_dim)
@@ -45,7 +53,7 @@ def _build_attention(kind: str, dim: int, n_heads: int, head_dim: int) -> nn.Mod
         return ReLU2Attention(dim, n_heads, head_dim)
     if kind == "differential":
         from mind.model.attention.differential import DifferentialAttention
-        return DifferentialAttention(dim, n_heads, head_dim)
+        return DifferentialAttention(dim, n_heads, head_dim, layer_idx=layer_idx, depth=depth)
     if kind == "sigmoid":
         from mind.model.attention.sigmoid import SigmoidAttention
         return SigmoidAttention(dim, n_heads, head_dim)
@@ -103,6 +111,7 @@ class Block(nn.Module):
         norm_kind: str = "pre_rms",
         cross_layer_kind: str = "none",
         n_layers_hint: int = 4,
+        layer_idx: int = 0,
     ) -> None:
         super().__init__()
         self.kuark_config = {
@@ -114,11 +123,19 @@ class Block(nn.Module):
         }
 
         self.pos = _build_position(position_kind, n_heads, max_seq_len, head_dim)
-        attn = _build_attention(attention_kind, dim, n_heads, head_dim)
+        attn = _build_attention(
+            attention_kind,
+            dim,
+            n_heads,
+            head_dim,
+            layer_idx=layer_idx,
+            depth=n_layers_hint,
+        )
         ffn = _build_ffn(ffn_kind, dim, ffn_hidden)
         self.strategy = _build_norm_strategy(
             norm_kind, dim, attn, ffn, n_layers=n_layers_hint
         )
+        self._init_local_linears()
 
         # cross_layer wiring lives on MindModel.cross_connections[i] (Faz 11);
         # the kind is recorded in kuark_config above and the actual module is
@@ -126,6 +143,14 @@ class Block(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.strategy(x, self.pos)
+
+    def _init_local_linears(self) -> None:
+        """Block-local standard init for all ordinary Linear modules."""
+        for module in self.modules():
+            if isinstance(module, nn.Linear) and not getattr(module, "_custom_init", False):
+                nn.init.normal_(module.weight, mean=0.0, std=0.02)
+                if module.bias is not None:
+                    nn.init.zeros_(module.bias)
 
 
 # ---------- public registry helpers (used by atom_swap, web UI) ----------

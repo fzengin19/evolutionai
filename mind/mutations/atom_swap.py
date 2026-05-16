@@ -130,9 +130,3 @@ def apply_atom_swap(model, action: AtomSwap) -> MaskedBlock:
     # Replace in-place inside the parent ModuleList.
     model.blocks[action.layer_idx] = wrapped
     return wrapped
-
-
-# Backward-compatible aliases — older tests / unmigrated callers can still
-# import these names; new code should use the public helpers from `_shape`.
-_first_param_device = first_param_device
-_infer_block_shape = infer_block_shape

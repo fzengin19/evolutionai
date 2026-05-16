@@ -47,13 +47,15 @@ def begin(tournament_id: int, candidates: list[dict]) -> None:
                     "candidate_idx": i,
                     "slot_role": c.get("slot_role", ""),
                     "action": c.get("action"),
-                    "phase": "queued",      # queued → probing → done | vetoed
+                    "probe_state": "queued",
                     "veto_reason": None,
                     "probe_wall_clock_sec": None,
                 }
                 for i, c in enumerate(candidates)
             ],
         })
+    from mind.server import broadcaster
+    broadcaster.publish("tournament_start", snapshot())
 
 
 def mark_probing(candidate_idx: int) -> None:
@@ -61,8 +63,10 @@ def mark_probing(candidate_idx: int) -> None:
         if not _STATE.get("in_flight"):
             return
         c = _STATE["candidates"][candidate_idx]
-        c["phase"] = "probing"
+        c["probe_state"] = "probing"
         c["probe_started_at"] = time.time()
+    from mind.server import broadcaster
+    broadcaster.publish("probe_start", {"candidate_idx": int(candidate_idx)})
 
 
 def mark_done(candidate_idx: int, veto_reason: str | None, probe_wall_clock_sec: float) -> None:
@@ -70,9 +74,11 @@ def mark_done(candidate_idx: int, veto_reason: str | None, probe_wall_clock_sec:
         if not _STATE.get("in_flight"):
             return
         c = _STATE["candidates"][candidate_idx]
-        c["phase"] = "vetoed" if veto_reason else "done"
+        c["probe_state"] = "vetoed" if veto_reason else "done"
         c["veto_reason"] = veto_reason
         c["probe_wall_clock_sec"] = round(float(probe_wall_clock_sec), 2)
+    from mind.server import broadcaster
+    broadcaster.publish("probe_end", {"candidate_idx": int(candidate_idx), "veto_reason": veto_reason})
 
 
 def end(reason: str, winner_action: str | None) -> None:
@@ -82,6 +88,8 @@ def end(reason: str, winner_action: str | None) -> None:
         _STATE["last_reason"] = reason
         _STATE["last_winner_action"] = winner_action
         _STATE["finished_at"] = time.time()
+    from mind.server import broadcaster
+    broadcaster.publish("tournament_end", {"reason": reason, "winner_action": winner_action})
 
 
 def progress_cb_factory():

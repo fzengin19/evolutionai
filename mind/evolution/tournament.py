@@ -23,6 +23,7 @@ import numpy as np
 
 from mind.config import SELECTION, SelectionConfig
 from mind.evolution.action_utils import action_family, inverse_action
+from mind.mutations._classify import same_type_streak
 
 
 # Order is fixed and shared with the spec. New metrics go at the end.
@@ -463,6 +464,14 @@ def anti_stagnation_for(
     if fam is not None and len(recent_winners) >= cfg.streak_threshold:
         last_n = [_action_family(w) for w in recent_winners[-cfg.streak_threshold:]]
         if all(f == fam for f in last_n):
+            pen += cfg.streak_penalty
+    if action is not None:
+        type_streak = same_type_streak(
+            action,
+            recent_winners,
+            threshold=cfg.streak_threshold,
+        )
+        if type_streak and pen == 0.0:
             pen += cfg.streak_penalty
 
     ttl = int(cfg.inverse_mutation_tabu_ttl)

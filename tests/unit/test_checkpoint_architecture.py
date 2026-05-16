@@ -38,7 +38,7 @@ def test_checkpoint_restores_evolved_block_and_cross_architecture(tmp_path: Path
     _commit(model, "1.attention.softmax_to_sigmoid")
     _commit(model, "topology:2.none_to_single_skip")
     with torch.no_grad():
-        model.cross_connections[2].alpha.fill_(0.02)
+        model.cross_connections[2].gate_param.fill_(0.1)
     _commit(model, "width:0.ffn.h32_to_h160")
     _commit(model, "depth_add:after=1")
 
