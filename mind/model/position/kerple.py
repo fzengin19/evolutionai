@@ -1,6 +1,6 @@
 """Kerple log-kernelized relative position bias — V0 default.
 
-Chi et al. 2022 (ACL). Adds a per-head learnable additive bias to attention
+Chi et al. 2022 (NeurIPS). Adds a per-head learnable additive bias to attention
 scores of the form  b_ij = -r * log(1 + p * |i - j|), where r and p are
 strictly positive (parameterized via exp of an unconstrained scalar so the
 optimizer sees a flat landscape).
