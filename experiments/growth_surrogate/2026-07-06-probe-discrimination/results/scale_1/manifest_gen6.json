@@ -1,0 +1,6 @@
+{
+  "generation_id": 6,
+  "stopped_early": true,
+  "seal_reason": "generator version changed under a partial generation (rows v2 vs live v3); sealed instead of reminting a different candidate set",
+  "total_rows": 80
+}

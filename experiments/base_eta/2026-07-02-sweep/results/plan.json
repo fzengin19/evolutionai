@@ -1,0 +1,51 @@
+{
+  "etas": [
+    0.005,
+    0.01,
+    0.02,
+    0.04
+  ],
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "plan": {
+    "accum_steps": 1,
+    "effective_tokens": 63488,
+    "micro_batch": 31,
+    "seq_len": 2048,
+    "target_tokens_per_step": 63488
+  },
+  "sec_per_step": 3.022822899874882,
+  "smoke": false,
+  "spec": {
+    "autofit_micro_batch_high": 256,
+    "autofit_target_vram_gb": 14.0,
+    "ckpt_interval_s": 1800.0,
+    "ckpt_keep": 2,
+    "dim": 320,
+    "eval_every_steps": 1000,
+    "expected_param_count": 39999220,
+    "factorized_emb_rank": 192,
+    "ffn_mult": 2,
+    "grad_telemetry_every": 100,
+    "head_dim": 64,
+    "lr": null,
+    "min_tokens_before_freeze": 8000000000,
+    "n_heads": 5,
+    "n_layers": 14,
+    "optimizer": "sf_normuon",
+    "perf_fast": true,
+    "qk_norm": true,
+    "saturation_improvement": 0.003,
+    "saturation_window_tokens": 2000000000,
+    "seq_len": 2048,
+    "sparse_anchor_period": 16,
+    "sparse_window": 128,
+    "target_tokens": 20000000000,
+    "torch_seed": 42,
+    "val_batch_size": 8,
+    "val_batches": 40,
+    "val_stream_seed": 0,
+    "vocab_size": 26112,
+    "weight_decay": 0.05
+  },
+  "steps_per_arm": 1091
+}

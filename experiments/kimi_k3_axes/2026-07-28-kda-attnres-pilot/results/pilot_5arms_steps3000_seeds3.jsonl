@@ -1,0 +1,15 @@
+{"arm": "hybrid_gdn", "seed": 0, "dev_ce": 5.335566778977712, "params": 13783192, "wall_s": 241.6}
+{"arm": "hybrid_kda", "seed": 0, "dev_ce": 5.385764022668202, "params": 13880716, "wall_s": 175.3}
+{"arm": "gdn_attnres", "seed": 0, "dev_ce": 5.334506352742513, "params": 13789348, "wall_s": 224.7}
+{"arm": "gdn_attnres_uniform", "seed": 0, "dev_ce": 5.329816738764445, "params": 13789348, "wall_s": 217.6}
+{"arm": "gdn_multiskip", "seed": 0, "dev_ce": 5.35446564356486, "params": 14572696, "wall_s": 182.8}
+{"arm": "hybrid_gdn", "seed": 1, "dev_ce": 5.321949640909831, "params": 13783192, "wall_s": 195.8}
+{"arm": "hybrid_kda", "seed": 1, "dev_ce": 5.339952886104584, "params": 13880716, "wall_s": 175.6}
+{"arm": "gdn_attnres", "seed": 1, "dev_ce": 5.32301139831543, "params": 13789348, "wall_s": 226.4}
+{"arm": "gdn_attnres_uniform", "seed": 1, "dev_ce": 5.3356530865033465, "params": 13789348, "wall_s": 216.1}
+{"arm": "gdn_multiskip", "seed": 1, "dev_ce": 5.373389363288879, "params": 14572696, "wall_s": 177.7}
+{"arm": "hybrid_gdn", "seed": 2, "dev_ce": 5.370548983414968, "params": 13783192, "wall_s": 173.8}
+{"arm": "hybrid_kda", "seed": 2, "dev_ce": 5.35127180814743, "params": 13880716, "wall_s": 175.6}
+{"arm": "gdn_attnres", "seed": 2, "dev_ce": 5.361972689628601, "params": 13789348, "wall_s": 222.3}
+{"arm": "gdn_attnres_uniform", "seed": 2, "dev_ce": 5.36521045366923, "params": 13789348, "wall_s": 220.1}
+{"arm": "gdn_multiskip", "seed": 2, "dev_ce": 5.36726959546407, "params": 14572696, "wall_s": 179.3}

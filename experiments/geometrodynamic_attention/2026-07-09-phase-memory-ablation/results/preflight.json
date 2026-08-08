@@ -1,0 +1,474 @@
+{
+  "config": {
+    "dim": 128,
+    "num_heads": 8,
+    "head_dim": 16,
+    "complex_dim": 8,
+    "mem_slots": 256
+  },
+  "attn_param_counts": {
+    "softmax": 66560,
+    "softmax_wide": 66560,
+    "complex_phase": 66696,
+    "complex_linear_ctrl": 66560,
+    "hybrid_phase_bias": 70680,
+    "hopfield_m256": 115713
+  },
+  "ffn_hidden": {
+    "softmax": 512,
+    "softmax_wide": 703,
+    "complex_phase": 512,
+    "complex_linear_ctrl": 512,
+    "hybrid_phase_bias": 512,
+    "hopfield_m256": 512
+  },
+  "control_of": {
+    "complex_phase": "softmax",
+    "complex_linear_ctrl": "softmax",
+    "hybrid_phase_bias": "softmax",
+    "hopfield_m256": "softmax_wide"
+  },
+  "per_arm": {
+    "softmax": {
+      "induction_acc": {
+        "mean": 0.0475,
+        "std": 0.0075,
+        "n": 2,
+        "raw": [
+          0.04,
+          0.055
+        ]
+      },
+      "induction_retrieval_ratio": {
+        "mean": 1.064673693513032,
+        "std": 0.056704191730823306,
+        "n": 2,
+        "raw": [
+          1.0079695017822088,
+          1.1213778852438554
+        ]
+      },
+      "nesting_acc": {
+        "mean": 0.9133333333333333,
+        "std": 0.046666666666666634,
+        "n": 2,
+        "raw": [
+          0.8666666666666667,
+          0.96
+        ]
+      },
+      "tinylm_val_loss": {
+        "mean": 4.030735945701599,
+        "std": 0.005211424827575417,
+        "n": 2,
+        "raw": [
+          4.035947370529175,
+          4.025524520874024
+        ]
+      }
+    },
+    "softmax_wide": {
+      "induction_acc": {
+        "mean": 0.06,
+        "std": 0.005000000000000001,
+        "n": 2,
+        "raw": [
+          0.055,
+          0.065
+        ]
+      },
+      "induction_retrieval_ratio": {
+        "mean": 1.038886048902059,
+        "std": 0.027311739168362714,
+        "n": 2,
+        "raw": [
+          1.0115743097336962,
+          1.0661977880704216
+        ]
+      },
+      "nesting_acc": {
+        "mean": 0.9566666666666667,
+        "std": 0.010000000000000009,
+        "n": 2,
+        "raw": [
+          0.9666666666666667,
+          0.9466666666666667
+        ]
+      },
+      "tinylm_val_loss": {
+        "mean": 4.03059663772583,
+        "std": 0.0009112358093261719,
+        "n": 2,
+        "raw": [
+          4.031507873535157,
+          4.029685401916504
+        ]
+      }
+    },
+    "complex_phase": {
+      "induction_acc": {
+        "mean": 0.05,
+        "std": 0.0,
+        "n": 2,
+        "raw": [
+          0.05,
+          0.05
+        ]
+      },
+      "induction_retrieval_ratio": {
+        "mean": 1.0344444120809202,
+        "std": 0.000273136178147948,
+        "n": 2,
+        "raw": [
+          1.0341712759027724,
+          1.0347175482590683
+        ]
+      },
+      "nesting_acc": {
+        "mean": 0.7266666666666667,
+        "std": 0.21999999999999997,
+        "n": 2,
+        "raw": [
+          0.9466666666666667,
+          0.5066666666666667
+        ]
+      },
+      "tinylm_val_loss": {
+        "mean": 4.041292309761047,
+        "std": 0.0009707212448120117,
+        "n": 2,
+        "raw": [
+          4.042263031005859,
+          4.040321588516235
+        ]
+      }
+    },
+    "complex_linear_ctrl": {
+      "induction_acc": {
+        "mean": 0.0525,
+        "std": 0.0075,
+        "n": 2,
+        "raw": [
+          0.045,
+          0.06
+        ]
+      },
+      "induction_retrieval_ratio": {
+        "mean": 1.0458179649687374,
+        "std": 0.028644490891601815,
+        "n": 2,
+        "raw": [
+          1.0171734740771354,
+          1.074462455860339
+        ]
+      },
+      "nesting_acc": {
+        "mean": 0.9466666666666667,
+        "std": 0.020000000000000018,
+        "n": 2,
+        "raw": [
+          0.9666666666666667,
+          0.9266666666666666
+        ]
+      },
+      "tinylm_val_loss": {
+        "mean": 4.033917498588562,
+        "std": 0.0016290426254270685,
+        "n": 2,
+        "raw": [
+          4.035546541213989,
+          4.032288455963135
+        ]
+      }
+    },
+    "hybrid_phase_bias": {
+      "induction_acc": {
+        "mean": 0.0475,
+        "std": 0.0075,
+        "n": 2,
+        "raw": [
+          0.04,
+          0.055
+        ]
+      },
+      "induction_retrieval_ratio": {
+        "mean": 1.073458127810154,
+        "std": 0.06380395592423149,
+        "n": 2,
+        "raw": [
+          1.0096541718859227,
+          1.1372620837343856
+        ]
+      },
+      "nesting_acc": {
+        "mean": 0.9666666666666667,
+        "std": 0.0,
+        "n": 2,
+        "raw": [
+          0.9666666666666667,
+          0.9666666666666667
+        ]
+      },
+      "tinylm_val_loss": {
+        "mean": 4.028578591346741,
+        "std": 0.00196416378021258,
+        "n": 2,
+        "raw": [
+          4.0305427551269535,
+          4.026614427566528
+        ]
+      }
+    },
+    "hopfield_m256": {
+      "induction_acc": {
+        "mean": 0.052500000000000005,
+        "std": 0.0024999999999999988,
+        "n": 2,
+        "raw": [
+          0.05,
+          0.055
+        ]
+      },
+      "induction_retrieval_ratio": {
+        "mean": 1.0797606355475728,
+        "std": 0.07689132217434236,
+        "n": 2,
+        "raw": [
+          1.0028693133732305,
+          1.1566519577219152
+        ]
+      },
+      "nesting_acc": {
+        "mean": 0.9533333333333334,
+        "std": 0.006666666666666654,
+        "n": 2,
+        "raw": [
+          0.96,
+          0.9466666666666667
+        ]
+      },
+      "tinylm_val_loss": {
+        "mean": 4.035776209831237,
+        "std": 0.003727221488952548,
+        "n": 2,
+        "raw": [
+          4.03950343132019,
+          4.032048988342285
+        ]
+      }
+    }
+  },
+  "paired_vs_control": {
+    "complex_phase": {
+      "control": "softmax",
+      "induction_acc": {
+        "mean_delta": 0.0025000000000000022,
+        "ci_low": -0.0049999999999999975,
+        "ci_high": 0.010000000000000002,
+        "p_value": 0.4944,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "arm_better"
+      },
+      "induction_retrieval_ratio": {
+        "mean_delta": -0.030229281432111788,
+        "ci_low": -0.08666033698478715,
+        "ci_high": 0.02620177412056357,
+        "p_value": 0.4824,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "control_better"
+      },
+      "nesting_acc": {
+        "mean_delta": -0.18666666666666665,
+        "ci_low": -0.45333333333333325,
+        "ci_high": 0.07999999999999996,
+        "p_value": 0.4824,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "control_better"
+      },
+      "tinylm_val_loss": {
+        "mean_delta": -0.010556364059448153,
+        "ci_low": -0.014797067642211559,
+        "ci_high": -0.006315660476684748,
+        "p_value": 0.0,
+        "n": 2,
+        "excludes_zero": true,
+        "direction": "control_better"
+      }
+    },
+    "complex_linear_ctrl": {
+      "control": "softmax",
+      "induction_acc": {
+        "mean_delta": 0.0049999999999999975,
+        "ci_low": 0.0049999999999999975,
+        "ci_high": 0.0049999999999999975,
+        "p_value": 0.0,
+        "n": 2,
+        "excludes_zero": true,
+        "direction": "arm_better"
+      },
+      "induction_retrieval_ratio": {
+        "mean_delta": -0.018855728544294847,
+        "ci_low": -0.04691542938351634,
+        "ci_high": 0.009203972294926643,
+        "p_value": 0.4824,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "control_better"
+      },
+      "nesting_acc": {
+        "mean_delta": 0.033333333333333326,
+        "ci_low": -0.033333333333333326,
+        "ci_high": 0.09999999999999998,
+        "p_value": 0.4944,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "arm_better"
+      },
+      "tinylm_val_loss": {
+        "mean_delta": -0.0031815528869629794,
+        "ci_low": -0.006763935089111328,
+        "ci_high": 0.00040082931518536924,
+        "p_value": 0.4824,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "control_better"
+      }
+    },
+    "hybrid_phase_bias": {
+      "control": "softmax",
+      "induction_acc": {
+        "mean_delta": 0.0,
+        "ci_low": 0.0,
+        "ci_high": 0.0,
+        "p_value": 1.0,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "control_better"
+      },
+      "induction_retrieval_ratio": {
+        "mean_delta": 0.008784434297122057,
+        "ci_low": 0.00168467010371387,
+        "ci_high": 0.015884198490530244,
+        "p_value": 0.0,
+        "n": 2,
+        "excludes_zero": true,
+        "direction": "arm_better"
+      },
+      "nesting_acc": {
+        "mean_delta": 0.053333333333333344,
+        "ci_low": 0.00666666666666671,
+        "ci_high": 0.09999999999999998,
+        "p_value": 0.0,
+        "n": 2,
+        "excludes_zero": true,
+        "direction": "arm_better"
+      },
+      "tinylm_val_loss": {
+        "mean_delta": 0.0021573543548583096,
+        "ci_low": -0.0010899066925045275,
+        "ci_high": 0.005404615402221147,
+        "p_value": 0.4944,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "arm_better"
+      }
+    },
+    "hopfield_m256": {
+      "control": "softmax_wide",
+      "induction_acc": {
+        "mean_delta": -0.0075,
+        "ci_low": -0.010000000000000002,
+        "ci_high": -0.0049999999999999975,
+        "p_value": 0.0,
+        "n": 2,
+        "excludes_zero": true,
+        "direction": "control_better"
+      },
+      "induction_retrieval_ratio": {
+        "mean_delta": 0.04087458664551391,
+        "ci_low": -0.008704996360465733,
+        "ci_high": 0.09045416965149355,
+        "p_value": 0.4824,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "arm_better"
+      },
+      "nesting_acc": {
+        "mean_delta": -0.003333333333333355,
+        "ci_low": -0.00666666666666671,
+        "ci_high": 0.0,
+        "p_value": 0.4944,
+        "n": 2,
+        "excludes_zero": false,
+        "direction": "control_better"
+      },
+      "tinylm_val_loss": {
+        "mean_delta": -0.005179572105407093,
+        "ci_low": -0.00799555778503347,
+        "ci_high": -0.002363586425780717,
+        "p_value": 0.0,
+        "n": 2,
+        "excludes_zero": true,
+        "direction": "control_better"
+      }
+    }
+  },
+  "knob_growth": {
+    "hybrid_phase_bias": {
+      "mean": 0.023483900353312492,
+      "std": 0.002356903627514839,
+      "n": 2,
+      "raw": [
+        0.021126996725797653,
+        0.02584080398082733
+      ]
+    },
+    "hopfield_m256": {
+      "mean": 0.002400942496024072,
+      "std": 0.0021492523374035954,
+      "n": 2,
+      "raw": [
+        0.0002516901586204767,
+        0.004550194833427668
+      ]
+    }
+  },
+  "phase_diagnostics": {
+    "complex_phase": {
+      "phase_norm": {
+        "mean": 4.907550096511841,
+        "std": 0.13339447975158691,
+        "n": 2
+      },
+      "phase_var": {
+        "mean": 0.641862154006958,
+        "std": 0.013575196266174316,
+        "n": 2
+      },
+      "phase_collapse": {
+        "mean": 0.7473236918449402,
+        "std": 0.004252135753631592,
+        "n": 2
+      },
+      "entropy": {
+        "mean": 1.5012994408607483,
+        "std": 0.037623703479766846,
+        "n": 2
+      },
+      "max_weight": {
+        "mean": 0.9938511252403259,
+        "std": 0.006146252155303955,
+        "n": 2
+      }
+    }
+  },
+  "runtime_sec": 19.005739227999584,
+  "seeds": [
+    42,
+    43
+  ],
+  "epochs": 6
+}

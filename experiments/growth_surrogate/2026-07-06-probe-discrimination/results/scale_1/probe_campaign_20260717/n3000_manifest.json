@@ -1,0 +1,41 @@
+{
+  "execute": true,
+  "fraction": 0.5,
+  "output_dataset": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_1/probe_campaign_20260717/n3000_dataset.jsonl",
+  "protocol_id": "n1000_to_n3000_continuation_v1",
+  "scale": 1.0,
+  "scale_path_id": "scale_1",
+  "seed": 20260717,
+  "selected_rows": 3,
+  "selections": [
+    {
+      "candidate_id": "rl_s0_f14c9c5a79aaadfd",
+      "horizon": 3000,
+      "inclusion_probability": 0.5,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s1_739aab70b509ca67",
+      "horizon": 3000,
+      "inclusion_probability": 0.5,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s1_b492b05ac25c9753",
+      "horizon": 3000,
+      "inclusion_probability": 0.5,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    }
+  ],
+  "source_dataset": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_1/probe_campaign_20260717/dataset.jsonl",
+  "source_n1000_rows": 6,
+  "statuses": {
+    "rl_s0_f14c9c5a79aaadfd": "completed",
+    "rl_s1_739aab70b509ca67": "completed",
+    "rl_s1_b492b05ac25c9753": "completed"
+  },
+  "written_rows": 3
+}

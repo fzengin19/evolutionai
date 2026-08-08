@@ -1,0 +1,8 @@
+A0  steps/s=0.7324  tok/s=44,997  peak_vram=3.65GiB  warmup=25.7s
+A1  steps/s=37.9543  tok/s=2,331,915  peak_vram=14.47GiB  warmup=7.4s
+A1 INVALID: run_segment terminated early on CUDA OOM (activations without checkpointing exceed the card at pinned micro_batch=30); steps/s line is an artifact. A3 skipped for the same reason.
+A2  steps/s=0.5084  tok/s=31,239  peak_vram=3.06GiB  warmup=36.0s
+A2 INVALID: CheckpointError -- compile under checkpoint(use_reentrant=False) recompute picked a different compiled graph (pytorch#166926); terminated early.
+A4  steps/s=0.7389  tok/s=45,400  peak_vram=3.47GiB  warmup=41.1s
+A5  steps/s=0.6660  tok/s=40,917  peak_vram=3.31GiB  warmup=7.9s
+A5 INVALID: same CheckpointError as A2 -- lru workaround did not change graph selection.

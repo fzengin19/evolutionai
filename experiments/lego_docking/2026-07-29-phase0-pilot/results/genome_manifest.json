@@ -1,0 +1,868 @@
+{
+  "base_param_count": 8896146,
+  "depth_range": [
+    1,
+    4
+  ],
+  "generator_seed": 20260729,
+  "generator_version": "3",
+  "genomes": [
+    {
+      "architecture_hash": "d4611b47967ca5d3",
+      "attention_sequence": [
+        "gdn",
+        "sigmoid",
+        "mamba3",
+        "mamba"
+      ],
+      "depth": 4,
+      "ffn_hidden_mult_sequence": [
+        3.0,
+        3.0,
+        3.0,
+        3.0
+      ],
+      "ffn_kind_sequence": [
+        "relu2_ffn",
+        "geglu",
+        "geglu",
+        "vanilla"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_d4611b47967ca5d3",
+      "hyper_ports": [
+        3,
+        4
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "post_rms",
+        "post_rms",
+        "deep",
+        "post_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "rope",
+        "nope",
+        "nope"
+      ],
+      "trainable_param_count": 1926003
+    },
+    {
+      "architecture_hash": "6adbb7525c4ac247",
+      "attention_sequence": [
+        "mamba3"
+      ],
+      "depth": 1,
+      "ffn_hidden_mult_sequence": [
+        4.0
+      ],
+      "ffn_kind_sequence": [
+        "relu2_ffn"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_6adbb7525c4ac247",
+      "hyper_ports": [
+        4,
+        6
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "sandwich"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope"
+      ],
+      "trainable_param_count": 555373
+    },
+    {
+      "architecture_hash": "382b23b8643c42d3",
+      "attention_sequence": [
+        "mamba3",
+        "gdn",
+        "differential",
+        "gdn"
+      ],
+      "depth": 4,
+      "ffn_hidden_mult_sequence": [
+        4.0,
+        2.0,
+        3.0,
+        3.5
+      ],
+      "ffn_kind_sequence": [
+        "vanilla",
+        "swiglu",
+        "vanilla",
+        "vanilla"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_382b23b8643c42d3",
+      "hyper_ports": [
+        4
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "pre_rms",
+        "pre_rms",
+        "post_rms",
+        "pre_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "nope",
+        "latent",
+        "nope"
+      ],
+      "trainable_param_count": 2002553
+    },
+    {
+      "architecture_hash": "3fd0eb8efdcf9a6f",
+      "attention_sequence": [
+        "mamba3"
+      ],
+      "depth": 1,
+      "ffn_hidden_mult_sequence": [
+        2.0
+      ],
+      "ffn_kind_sequence": [
+        "vanilla"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_3fd0eb8efdcf9a6f",
+      "hyper_ports": [
+        1,
+        6
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "sandwich"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope"
+      ],
+      "trainable_param_count": 407917
+    },
+    {
+      "architecture_hash": "5af8574ea1f9a3ab",
+      "attention_sequence": [
+        "mamba3"
+      ],
+      "depth": 1,
+      "ffn_hidden_mult_sequence": [
+        4.0
+      ],
+      "ffn_kind_sequence": [
+        "relu2_ffn"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_5af8574ea1f9a3ab",
+      "hyper_ports": [
+        6
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "pre_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope"
+      ],
+      "trainable_param_count": 518317
+    },
+    {
+      "architecture_hash": "e132b818537dea19",
+      "attention_sequence": [
+        "relu2",
+        "softmax",
+        "gdn",
+        "mamba"
+      ],
+      "depth": 4,
+      "ffn_hidden_mult_sequence": [
+        3.0,
+        4.0,
+        4.0,
+        3.5
+      ],
+      "ffn_kind_sequence": [
+        "vanilla",
+        "geglu",
+        "vanilla",
+        "relu2_ffn"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_e132b818537dea19",
+      "hyper_ports": [
+        0,
+        6
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "post_rms",
+        "pre_rms",
+        "post_rms",
+        "deep"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "kerple",
+        "kerple",
+        "nope",
+        "nope"
+      ],
+      "trainable_param_count": 1997715
+    },
+    {
+      "architecture_hash": "a670ab9f9a1af996",
+      "attention_sequence": [
+        "mamba2",
+        "mamba"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        3.5,
+        4.0
+      ],
+      "ffn_kind_sequence": [
+        "relu2_ffn",
+        "geglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_a670ab9f9a1af996",
+      "hyper_ports": [
+        4,
+        6
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "post_rms",
+        "sandwich"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "nope"
+      ],
+      "trainable_param_count": 1075018
+    },
+    {
+      "architecture_hash": "ad9181b441d49670",
+      "attention_sequence": [
+        "mamba",
+        "differential"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        2.5,
+        4.0
+      ],
+      "ffn_kind_sequence": [
+        "swiglu",
+        "relu2_ffn"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_ad9181b441d49670",
+      "hyper_ports": [
+        0
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "post_rms",
+        "post_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "kerple"
+      ],
+      "trainable_param_count": 868807
+    },
+    {
+      "architecture_hash": "9eacb917f05a89b5",
+      "attention_sequence": [
+        "mamba",
+        "relu2"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        3.0,
+        4.0
+      ],
+      "ffn_kind_sequence": [
+        "geglu",
+        "relu2_ffn"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_9eacb917f05a89b5",
+      "hyper_ports": [
+        2,
+        6
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "post_rms",
+        "deep"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "kerple"
+      ],
+      "trainable_param_count": 960775
+    },
+    {
+      "architecture_hash": "d31625bc8260ed34",
+      "attention_sequence": [
+        "mamba2",
+        "mamba2"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        2.0,
+        3.0
+      ],
+      "ffn_kind_sequence": [
+        "relu2_ffn",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_d31625bc8260ed34",
+      "hyper_ports": [
+        3,
+        4
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "sandwich",
+        "pre_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "nope"
+      ],
+      "trainable_param_count": 929107
+    },
+    {
+      "architecture_hash": "550370a1e196a258",
+      "attention_sequence": [
+        "softmax"
+      ],
+      "depth": 1,
+      "ffn_hidden_mult_sequence": [
+        2.5
+      ],
+      "ffn_kind_sequence": [
+        "geglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_550370a1e196a258",
+      "hyper_ports": [
+        2,
+        4
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "sandwich"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "latent"
+      ],
+      "trainable_param_count": 535105
+    },
+    {
+      "architecture_hash": "92036ee527d0ceef",
+      "attention_sequence": [
+        "mamba3",
+        "mamba3",
+        "softmax",
+        "gdn"
+      ],
+      "depth": 4,
+      "ffn_hidden_mult_sequence": [
+        2.5,
+        3.5,
+        4.0,
+        2.5
+      ],
+      "ffn_kind_sequence": [
+        "geglu",
+        "vanilla",
+        "geglu",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_92036ee527d0ceef",
+      "hyper_ports": [
+        2
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "pre_rms",
+        "deep",
+        "post_rms",
+        "pre_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "nope",
+        "kerple",
+        "nope"
+      ],
+      "trainable_param_count": 2110437
+    },
+    {
+      "architecture_hash": "30a69f1a45b090b1",
+      "attention_sequence": [
+        "mamba",
+        "softmax"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        2.0,
+        4.0
+      ],
+      "ffn_kind_sequence": [
+        "relu2_ffn",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_30a69f1a45b090b1",
+      "hyper_ports": [
+        5
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "deep",
+        "deep"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "latent"
+      ],
+      "trainable_param_count": 924097
+    },
+    {
+      "architecture_hash": "36a6816e1e771497",
+      "attention_sequence": [
+        "softmax",
+        "mamba3",
+        "gdn",
+        "relu2"
+      ],
+      "depth": 4,
+      "ffn_hidden_mult_sequence": [
+        4.0,
+        3.0,
+        2.5,
+        2.0
+      ],
+      "ffn_kind_sequence": [
+        "swiglu",
+        "geglu",
+        "vanilla",
+        "geglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_36a6816e1e771497",
+      "hyper_ports": [
+        1
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "sandwich",
+        "sandwich",
+        "pre_rms",
+        "post_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "latent",
+        "nope",
+        "nope",
+        "latent"
+      ],
+      "trainable_param_count": 2072307
+    },
+    {
+      "architecture_hash": "6bca7495d997aa66",
+      "attention_sequence": [
+        "sigmoid"
+      ],
+      "depth": 1,
+      "ffn_hidden_mult_sequence": [
+        3.0
+      ],
+      "ffn_kind_sequence": [
+        "vanilla"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_6bca7495d997aa66",
+      "hyper_ports": [
+        4,
+        5
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "sandwich"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "rope"
+      ],
+      "trainable_param_count": 442753
+    },
+    {
+      "architecture_hash": "048af77e4ae1e646",
+      "attention_sequence": [
+        "differential",
+        "sparse"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        2.5,
+        2.0
+      ],
+      "ffn_kind_sequence": [
+        "geglu",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_048af77e4ae1e646",
+      "hyper_ports": [
+        6
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "post_rms",
+        "sandwich"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "latent",
+        "kerple"
+      ],
+      "trainable_param_count": 867271
+    },
+    {
+      "architecture_hash": "3e4aaf78650acb72",
+      "attention_sequence": [
+        "mamba2",
+        "sigmoid",
+        "sigmoid",
+        "sparse"
+      ],
+      "depth": 4,
+      "ffn_hidden_mult_sequence": [
+        3.5,
+        3.0,
+        4.0,
+        2.5
+      ],
+      "ffn_kind_sequence": [
+        "vanilla",
+        "relu2_ffn",
+        "swiglu",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_3e4aaf78650acb72",
+      "hyper_ports": [
+        1,
+        5
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "pre_rms",
+        "sandwich",
+        "sandwich",
+        "pre_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "kerple",
+        "kerple",
+        "rope"
+      ],
+      "trainable_param_count": 1903126
+    },
+    {
+      "architecture_hash": "6b3bfd2049a8b966",
+      "attention_sequence": [
+        "softmax",
+        "gdn"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        4.0,
+        3.5
+      ],
+      "ffn_kind_sequence": [
+        "swiglu",
+        "geglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_6b3bfd2049a8b966",
+      "hyper_ports": [
+        3,
+        6
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "deep",
+        "post_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "rope",
+        "nope"
+      ],
+      "trainable_param_count": 1350279
+    },
+    {
+      "architecture_hash": "4c065a33c89423dd",
+      "attention_sequence": [
+        "mamba",
+        "mamba3",
+        "sigmoid"
+      ],
+      "depth": 3,
+      "ffn_hidden_mult_sequence": [
+        2.5,
+        2.5,
+        3.0
+      ],
+      "ffn_kind_sequence": [
+        "vanilla",
+        "geglu",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_4c065a33c89423dd",
+      "hyper_ports": [
+        2
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "deep",
+        "deep",
+        "pre_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "nope",
+        "kerple"
+      ],
+      "trainable_param_count": 1276339
+    },
+    {
+      "architecture_hash": "c601092e42e39cb9",
+      "attention_sequence": [
+        "mamba3",
+        "sparse"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        3.0,
+        4.0
+      ],
+      "ffn_kind_sequence": [
+        "geglu",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_c601092e42e39cb9",
+      "hyper_ports": [
+        5,
+        6
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "pre_rms",
+        "post_rms"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "kerple"
+      ],
+      "trainable_param_count": 1182067
+    },
+    {
+      "architecture_hash": "622af99d9dbc8fe1",
+      "attention_sequence": [
+        "softmax",
+        "sparse"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        3.5,
+        3.5
+      ],
+      "ffn_kind_sequence": [
+        "geglu",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_622af99d9dbc8fe1",
+      "hyper_ports": [
+        0,
+        6
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "pre_rms",
+        "deep"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "rope",
+        "rope"
+      ],
+      "trainable_param_count": 1143169
+    },
+    {
+      "architecture_hash": "b311464a4a8faeb2",
+      "attention_sequence": [
+        "sigmoid",
+        "mamba2"
+      ],
+      "depth": 2,
+      "ffn_hidden_mult_sequence": [
+        3.5,
+        2.5
+      ],
+      "ffn_kind_sequence": [
+        "geglu",
+        "relu2_ffn"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_b311464a4a8faeb2",
+      "hyper_ports": [
+        4,
+        5
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "deep",
+        "deep"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "rope",
+        "nope"
+      ],
+      "trainable_param_count": 980746
+    },
+    {
+      "architecture_hash": "8382baa8eedfa515",
+      "attention_sequence": [
+        "mamba2",
+        "mamba2",
+        "mamba",
+        "relu2"
+      ],
+      "depth": 4,
+      "ffn_hidden_mult_sequence": [
+        3.5,
+        3.0,
+        4.0,
+        2.5
+      ],
+      "ffn_kind_sequence": [
+        "geglu",
+        "relu2_ffn",
+        "swiglu",
+        "swiglu"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_8382baa8eedfa515",
+      "hyper_ports": [
+        1,
+        5
+      ],
+      "n_ports": 2,
+      "norm_sequence": [
+        "pre_rms",
+        "sandwich",
+        "sandwich",
+        "deep"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "nope",
+        "nope",
+        "nope",
+        "latent"
+      ],
+      "trainable_param_count": 2074579
+    },
+    {
+      "architecture_hash": "7d77503ceb2b063d",
+      "attention_sequence": [
+        "differential"
+      ],
+      "depth": 1,
+      "ffn_hidden_mult_sequence": [
+        3.5
+      ],
+      "ffn_kind_sequence": [
+        "vanilla"
+      ],
+      "generator_seed": 20260729,
+      "generator_version": "3",
+      "genome_id": "rl_s20260729_7d77503ceb2b063d",
+      "hyper_ports": [
+        5
+      ],
+      "n_ports": 1,
+      "norm_sequence": [
+        "deep"
+      ],
+      "port_count_seed": 31415,
+      "position_sequence": [
+        "latent"
+      ],
+      "trainable_param_count": 479809
+    }
+  ],
+  "lego_param_max": 2790000,
+  "lego_param_min": 310000,
+  "n_base_blocks": 7,
+  "port_count_seed": 31415,
+  "scale_path_id": "scale_1"
+}

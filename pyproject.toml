@@ -1,26 +1,178 @@
-[project]
-name = "evolutionai"
-version = "0.0.1"
-description = "Kuark-tabanlı evrimsel Türkçe SLM (RX 6650 XT 8GB / ROCm 7.2 / FP16)"
-readme = "README.md"
-requires-python = ">=3.11"
-
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools.packages.find]
-include = ["mind*"]
-exclude = ["tests*", "scripts*", "docs*", "data*", "checkpoints*", "logs*", "tokenizer*"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-python_files = ["test_*.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
-markers = [
-    "unit: pure logic, no GPU, <1s",
-    "integration: multi-module, GPU optional, <10s",
-    "smoke: real training, GPU required, <60s",
+[project]
+name = "evolutionai"
+version = "0.0.0"
+description = "Evolutionary training system for language models with mutation-driven architecture and curriculum growth."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [
+    { name = "EvolutionAI Team", email = "[email protected]" },
 ]
+keywords = ["evolution", "training", "mutation", "language-model"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "tokenizers>=0.20",
+    "torch>=2.3,<3.0",
+    "numpy>=1.26,<3.0",
+    "pydantic>=2.7,<3.0",
+]
+
+[project.optional-dependencies]
+# Fused linear cross-entropy kernel for the perf_fast loss path (keeps the
+# full (B*T, V) logits on-chip; big VRAM win at V=26112). Imported lazily in
+# evolutionai.training.losses, so it is optional, not a core dependency.
+perf = [
+    "liger-kernel>=0.4,<1.0",
+]
+dev = [
+    "pytest>=8.2,<9.0",
+    "pytest-cov>=5.0,<6.0",
+    "hypothesis>=6.100,<7.0",
+    "mypy>=1.10,<2.0",
+    "import-linter>=2.0,<3.0",
+    "ruff>=0.6,<1.0",
+    "pre-commit>=3.8,<5.0",
+    "types-setuptools>=69.0,<80.0",
+]
+
+[project.scripts]
+# CLI entry points will be added as phases land. Kept empty in Phase 0.
+
+[tool.setuptools.packages.find]
+include = ["evolutionai*"]
+exclude = ["_archive*", "experiments*", "tests*"]
+
+# ---------------------------------------------------------------------------
+# Pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+strict_markers = true
+markers = [
+    "unit: fast isolated unit tests for a single module",
+    "integration: tests that cross module boundaries",
+    "properties: hypothesis-driven property-based tests",
+    "e2e: end-to-end tests covering the full step loop",
+    "gpu: requires a CUDA device",
+]
+
+# ---------------------------------------------------------------------------
+# Mypy
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.12"
+files = ["evolutionai"]
+strict = false
+ignore_missing_imports = true
+warn_unused_configs = true
+warn_return_any = false
+disallow_untyped_defs = false
+no_implicit_optional = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+check_untyped_defs = false
+
+# core/interfaces contains cross-ABC forward references that are resolved
+# at TYPE_CHECKING time. Runtime never evaluates these annotations (all
+# abstract methods raise NotImplementedError). Disable name-defined checks
+# here so the contracts stay readable without redundant TYPE_CHECKING
+# imports; the contracts themselves are validated by tests.
+[[tool.mypy.overrides]]
+module = "evolutionai.core.interfaces.*"
+disable_error_code = ["name-defined"]
+
+# ---------------------------------------------------------------------------
+# Ruff
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["evolutionai", "tests"]
+extend-exclude = [".archive", "_archive", "experiments"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "TID", "UP"]
+extend-select = ["TID251"]
+ignore = ["E501"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["TID252"]
+"scripts/**" = ["TID"]
+# Forward references between core/interfaces ABCs are resolved at
+# TYPE_CHECKING time. Runtime never evaluates type annotations here
+# (all methods raise NotImplementedError), so F821 in this layer is
+# benign — cross-ABC contracts are validated by tests instead.
+"evolutionai/core/interfaces/**" = ["F821"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+# ---------------------------------------------------------------------------
+# import-linter
+#
+# Enforces:
+#   (a) experiments -> evolutionai imports FORBIDDEN
+#   (b) layering direction 0..5 (lower cannot import upper)
+#
+# NOTE: composition-root enforcement ("concrete only in wiring.py") is
+# implemented in tests/architecture/test_layering.py via AST analysis,
+# not in import-linter, because import-linter has no notion of
+# instantiation.
+# ---------------------------------------------------------------------------
+[[tool.importlinter.contracts]]
+name = "experiments_forbidden"
+type = "forbidden"
+source_modules = ["evolutionai"]
+forbidden_modules = ["experiments"]
+
+[[tool.importlinter.contracts]]
+name = "layering_direction"
+type = "layers"
+layers = [
+    "evolutionai.serving",
+    "evolutionai.inference",
+    "evolutionai.orchestration",
+    "evolutionai.evolution",
+    "evolutionai.growth",
+    "evolutionai.training",
+    "evolutionai.signals",
+    "evolutionai.data",
+    "evolutionai.mutation",
+    "evolutionai.model",
+    "evolutionai.telemetry",
+    "evolutionai.runtime",
+    "evolutionai.config",
+    "evolutionai.core",
+]
+# import-linter `layers` contract: first layer is the HIGHEST (can import
+# layers below), last layer is the LOWEST (cannot import anything). The
+# order is therefore top-to-bottom, serving (composition root) → core
+# (contracts + types). Layer 0 (core) is a contracts-and-types layer —
+# every other layer imports its frozen dataclasses and ABCs; core itself
+# must not import any evolutionai module (see plan §1).
+
+[tool.importlinter]
+root_package = "evolutionai"
+include_external_packages = true

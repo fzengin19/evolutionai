@@ -1,0 +1,16 @@
+{
+  "continue_control": {
+    "params_total": 57364307,
+    "added_params": 0,
+    "steps_timed": 30,
+    "warmup_steps_used": 10,
+    "closing_loss": 3.4606,
+    "step_time_s": 0.5704,
+    "tokens_per_sec": 57452,
+    "peak_vram_mb": 7716,
+    "adapter": {
+      "arm": "continue_control",
+      "optimizer_param_count": 57364307
+    }
+  }
+}

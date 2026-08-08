@@ -1,0 +1,247 @@
+{
+  "ckpt_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+  "sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+  "size_bytes": 1103087211,
+  "step": 157204,
+  "consumed_tokens": 5151260672,
+  "net_state_tensors": 242,
+  "net_state_numel": 57364355,
+  "expected_param_count": 57364307,
+  "param_count_note": "net_state numel includes non-trainable mask/buffer tensors; expected_param_count counts trainables",
+  "run_spec": {
+    "dim": 448,
+    "n_layers": 16,
+    "n_heads": 7,
+    "head_dim": 64,
+    "qk_norm": true,
+    "ffn_mult": 3,
+    "factorized_emb_rank": 320,
+    "vocab_size": 26112,
+    "seq_len": 256,
+    "sparse_window": 128,
+    "sparse_anchor_period": 16,
+    "optimizer": "sf_normuon",
+    "weight_decay": 0.05,
+    "lr": 0.01,
+    "warmup_steps": 2000,
+    "torch_seed": 42
+  },
+  "batch_plan": {
+    "micro_batch": 128,
+    "accum_steps": 1,
+    "seq_len": 256
+  },
+  "attention_kinds_per_block": [
+    "sparse",
+    "mamba2",
+    "sparse",
+    "mamba2",
+    "softmax",
+    "mamba2",
+    "sparse",
+    "mamba2",
+    "softmax",
+    "mamba2",
+    "sparse",
+    "mamba2",
+    "softmax",
+    "mamba2",
+    "sparse",
+    "softmax"
+  ],
+  "cross_kinds_per_block": [
+    "none",
+    "none",
+    "none",
+    "none",
+    "none",
+    "none",
+    "none",
+    "none",
+    "none",
+    "hyper",
+    "hyper",
+    "hyper",
+    "hyper",
+    "hyper",
+    "hyper",
+    "hyper"
+  ],
+  "position_kinds_per_block": [
+    "rope",
+    "nope",
+    "rope",
+    "nope",
+    "rope",
+    "nope",
+    "rope",
+    "nope",
+    "rope",
+    "nope",
+    "rope",
+    "nope",
+    "rope",
+    "nope",
+    "rope",
+    "rope"
+  ],
+  "hyper_cross_blocks": [
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "macro_stages": {
+    "stem": {
+      "blocks": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "attention": [
+        "sparse",
+        "mamba2",
+        "sparse",
+        "mamba2"
+      ],
+      "cross": [
+        "none",
+        "none",
+        "none",
+        "none"
+      ],
+      "position": [
+        "rope",
+        "nope",
+        "rope",
+        "nope"
+      ],
+      "recurrent": false
+    },
+    "stage_a": {
+      "blocks": [
+        4,
+        5,
+        6,
+        7
+      ],
+      "attention": [
+        "softmax",
+        "mamba2",
+        "sparse",
+        "mamba2"
+      ],
+      "cross": [
+        "none",
+        "none",
+        "none",
+        "none"
+      ],
+      "position": [
+        "rope",
+        "nope",
+        "rope",
+        "nope"
+      ],
+      "recurrent": true
+    },
+    "stage_b": {
+      "blocks": [
+        8,
+        9,
+        10,
+        11
+      ],
+      "attention": [
+        "softmax",
+        "mamba2",
+        "sparse",
+        "mamba2"
+      ],
+      "cross": [
+        "none",
+        "hyper",
+        "hyper",
+        "hyper"
+      ],
+      "position": [
+        "rope",
+        "nope",
+        "rope",
+        "nope"
+      ],
+      "recurrent": true
+    },
+    "synthesis": {
+      "blocks": [
+        12,
+        13,
+        14,
+        15
+      ],
+      "attention": [
+        "softmax",
+        "mamba2",
+        "sparse",
+        "softmax"
+      ],
+      "cross": [
+        "hyper",
+        "hyper",
+        "hyper",
+        "hyper"
+      ],
+      "position": [
+        "rope",
+        "nope",
+        "rope",
+        "rope"
+      ],
+      "recurrent": false
+    }
+  },
+  "optimizer": {
+    "param_groups": 2,
+    "group_keys": [
+      "beta1",
+      "beta2",
+      "eps",
+      "force_adam",
+      "lr",
+      "mu",
+      "ns_steps",
+      "params",
+      "warmup",
+      "weight_decay"
+    ],
+    "state_entries": 194
+  },
+  "sampler_state": {
+    "base_seed": 42,
+    "epoch": 0,
+    "cursor": 20122112
+  },
+  "rng_state_present": true,
+  "scaler_state": false,
+  "val_stream": {
+    "seed": 0,
+    "seq_len": 256,
+    "batch_size": 8,
+    "n_batches": 40,
+    "starts": 40
+  },
+  "val_history_len": 157,
+  "val_last": [
+    157000,
+    3.2550259113311766
+  ],
+  "saturation_evidence": {
+    "prev_quarter_best": 3.263543999195099,
+    "last_quarter_best": 3.254832798242569,
+    "improvement": 0.008711200952530085
+  }
+}

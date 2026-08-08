@@ -1,4 +1,12 @@
-# Python
+# ─────────────────────────────────────────────────────────────
+# EvolutionAI — Yeni repo (EvolutionAI paketi, sıfırdan)
+# Eski kod `_archive/`'te durur; bu repo İÇİNDE değildir.
+# ─────────────────────────────────────────────────────────────
+
+# ★ KRİTİK: Eski projenin TAMAMI arşivde — bu repo İÇİNDE değil
+_archive/
+
+# ─── Python ───
 __pycache__/
 *.py[cod]
 *$py.class
@@ -7,54 +15,99 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+.eggs/
 
-# Virtualenv
+# ─── Virtualenv ───
 .venv/
 venv/
 ENV/
+env/
 
-# IDE / Editors
+# ─── IDE / Editörler ───
 .vscode/
 .idea/
 *.swp
+*.swo
 *~
 .DS_Store
 Thumbs.db
 
-# Pytest / coverage
+# ─── Pytest / Coverage ───
 .pytest_cache/
 .coverage
 htmlcov/
 .tox/
+.coverage.*
+.cache/
 
-# Environment
+# ─── Ortam değişkenleri ───
 .env
 .env.local
 .env.*.local
+.envrc
 
-# Veri (büyük binary, ham metin) — gitignore
+# ─── Veri (büyük binary, ham metin) ───
+# Plan §3: data/tokenized/*.bin (10B token) symlink/Paths ile paylaşılır ama
+# bu repoya ASLA commit edilmez.
 data/raw_text/
 data/tokenized/
 data/eval_buckets/
-!data/raw_text/.gitkeep
-!data/tokenized/.gitkeep
-!data/eval_buckets/.gitkeep
+data/index/
+data/hf_cache/
+data/data.bin
+data/dev.bin
+data/data_index.json
+data/data_index.json.tmp
+!data/**/.gitkeep
 
-# Checkpoint ve loglar
+# ─── Checkpoint & log artefaktları ───
 checkpoints/runs/
 !checkpoints/runs/.gitkeep
+checkpoints/backups/
 logs/
 !logs/.gitkeep
+runs/
+!runs/.gitkeep
+growth_ckpts/
 
-# Model artefakt formatları
+# ─── Model artefakt formatları ───
 *.bin
 *.pt
 *.pth
 *.safetensors
 *.ckpt
+*.onnx
+experiments/**/results/*.npz
 
-# Jupyter
+# ─── Jupyter ───
 .ipynb_checkpoints/
 
-# ROCm cache
+# ─── ROCm / CUDA cache ───
 .rocm_cache/
+.cuda_cache/
+nvjpeg_cache/
+
+# ─── Agent / oturum state (Claude Code, agents, sisyphus) — tracked DEĞİL ───
+.claude/
+.agents/
+.sisyphus/
+.aider*
+.cursor*
+
+# ─── Sisyphus plan taslakları (commit-onaylı değilse) ───
+.sisyphus/drafts/
+.sisyphus/scratch/
+# ─── Ad-hoc QA scripts (never committed) ───
+tmp/
+
+# ─── Misc ───
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
+node_modules/
+.mypy_cache/
+.ruff_cache/
+data/tokenizer_corpus/corpus.txt
+scratch/

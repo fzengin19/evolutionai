@@ -1,0 +1,360 @@
+{
+  "purpose": "depth -> param-count ladder for product-run start/target sizing",
+  "git_head": "3d82395a18ad96db0bcc70a4a8bb0215fa9f4bbc",
+  "device": "NVIDIA GeForce RTX 5060 Ti",
+  "torch": "2.12.0+cu130",
+  "python": "3.14.6",
+  "held_constant": {
+    "dim": 448,
+    "head_dim": 64,
+    "n_heads": 7,
+    "ffn_mult": 3,
+    "factorized_emb_rank": 320,
+    "vocab_size": 26112,
+    "qk_norm": true
+  },
+  "committed_spec_check": {
+    "committed_n_layers": 16,
+    "committed_expected_param_count": 57364307,
+    "measured_at_committed_depth": 57364307,
+    "matches": true
+  },
+  "ladder": [
+    {
+      "n_layers": 8,
+      "param_count": 33228799,
+      "attention_kinds": {
+        "sparse": 1,
+        "mamba2": 3,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 4,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:softmax/none",
+        "3:mamba2/none",
+        "4:softmax/hyper",
+        "5:mamba2/hyper",
+        "6:softmax/hyper",
+        "7:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 10,
+      "param_count": 38448255,
+      "attention_kinds": {
+        "sparse": 3,
+        "mamba2": 3,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 4,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:softmax/none",
+        "3:mamba2/none",
+        "4:sparse/none",
+        "5:softmax/none",
+        "6:sparse/hyper",
+        "7:mamba2/hyper",
+        "8:softmax/hyper",
+        "9:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 11,
+      "param_count": 42073556,
+      "attention_kinds": {
+        "sparse": 3,
+        "mamba2": 4,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 5,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:softmax/none",
+        "4:sparse/none",
+        "5:mamba2/none",
+        "6:softmax/hyper",
+        "7:mamba2/hyper",
+        "8:softmax/hyper",
+        "9:mamba2/hyper",
+        "10:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 12,
+      "param_count": 44472319,
+      "attention_kinds": {
+        "sparse": 5,
+        "mamba2": 3,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 5,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:softmax/none",
+        "4:sparse/none",
+        "5:mamba2/none",
+        "6:softmax/none",
+        "7:mamba2/hyper",
+        "8:sparse/hyper",
+        "9:softmax/hyper",
+        "10:sparse/hyper",
+        "11:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 14,
+      "param_count": 50918313,
+      "attention_kinds": {
+        "sparse": 5,
+        "mamba2": 5,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 6,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:mamba2/none",
+        "4:softmax/none",
+        "5:mamba2/none",
+        "6:sparse/none",
+        "7:softmax/none",
+        "8:sparse/hyper",
+        "9:mamba2/hyper",
+        "10:softmax/hyper",
+        "11:mamba2/hyper",
+        "12:sparse/hyper",
+        "13:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 16,
+      "param_count": 57364307,
+      "attention_kinds": {
+        "sparse": 5,
+        "mamba2": 7,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 7,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:mamba2/none",
+        "4:softmax/none",
+        "5:mamba2/none",
+        "6:sparse/none",
+        "7:mamba2/none",
+        "8:softmax/none",
+        "9:mamba2/hyper",
+        "10:sparse/hyper",
+        "11:mamba2/hyper",
+        "12:softmax/hyper",
+        "13:mamba2/hyper",
+        "14:sparse/hyper",
+        "15:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 18,
+      "param_count": 63388371,
+      "attention_kinds": {
+        "sparse": 7,
+        "mamba2": 7,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 8,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:mamba2/none",
+        "4:softmax/none",
+        "5:mamba2/none",
+        "6:sparse/none",
+        "7:mamba2/none",
+        "8:sparse/none",
+        "9:softmax/none",
+        "10:sparse/hyper",
+        "11:mamba2/hyper",
+        "12:sparse/hyper",
+        "13:mamba2/hyper",
+        "14:softmax/hyper",
+        "15:mamba2/hyper",
+        "16:sparse/hyper",
+        "17:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 20,
+      "param_count": 68607827,
+      "attention_kinds": {
+        "sparse": 9,
+        "mamba2": 7,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 8,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:mamba2/none",
+        "4:sparse/none",
+        "5:softmax/none",
+        "6:sparse/none",
+        "7:mamba2/none",
+        "8:sparse/none",
+        "9:mamba2/none",
+        "10:softmax/none",
+        "11:mamba2/none",
+        "12:sparse/hyper",
+        "13:mamba2/hyper",
+        "14:sparse/hyper",
+        "15:softmax/hyper",
+        "16:sparse/hyper",
+        "17:mamba2/hyper",
+        "18:sparse/hyper",
+        "19:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 22,
+      "param_count": 75053821,
+      "attention_kinds": {
+        "sparse": 9,
+        "mamba2": 9,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 9,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:mamba2/none",
+        "4:sparse/none",
+        "5:mamba2/none",
+        "6:softmax/none",
+        "7:mamba2/none",
+        "8:sparse/none",
+        "9:mamba2/none",
+        "10:sparse/none",
+        "11:softmax/none",
+        "12:sparse/none",
+        "13:mamba2/hyper",
+        "14:sparse/hyper",
+        "15:mamba2/hyper",
+        "16:softmax/hyper",
+        "17:mamba2/hyper",
+        "18:sparse/hyper",
+        "19:mamba2/hyper",
+        "20:sparse/hyper",
+        "21:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 24,
+      "param_count": 81499815,
+      "attention_kinds": {
+        "sparse": 9,
+        "mamba2": 11,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 10,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:mamba2/none",
+        "4:sparse/none",
+        "5:mamba2/none",
+        "6:softmax/none",
+        "7:mamba2/none",
+        "8:sparse/none",
+        "9:mamba2/none",
+        "10:sparse/none",
+        "11:mamba2/none",
+        "12:softmax/none",
+        "13:mamba2/none",
+        "14:sparse/hyper",
+        "15:mamba2/hyper",
+        "16:sparse/hyper",
+        "17:mamba2/hyper",
+        "18:softmax/hyper",
+        "19:mamba2/hyper",
+        "20:sparse/hyper",
+        "21:mamba2/hyper",
+        "22:sparse/hyper",
+        "23:softmax/hyper"
+      ]
+    },
+    {
+      "n_layers": 26,
+      "param_count": 87523879,
+      "attention_kinds": {
+        "sparse": 11,
+        "mamba2": 11,
+        "softmax": 4
+      },
+      "n_global_softmax": 4,
+      "n_hyper_cross": 11,
+      "pattern": [
+        "0:sparse/none",
+        "1:mamba2/none",
+        "2:sparse/none",
+        "3:mamba2/none",
+        "4:sparse/none",
+        "5:mamba2/none",
+        "6:softmax/none",
+        "7:mamba2/none",
+        "8:sparse/none",
+        "9:mamba2/none",
+        "10:sparse/none",
+        "11:mamba2/none",
+        "12:sparse/none",
+        "13:softmax/none",
+        "14:sparse/none",
+        "15:mamba2/hyper",
+        "16:sparse/hyper",
+        "17:mamba2/hyper",
+        "18:sparse/hyper",
+        "19:mamba2/hyper",
+        "20:softmax/hyper",
+        "21:mamba2/hyper",
+        "22:sparse/hyper",
+        "23:mamba2/hyper",
+        "24:sparse/hyper",
+        "25:softmax/hyper"
+      ]
+    }
+  ],
+  "marginal_param_cost_per_two_blocks": {
+    "8->10": 5219456,
+    "10->11": 3625301,
+    "11->12": 2398763,
+    "12->14": 6445994,
+    "14->16": 6445994,
+    "16->18": 6024064,
+    "18->20": 5219456,
+    "20->22": 6445994,
+    "22->24": 6445994,
+    "24->26": 6024064
+  }
+}

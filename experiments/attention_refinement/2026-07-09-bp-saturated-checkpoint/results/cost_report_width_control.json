@@ -1,0 +1,39 @@
+{
+  "width_control": {
+    "params_total": 60116819,
+    "added_params": 2752512,
+    "steps_timed": 30,
+    "warmup_steps_used": 10,
+    "closing_loss": 3.46,
+    "step_time_s": 0.5858,
+    "tokens_per_sec": 55934,
+    "peak_vram_mb": 7940,
+    "adapter": {
+      "arm": "width_control",
+      "widened_blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "extra_per_layer": 128,
+      "added_param_count": 2752512,
+      "seed": 4242,
+      "target_extra_macs_per_token": 2759680,
+      "flop_matched_channels_reference": 128,
+      "optimizer_param_count": 60116819
+    }
+  }
+}

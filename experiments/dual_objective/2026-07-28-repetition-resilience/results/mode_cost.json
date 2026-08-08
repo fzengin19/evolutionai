@@ -1,0 +1,23 @@
+{
+  "device": "NVIDIA GeForce RTX 5060 Ti",
+  "micro_batch": 8,
+  "seq_len": 256,
+  "dim": 256,
+  "layers": 6,
+  "params_total": 12978176,
+  "modes": [
+    {
+      "mode": "autoregressive_causal",
+      "ms_per_micro_step": 47.62595153103272,
+      "tokens_per_sec": 43001.765511509795,
+      "peak_vram_mb": 1154.9970703125
+    },
+    {
+      "mode": "diffusion_bidirectional",
+      "ms_per_micro_step": 50.083674401200064,
+      "tokens_per_sec": 40891.568449916434,
+      "peak_vram_mb": 1053.01123046875
+    }
+  ],
+  "diffusion_over_causal_ms_ratio": 1.0516046985132865
+}

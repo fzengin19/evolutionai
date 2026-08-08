@@ -1,0 +1,33 @@
+{
+  "dataset": "dunya_bilgisi_tr",
+  "axis": "knowledge",
+  "chance": 0.5,
+  "scoring": "length_norm",
+  "note": "Dunya bilgisi ve nedensellik. Iki cumle de dilbilgisel olarak kusursuz; good dogru/beklenen, bad yanlis. Olgusal ve neden-sonuc bilgisini olcer (dilbilgisi degil). Bu eksen kucuk modelde gec cozulur.",
+  "pairs": [
+    {"category": "doga", "good": "Güneş sabah doğudan doğar.", "bad": "Güneş sabah batıdan doğar."},
+    {"category": "doga", "good": "Su yüz derecede kaynar.", "bad": "Su yüz derecede donar."},
+    {"category": "doga", "good": "Ağaçlar sonbaharda yapraklarını döker.", "bad": "Ağaçlar sonbaharda yapraklarını yer."},
+    {"category": "doga", "good": "Kışın havalar soğur ve kar yağar.", "bad": "Kışın havalar ısınır ve kar yağar."},
+    {"category": "doga", "good": "Gökyüzü açık havada mavi görünür.", "bad": "Gökyüzü açık havada mor görünür."},
+    {"category": "doga", "good": "Deniz suyu tuzlu bir tada sahiptir.", "bad": "Deniz suyu tatlı bir tada sahiptir."},
+    {"category": "hayvan", "good": "Balıklar suyun içinde yüzerek yaşar.", "bad": "Balıklar gökyüzünde uçarak yaşar."},
+    {"category": "hayvan", "good": "Arılar çiçeklerden bal yapar.", "bad": "Arılar çiçeklerden demir yapar."},
+    {"category": "hayvan", "good": "İnekler otla beslenir.", "bad": "İnekler taşla beslenir."},
+    {"category": "hayvan", "good": "Kuşlar yumurtadan çıkar.", "bad": "Kuşlar topraktan çıkar."},
+    {"category": "hayvan", "good": "Örümcek ağ örerek avını yakalar.", "bad": "Örümcek şarkı söyleyerek avını yakalar."},
+    {"category": "gunluk_neden", "good": "Yağmur yağınca sokaklar ıslandı.", "bad": "Yağmur yağınca sokaklar tozlandı."},
+    {"category": "gunluk_neden", "good": "Işığı kapatınca oda karardı.", "bad": "Işığı kapatınca oda aydınlandı."},
+    {"category": "gunluk_neden", "good": "Bardak masadan düşünce kırıldı.", "bad": "Bardak masadan düşünce büyüdü."},
+    {"category": "gunluk_neden", "good": "Ateşe yaklaşınca eli ısındı.", "bad": "Ateşe yaklaşınca eli üşüdü."},
+    {"category": "gunluk_neden", "good": "Kar yağınca her yer beyaza büründü.", "bad": "Kar yağınca her yer yeşile büründü."},
+    {"category": "insan", "good": "Yorulunca dinlenmek için oturdu.", "bad": "Yorulunca dinlenmek için koşmaya başladı."},
+    {"category": "insan", "good": "Üşüyünce kalın montunu giydi.", "bad": "Üşüyünce kalın montunu çıkardı."},
+    {"category": "insan", "good": "Acıkınca mutfağa gidip yemek yedi.", "bad": "Acıkınca mutfağa gidip uykuya daldı."},
+    {"category": "insan", "good": "Gece olunca insanlar uyumaya gitti.", "bad": "Gece olunca insanlar güneşlenmeye gitti."},
+    {"category": "insan", "good": "Ağır çantayı taşıyınca kolları yoruldu.", "bad": "Ağır çantayı taşıyınca kolları uzadı."},
+    {"category": "zaman_sira", "good": "Önce tohum ekildi, sonra bitki büyüdü.", "bad": "Önce bitki büyüdü, sonra tohum ekildi."},
+    {"category": "zaman_sira", "good": "Yemek pişince sofraya oturuldu.", "bad": "Sofraya oturulunca yemek pişti."},
+    {"category": "zaman_sira", "good": "Kapı çalınca ev sahibi açtı.", "bad": "Ev sahibi açınca kapı çaldı."}
+  ]
+}

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EvolutionAI -- Genel Resim (29 Temmuz 2026)</title>
+<style>
+  :root{--bg:#0f1115;--card:#171a21;--line:#262b36;--tx:#e6e9ef;--dim:#9aa3b2;
+        --ok:#4ade80;--bad:#f87171;--warn:#fbbf24;--acc:#60a5fa;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);
+       font:15px/1.65 ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif;padding:28px}
+  .wrap{max-width:1080px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 4px}
+  h2{font-size:19px;margin:34px 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+  h3{font-size:15px;margin:20px 0 8px;color:var(--acc)}
+  .sub{color:var(--dim);margin:0 0 24px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:12px 0}
+  .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .kpi .n{font-size:25px;font-weight:650;letter-spacing:-.5px}
+  .kpi .l{color:var(--dim);font-size:12.5px;margin-top:3px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;margin:8px 0}
+  th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left}
+  th{color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .dim{color:var(--dim)}
+  .tag{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11.5px;font-weight:600}
+  .t-run{background:#1e3a2f;color:var(--ok)} .t-stop{background:#3a2a1e;color:var(--warn)}
+  .t-done{background:#1e2b3a;color:var(--acc)} .t-dead{background:#3a1e1e;color:var(--bad)}
+  .scroll{overflow-x:auto}
+  .lead{border-left:3px solid var(--acc);padding-left:14px;margin:14px 0}
+  .lead.bad{border-color:var(--bad)} .lead.ok{border-color:var(--ok)}
+  code{background:#0b0d11;padding:1.5px 5px;border-radius:4px;font-size:12.5px}
+  ul{margin:8px 0;padding-left:20px} li{margin:5px 0}
+  .bar{height:7px;background:#0b0d11;border-radius:4px;overflow:hidden;margin-top:5px}
+  .bar>i{display:block;height:100%;background:var(--acc)}
+</style>
+</head>
+<body><div class="wrap">
+
+<h1>EvolutionAI -- nerede duruyoruz</h1>
+<p class="sub">29 Temmuz 2026 &middot; bugün ölçülen sayılarla, tahmin yok</p>
+
+<h2>1. Şu anda ne dönüyor</h2>
+<div class="card scroll">
+<table>
+<tr><th>iş</th><th>durum</th><th>nerede</th><th>son nokta</th></tr>
+<tr><td>Derin yığın -- çökme başlangıcı</td><td><span class="tag t-run">KOŞUYOR</span></td>
+    <td><code>deep_stack/2026-07-28-collapse-onset</code></td>
+    <td>256 katman tohum-0 bitti (30k adım, CE 5,83); tohum-1 10k'da</td></tr>
+<tr><td>Çift-hedefli tekrar dayanıklılığı</td><td><span class="tag t-run">KOŞUYOR</span></td>
+    <td><code>dual_objective/2026-07-28-repetition-resilience</code></td>
+    <td>high_rep rejimi, 3 tohum</td></tr>
+<tr><td>Tahminci veri hattı (scale_5)</td><td><span class="tag t-stop">SEN DURDURDUN</span></td>
+    <td><code>growth_surrogate/.../scale_5</code></td>
+    <td>1850 prob satırı, gen-2'de kesildi</td></tr>
+<tr><td>Bağlantı nedensel ablasyonu</td><td><span class="tag t-done">BİTTİ 471/471</span></td>
+    <td><code>port_routing/2026-07-29-connection-ablation</code></td>
+    <td>medyan kayıp +0,000117</td></tr>
+<tr><td>Tahminci fizibilitesi</td><td><span class="tag t-done">BUGÜN BİTTİ</span></td>
+    <td><code>growth_surrogate/2026-07-29-predictor-feasibility</code></td>
+    <td>aşağıdaki bölüm</td></tr>
+</table>
+</div>
+
+<h2>2. Tahminci: veri yetiyor mu? &mdash; <span class="bad">hedef bozuk, veri değil</span></h2>
+
+<div class="grid">
+  <div class="kpi"><div class="n">471</div><div class="l">etiketli aday (326 train / 70 kalibrasyon / 75 mühürlü)</div></div>
+  <div class="kpi"><div class="n ok">471 / 471</div><div class="l">pozitif VE güven aralığı sıfırı dışlıyor</div></div>
+  <div class="kpi"><div class="n bad">+0,829 &rarr; +0,676</div><div class="l">parametre saymak, 56 özellikli xgboost'u geçiyor</div></div>
+  <div class="kpi"><div class="n bad">p = 0,44</div><div class="l">boyut çıkarılınca kalan sinyal: permütasyon nulünden ayırt edilemiyor</div></div>
+</div>
+
+<div class="lead bad">
+<b>Bağlayıcı kısıt satır sayısı değil.</b> 326 eğitim satırı derinlik-3 bir
+ağaç için fazlasıyla yeterli. Sorun şu: <b>etiketin kendisi bir boyut
+ölçer.</b> Tedavi kolu base+lego (sadece ada eğitilir), kontrol kolu
+base'in kendi başına devamı -- ikisi ne parametre ne hesap bakımından
+eşleştirilmiş. Lego büyüdükçe aynı 1000 adımda daha çok uyum kapasitesi
+gelir; "büyük lego kazanır" bu tasarımın <i>mekanik</i> sonucudur.
+</div>
+
+<h3>Sıralama başarısı (kalibrasyon, Spearman)</h3>
+<div class="scroll"><table>
+<tr><th>yöntem</th><th class="num">Spearman</th><th class="num">R²</th><th>okunuşu</th></tr>
+<tr><td><b>parametre sayısını say</b> (tek satır)</td><td class="num ok"><b>+0,829</b></td><td class="num dim">--</td><td>kazanan</td></tr>
+<tr><td>derinliği say (tek satır)</td><td class="num">+0,728</td><td class="num dim">--</td><td></td></tr>
+<tr><td>xgboost, 56 özellik</td><td class="num bad">+0,676</td><td class="num bad">&minus;0,16</td><td>tek satırın gerisinde</td></tr>
+<tr><td>xgboost, sadece prob</td><td class="num bad">+0,672</td><td class="num bad">&minus;0,20</td><td>prob koşuları boşa</td></tr>
+<tr><td>xgboost, sadece genom</td><td class="num bad">+0,619</td><td class="num bad">&minus;0,17</td><td></td></tr>
+</table></div>
+<p class="dim" style="font-size:13px;margin-top:-2px">R² üçünde de negatif: model, ortalamayı söylemekten daha kötü tahmin ediyor.</p>
+
+<h3>Boyut çıkarılınca ne kalıyor? &mdash; hiçbir şey</h3>
+<p>Hedefi her derinlik katmanının <b>içinde</b> z-skorladık, böylece model boyutu bilse bile kullanamaz:</p>
+<div class="scroll"><table>
+<tr><th>derinlik</th><th class="num">train/kalib</th><th class="num">hedefin yayılımı</th><th class="num">ölçüm gürültüsü</th><th class="num">prob özellikleri</th><th class="num">parametre sayısı</th></tr>
+<tr><td>1</td><td class="num">147 / 25</td><td class="num warn">0,00093</td><td class="num warn">0,00095</td><td class="num dim">+0,724 *</td><td class="num">+0,608</td></tr>
+<tr><td>2</td><td class="num">40 / 9</td><td class="num">0,00442</td><td class="num">0,00095</td><td class="num">+0,383</td><td class="num">+0,800</td></tr>
+<tr><td>3</td><td class="num">46 / 13</td><td class="num">0,01588</td><td class="num">0,00096</td><td class="num bad">+0,055</td><td class="num">+0,516</td></tr>
+<tr><td>4</td><td class="num">93 / 23</td><td class="num">0,01890</td><td class="num">0,00097</td><td class="num bad">&minus;0,075</td><td class="num">+0,184</td></tr>
+</table></div>
+<p class="dim" style="font-size:13px">
+* Derinlik-1'de hedefin toplam yayılımı (0,00093) <b>ölçüm gürültüsünün altında</b> --
+orada ölçülebilir gerçek fark yok, +0,724 gürültü sıralamasıdır. Gerçek fark
+gürültünün üstüne çıktıkça (derinlik 3-4) prob özelliklerinin başarısı sıfıra ve altına düşüyor.
+</p>
+<p>Havuzlanmış test: prob özellikleri <b>+0,114</b>, permütasyon nulü ortalama
+&minus;0,031 (sd 0,131), <b>p = 0,44</b>. Boyuttan bağımsız sinyal yok.</p>
+
+<h3>Kampanya "en büyüğü" seçiyor, "en verimlisi"ni değil</h3>
+<div class="scroll"><table>
+<tr><th>lego derinliği</th><th class="num">aday</th><th class="num">ortalama kazanç</th><th class="num">Mparam başına kazanç</th><th>verim</th></tr>
+<tr><td>1 katman</td><td class="num">199</td><td class="num">0,01084</td><td class="num ok"><b>0,02235</b></td><td><div class="bar"><i style="width:100%"></i></div></td></tr>
+<tr><td>2 katman</td><td class="num">61</td><td class="num">0,01224</td><td class="num">0,01284</td><td><div class="bar"><i style="width:57%"></i></div></td></tr>
+<tr><td>3 katman</td><td class="num">67</td><td class="num">0,01794</td><td class="num">0,01289</td><td><div class="bar"><i style="width:58%"></i></div></td></tr>
+<tr><td>4 katman</td><td class="num">144</td><td class="num">0,02127</td><td class="num bad">0,01145</td><td><div class="bar"><i style="width:51%"></i></div></td></tr>
+</table></div>
+<p>Ham kazanç derinlikle <b>artıyor</b>, parametre başına verim <b>tersine düşüyor</b>.
+Sıralamayı ham kazanca göre yapınca en pahalı lego kazanıyor.</p>
+
+<h2>3. Lego bağlantısı: pahalı ve neredeyse etkisiz</h2>
+<div class="grid">
+  <div class="kpi"><div class="n warn">%7,2</div><div class="l">kapının lego bütçesindeki payı (medyan; en kötü %34)</div></div>
+  <div class="kpi"><div class="n bad">%0,0030</div><div class="l">kapıyı kesince kaybedilen CE (471 adayın tamamı)</div></div>
+  <div class="kpi"><div class="n">%80,5</div><div class="l">kesince kötüleşen aday oranı -- mekanizma çalışıyor, ama az</div></div>
+  <div class="kpi"><div class="n">%0,4 &ndash; %1,7</div><div class="l">donmuş-base oracle'ının söylediği teorik tavan</div></div>
+</div>
+<p>Mekanizma ölü değil: kapı sıfırdan açılıyor, kesince model kötüleşiyor,
+2 port 1 portun iki katı iş yapıyor (+0,000154 vs +0,000093). Ama taşıdığı
+bilgi <b>kendi tavanının yüzde biri kadar</b>. Maliyeti <code>n_port × dim²</code>,
+yani bir dikkat çıkış projeksiyonu kadar -- ve bu maliyet <b>mutlak</b>,
+lego küçüldükçe payı büyüyor.</p>
+
+<div class="lead">
+<b>Senin "ucuzlatalım, korelasyon bozulmaz" sezgin yarı doğru.</b> Kapı
+maliyeti sabit olduğu için serbest kalan bütçe derinlik-1 legoya %22-34,
+derinlik-4 legoya ~%3 döner. Ve veri diyor ki derinlik-1 legolar zaten
+<b>en verimli</b> olanlar. Yani ucuz tasarım herkesi eşit kaldırmaz --
+zaten öndekini daha da öne çıkarır, yani <b>sıralamayı değiştirir</b>.
+Bu kötü haber değil; sadece "eski sıralama aynen kalır" varsayımı tutmaz.
+</div>
+
+<h2>4. Kararlar</h2>
+
+<div class="card">
+<h3 style="margin-top:0">Veri çöp mü?</h3>
+<p><b>Hayır.</b> Ham CE'ler, parametre sayıları, prob telemetrisi ve genom
+471 satırın hepsinde kayıtlı. Hedef tanımı değişirse yeni etiket
+<b>var olan satırlardan hesaplanır</b> -- yeniden koşu gerekmez. Kaybedilen
+tek şey, kapı tasarımına özgü mutlak parametre muhasebesi.</p>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Legoyu ne belirleyecek? (tahminci olmadan)</h3>
+<p>Bugünkü veriye göre <b>bir bütçe kuralı</b>, öğrenilmiş bir tahminci değil.
+Sıralamada tek satırlık kural (+0,829) 300 ağaçlı modeli (+0,676) geçiyor
+ve hiçbir prob koşusu gerektirmiyor. Ayrıca 471 adayın <b>hepsi</b> kazandı
+-- eleme problemi hiç var olmadı.</p>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Tahminci ne zaman anlam kazanır?</h3>
+<p>Hedef <b>eşleştirilmiş</b> hale gelirse: kazanç / Mparam, ya da eşit
+bütçeli geniş-FFN kontrolü. O zaman "hangi mimari" sorusu boyuttan ayrışır
+ve elimizdeki 471 satır yeniden kullanılabilir hale gelir.</p>
+</div>
+
+<div class="card">
+<h3 style="margin-top:0">Bağlantıyı yeniden tasarlarsak</h3>
+<p>Konsey (723) şunu söyledi: mekanizmayı <b>ölçülebilir bir seçenek</b>
+olarak tut, mühendislik yatırımı yapma, ön-kayıtlı bir pilot olmadan silme.
+Yeniden tasarım <b>etkinlikle değil maliyetle</b> gerekçelendirilir. Ve
+üretici bugüne kadar <b>hiç sıfır-portlu aday üretmedi</b> (7819'un hepsi
+en az 1 port taşıyor) -- yani yeni tasarım denenirken <code>n_port=0</code>
+kolu da olmalı, yoksa doğrulanmamış bir mekanizmanın ucuz sürümünü almış
+oluruz.</p>
+</div>
+
+<h2>5. Bayat artefakt (düzeltilmeli)</h2>
+<p><code>paired_outcomes/predictor_dataset.json</code> içinde <b>36 örnek</b>
+var; diskteki etiket sayısı <b>471</b>. 19 Temmuz'dan beri yeniden
+kurulmamış. Bugünkü analiz 471'in tamamıyla yapıldı -- veri 13 kat artınca
+da sinyal çıkmadı, yani sonuç değişmiyor; ama artefakt yanıltıcı.</p>
+
+<p class="dim" style="margin-top:34px;font-size:12.5px">
+Kaynak: <code>experiments/growth_surrogate/2026-07-29-predictor-feasibility/</code>
+(findings.md + results/feasibility.json) &middot;
+<code>experiments/port_routing/2026-07-29-connection-ablation/results/ablation.jsonl</code> &middot;
+holdout bölümü açılmadı.
+</p>
+
+</div></body></html>

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EvolutionAI · Training</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="topbar">
+        <div class="brand">EvolutionAI <span>Training monitor</span></div>
+        <select id="run-picker" class="picker" title="Select run"></select>
+        <span id="status-badge" class="badge">—</span>
+        <div class="controls">
+          <button id="btn-start" class="btn">Start</button>
+          <button id="btn-resume" class="btn">Resume</button>
+          <button id="btn-stop" class="btn danger">Stop</button>
+        </div>
+      </header>
+
+      <section class="kpis">
+        <div class="kpi">
+          <div class="kpi-label">Train loss</div>
+          <div class="kpi-value c-train" id="k-train">—</div>
+          <div class="kpi-sub">best <b id="k-train-best">—</b> · step <b id="k-train-best-step">—</b></div>
+          <div class="kpi-ppl">ppl <b id="k-train-ppl">—</b> · best <b id="k-train-best-ppl">—</b></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Val loss</div>
+          <div class="kpi-value c-val" id="k-val">—</div>
+          <div class="kpi-sub">best <b id="k-val-best">—</b> · step <b id="k-val-best-step">—</b></div>
+          <div class="kpi-ppl">ppl <b id="k-val-ppl">—</b> · best <b id="k-val-best-ppl">—</b></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Throughput</div>
+          <div class="kpi-value" id="k-tps">—</div>
+          <div class="kpi-sub"><b id="k-sps">—</b> steps/s</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">VRAM</div>
+          <div class="kpi-value" id="k-vram">—</div>
+          <div class="kpi-sub"><b id="k-vram-pct">—</b> of 16 GB</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Grad RMS</div>
+          <div class="kpi-value" id="k-grad">—</div>
+          <div class="kpi-sub">block mean</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">LR</div>
+          <div class="kpi-value" id="k-lr">—</div>
+          <div class="kpi-sub">applied eta</div>
+        </div>
+      </section>
+
+      <main class="grid">
+        <section class="panel span8">
+          <div class="panel-head">
+            <h2>Loss curve</h2>
+            <div class="chips" data-group="zoom">
+              <button class="chip on" data-v="all">all</button><button class="chip" data-v="tail">last 3k</button>
+            </div>
+            <div class="chips" data-group="scale">
+              <button class="chip on" data-v="lin">linear</button><button class="chip" data-v="log">log</button>
+            </div>
+          </div>
+          <div class="chart-box"><canvas id="loss-chart"></canvas></div>
+        </section>
+
+        <section class="panel span4">
+          <div class="panel-head"><h2>Progress</h2></div>
+          <div class="prog-value" id="k-progress">—</div>
+          <div class="ptrack"><div id="progress-fill" class="pfill"></div></div>
+          <dl class="kv">
+            <div><dt>Step</dt><dd id="k-step">—</dd></div>
+            <div><dt>Tokens</dt><dd id="k-tokens">—</dd></div>
+            <div><dt>Elapsed</dt><dd id="k-elapsed">—</dd></div>
+            <div><dt>ETA</dt><dd id="k-eta">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel span4">
+          <div class="panel-head"><h2>Dynamic exit</h2><span class="hint">co-adaptive recurrence</span></div>
+          <dl class="kv">
+            <div><dt>Stage A gate</dt><dd id="exit-gate-a">—</dd></div>
+            <div><dt>Stage B gate</dt><dd id="exit-gate-b">—</dd></div>
+            <div><dt>Control delta</dt><dd id="exit-control-delta">—</dd></div>
+            <div><dt>Expected extra</dt><dd id="exit-extra">—</dd></div>
+            <div><dt>Exploration</dt><dd id="exit-exploration">—</dd></div>
+            <div><dt>Compute penalty</dt><dd id="exit-penalty">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel span4">
+          <div class="panel-head"><h2>Capability</h2><span class="hint">accuracy vs tokens</span></div>
+          <div class="chart-box"><canvas id="eval-chart"></canvas></div>
+          <table class="mini-table" id="eval-table"><tbody></tbody></table>
+        </section>
+        <section class="panel span4">
+          <div class="panel-head"><h2>Throughput</h2><span class="hint" id="s-tps">—</span></div>
+          <div class="chart-box small"><canvas id="tps-chart"></canvas></div>
+        </section>
+        <section class="panel span4">
+          <div class="panel-head"><h2>VRAM</h2><span class="hint" id="s-vram">—</span></div>
+          <div class="chart-box small"><canvas id="vram-chart"></canvas></div>
+        </section>
+
+        <section class="panel span8">
+          <div class="panel-head"><h2>Per-block grad RMS</h2><span class="hint">top row = applied LR · which layer is quiet, which carries</span></div>
+          <div class="heatwrap"><div class="heat" id="grad-heat"></div></div>
+          <div class="heatfoot"><span>low</span><span class="bar"></span><span>high</span><span id="heat-range"></span></div>
+        </section>
+        <section class="panel span4">
+          <div class="panel-head"><h2>X–Z distance</h2><span class="hint">schedule-free</span></div>
+          <div class="chart-box small"><canvas id="xz-chart"></canvas></div>
+          <div class="note">Relative distance ‖X−Z‖/‖X‖ between the averaged (X) and fast (Z) iterates. Rising means the fast iterate keeps moving away from its average — the model is still learning; small and flat means it has stopped moving (saturated).</div>
+        </section>
+
+        <section class="panel span4">
+          <div class="panel-head"><h2>Saturation</h2></div>
+          <ul id="saturation" class="lights">
+            <li id="sat-val"><i class="light"></i>Val flat (&lt;0.3%)<span class="st" id="sat-val-v">—</span></li>
+            <li id="sat-tokens"><i class="light"></i>&ge; 8B tokens<span class="st" id="sat-tokens-v">—</span></li>
+            <li id="sat-grad"><i class="light"></i>Grad balanced<span class="st" id="sat-grad-v">—</span></li>
+            <li id="sat-xz"><i class="light info"></i>x–z distance<span class="st" id="sat-xz-v">—</span></li>
+          </ul>
+          <div id="sat-note" class="note"></div>
+        </section>
+        <section class="panel span4">
+          <div class="panel-head"><h2>Events</h2></div>
+          <ul id="event-log" class="timeline"></ul>
+        </section>
+        <section class="panel span4">
+          <div class="panel-head"><h2>Checkpoints</h2><span class="hint">last 2 kept · ~30 min</span></div>
+          <ul id="checkpoints" class="list"></ul>
+        </section>
+      </main>
+    </div>
+
+    <script src="/static/chart.min.js"></script>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

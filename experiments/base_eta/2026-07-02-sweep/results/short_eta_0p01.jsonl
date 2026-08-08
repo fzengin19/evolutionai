@@ -1,0 +1,5 @@
+{"accum_steps": 1, "eta": 0.01, "event": "arm_start", "first_batch_digest": "2e191c399b677d75", "micro_batch": 31, "param_count": 39999220, "steps": 200}
+{"elapsed_s": 317.1, "event": "val", "step": 100, "val_loss": 6.3343849897384645, "vram_reserved_gb": 13.723}
+{"elapsed_s": 601.2, "event": "val", "step": 200, "val_loss": 5.632280099391937, "vram_reserved_gb": 13.723}
+{"closing_train_loss": 5.461607456207275, "elapsed_s": 601.2, "eta": 0.01, "event": "arm_done", "final_val": 5.632280099391937, "first_batch_digest": "2e191c399b677d75", "first_val": 6.3343849897384645, "steps": 200, "steps_used": 200, "valid": true}
+{"anchor_0p005_val_200": 5.784385013580322, "beats_anchor": true, "eta": 0.01, "event": "short_verdict", "val_200": 5.632280099391937}

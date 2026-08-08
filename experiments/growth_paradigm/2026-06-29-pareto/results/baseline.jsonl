@@ -1,0 +1,55 @@
+{"event": "fill_vram", "micro_batch": 188, "target_vram_gb": 14.0}
+{"batch_size": 188, "data_dir": "data", "dev_path": "data/dev.bin", "device": "cuda", "eval_every": 50, "event": "start", "preset": "cold", "seq_len": 2048, "steps": 50, "train_path": "data/data.bin", "vocab_size": 26112}
+{"event": "step", "loss": 10.23430061340332, "lr": 0.0, "step": 1}
+{"event": "step", "loss": 10.213395118713379, "lr": 0.0, "step": 2}
+{"event": "step", "loss": 10.197778701782227, "lr": 0.0, "step": 3}
+{"event": "step", "loss": 10.184197425842285, "lr": 0.0, "step": 4}
+{"event": "step", "loss": 10.170204162597656, "lr": 0.0, "step": 5}
+{"event": "step", "loss": 10.157125473022461, "lr": 0.0, "step": 6}
+{"event": "step", "loss": 10.143484115600586, "lr": 0.0, "step": 7}
+{"event": "step", "loss": 10.123638153076172, "lr": 0.0, "step": 8}
+{"event": "step", "loss": 10.116025924682617, "lr": 0.0, "step": 9}
+{"event": "step", "loss": 10.100074768066406, "lr": 0.0, "step": 10}
+{"event": "step", "loss": 10.08445930480957, "lr": 0.0, "step": 11}
+{"event": "step", "loss": 10.075396537780762, "lr": 0.0, "step": 12}
+{"event": "step", "loss": 10.06128215789795, "lr": 0.0, "step": 13}
+{"event": "step", "loss": 10.04842758178711, "lr": 0.0, "step": 14}
+{"event": "step", "loss": 10.038640975952148, "lr": 0.0, "step": 15}
+{"event": "step", "loss": 10.024106979370117, "lr": 0.0, "step": 16}
+{"event": "step", "loss": 10.013631820678711, "lr": 0.0, "step": 17}
+{"event": "step", "loss": 9.995218276977539, "lr": 0.0, "step": 18}
+{"event": "step", "loss": 9.988704681396484, "lr": 0.0, "step": 19}
+{"event": "step", "loss": 9.972925186157227, "lr": 0.0, "step": 20}
+{"event": "step", "loss": 9.959228515625, "lr": 0.0, "step": 21}
+{"event": "step", "loss": 9.952070236206055, "lr": 0.0, "step": 22}
+{"event": "step", "loss": 9.938539505004883, "lr": 0.0, "step": 23}
+{"event": "step", "loss": 9.920990943908691, "lr": 0.0, "step": 24}
+{"event": "step", "loss": 9.91457748413086, "lr": 0.0, "step": 25}
+{"event": "step", "loss": 9.895262718200684, "lr": 0.0, "step": 26}
+{"event": "step", "loss": 9.884771347045898, "lr": 0.0, "step": 27}
+{"event": "step", "loss": 9.875558853149414, "lr": 0.0, "step": 28}
+{"event": "step", "loss": 9.858663558959961, "lr": 0.0, "step": 29}
+{"event": "step", "loss": 9.848346710205078, "lr": 0.0, "step": 30}
+{"event": "step", "loss": 9.839261054992676, "lr": 0.0, "step": 31}
+{"event": "step", "loss": 9.82586669921875, "lr": 0.0, "step": 32}
+{"event": "step", "loss": 9.814308166503906, "lr": 0.0, "step": 33}
+{"event": "step", "loss": 9.800228118896484, "lr": 0.0, "step": 34}
+{"event": "step", "loss": 9.784399032592773, "lr": 0.0, "step": 35}
+{"event": "step", "loss": 9.77644157409668, "lr": 0.0, "step": 36}
+{"event": "step", "loss": 9.766618728637695, "lr": 0.0, "step": 37}
+{"event": "step", "loss": 9.743772506713867, "lr": 0.0, "step": 38}
+{"event": "step", "loss": 9.738134384155273, "lr": 0.0, "step": 39}
+{"event": "step", "loss": 9.72313117980957, "lr": 0.0, "step": 40}
+{"event": "step", "loss": 9.702014923095703, "lr": 0.0, "step": 41}
+{"event": "step", "loss": 9.695544242858887, "lr": 0.0, "step": 42}
+{"event": "step", "loss": 9.687294960021973, "lr": 0.0, "step": 43}
+{"event": "step", "loss": 9.666450500488281, "lr": 0.0, "step": 44}
+{"event": "step", "loss": 9.65597915649414, "lr": 0.0, "step": 45}
+{"event": "step", "loss": 9.648847579956055, "lr": 0.0, "step": 46}
+{"event": "step", "loss": 9.635948181152344, "lr": 0.0, "step": 47}
+{"event": "step", "loss": 9.603981018066406, "lr": 0.0, "step": 48}
+{"event": "step", "loss": 9.615621566772461, "lr": 0.0, "step": 49}
+{"event": "step", "loss": 9.593855857849121, "lr": 0.0, "step": 50}
+{"event": "val", "val_loss": 9.637785911560059}
+{"event": "checkpoint", "path": "/home/cachyos/projects/evolutionai/experiments/growth_paradigm/2026-06-29-pareto/results/baseline_ckpt/ckpt.pt"}
+{"closing_loss": 9.593855857849121, "elapsed_sec": 236.64787635000175, "event": "done", "steps_used": 50, "val_evals": 1, "val_first": 9.637785911560059, "val_last": 9.637785911560059}

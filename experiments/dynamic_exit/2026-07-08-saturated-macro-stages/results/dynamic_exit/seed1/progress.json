@@ -1,0 +1,207 @@
+{
+  "arm": "dynamic_exit",
+  "seed_idx": 1,
+  "base_step": 157204,
+  "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+  "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+  "parent_step": 157204,
+  "tokens_per_step": 32768,
+  "target_tokens": 50000000,
+  "adapter": {
+    "arm": "dynamic_exit",
+    "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+    "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+    "parent_step": 157204,
+    "migration_id": "macro-stages-2026-07-08-stem4-a4-b4-syn4",
+    "stage_spans": {
+      "stem": [
+        0,
+        4
+      ],
+      "stage_a": [
+        4,
+        8
+      ],
+      "stage_b": [
+        8,
+        12
+      ],
+      "synthesis": [
+        12,
+        16
+      ]
+    },
+    "max_total_passes": 3,
+    "hard_continue_threshold": 0.5,
+    "added_param_count": 898,
+    "added_groups": [
+      {
+        "ndim": 2,
+        "n_params": 2,
+        "weight_decay": 0.05,
+        "warmup": 200
+      },
+      {
+        "ndim": 1,
+        "n_params": 2,
+        "weight_decay": 0.0,
+        "warmup": 200
+      }
+    ],
+    "total_groups": 4,
+    "ponder_lambda": 0.02,
+    "extra_macs_per_token_at_max_recurrence": 41746432,
+    "optimizer_param_count": 57365205,
+    "net_param_count": 57365205
+  },
+  "batch_plan_base": {
+    "micro_batch": 128,
+    "accum_steps": 1,
+    "seq_len": 256
+  },
+  "batch_plan_executed": {
+    "micro_batch": 32,
+    "accum_steps": 4,
+    "seq_len": 256
+  },
+  "history": [
+    {
+      "step": 157204,
+      "rel_tokens": 0,
+      "val_loss": 3.254800355434418,
+      "hard_subset_val_loss": 3.3715435564517975,
+      "wall_s": 2.8,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": 0.0,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": 0.0,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.254800355434418,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 157357,
+      "rel_tokens": 5013504,
+      "val_loss": 3.25474551320076,
+      "hard_subset_val_loss": 3.3715451419353486,
+      "wall_s": 206.5,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 9.494274854660034e-05,
+          "gate2_std": 0.0020854854956269264,
+          "gate3_mean": 9.025633335113525e-05,
+          "raw_score_mean": -0.22319188714027405,
+          "expected_extra_passes": 9.898855932988226e-05
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0003054589033126831,
+          "gate2_std": 0.004065274726599455,
+          "gate3_mean": 0.00024862587451934814,
+          "raw_score_mean": -0.20203065872192383,
+          "expected_extra_passes": 0.0003179410705342889
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.254702258110046,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    }
+  ]
+}

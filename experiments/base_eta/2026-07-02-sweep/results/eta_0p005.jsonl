@@ -1,0 +1,8 @@
+{"accum_steps": 1, "eta": 0.005, "event": "arm_start", "first_batch_digest": "2e191c399b677d75", "micro_batch": 31, "param_count": 39999220, "steps": 1091}
+{"elapsed_s": 613.6, "event": "val", "step": 200, "val_loss": 5.784385013580322, "vram_reserved_gb": 13.723}
+{"elapsed_s": 1227.0, "event": "val", "step": 400, "val_loss": 5.0243745803833, "vram_reserved_gb": 13.723}
+{"elapsed_s": 1907.2, "event": "val", "step": 600, "val_loss": 4.660576272010803, "vram_reserved_gb": 13.723}
+{"elapsed_s": 2521.2, "event": "val", "step": 800, "val_loss": 4.464985203742981, "vram_reserved_gb": 13.723}
+{"elapsed_s": 3135.4, "event": "val", "step": 1000, "val_loss": 4.3379197239875795, "vram_reserved_gb": 13.723}
+{"elapsed_s": 3419.5, "event": "val", "step": 1091, "val_loss": 4.292486786842346, "vram_reserved_gb": 13.723}
+{"closing_train_loss": 4.302857875823975, "elapsed_s": 3419.5, "eta": 0.005, "event": "arm_done", "final_val": 4.292486786842346, "first_batch_digest": "2e191c399b677d75", "first_val": 5.784385013580322, "steps": 1091, "steps_used": 1091, "valid": true}

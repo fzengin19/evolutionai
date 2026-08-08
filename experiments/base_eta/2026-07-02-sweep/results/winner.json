@@ -1,0 +1,46 @@
+{
+  "arms": [
+    {
+      "closing_train_loss": 4.302857875823975,
+      "elapsed_s": 3419.5,
+      "eta": 0.005,
+      "event": "arm_done",
+      "final_val": 4.292486786842346,
+      "first_batch_digest": "2e191c399b677d75",
+      "first_val": 5.784385013580322,
+      "steps": 1091,
+      "steps_used": 1091,
+      "valid": true
+    },
+    {
+      "closing_train_loss": 4.302886962890625,
+      "elapsed_s": 3047.2,
+      "eta": 0.01,
+      "event": "arm_done",
+      "final_val": 4.281020653247833,
+      "first_batch_digest": "2e191c399b677d75",
+      "first_val": 5.625786817073822,
+      "steps": 1091,
+      "steps_used": 1091,
+      "valid": true
+    },
+    {
+      "closing_train_loss": null,
+      "eta": 0.02,
+      "event": "arm_done",
+      "final_val": null,
+      "first_batch_digest": "2e191c399b677d75",
+      "first_val": null,
+      "note": "diverged: val NaN from step 200 on; 421 non-finite train steps; killed at ~step 459",
+      "steps": 1091,
+      "steps_used": 459,
+      "valid": false
+    }
+  ],
+  "crn_first_batch_identical": true,
+  "smoke": false,
+  "steps_per_arm": 1091,
+  "tie_rule": "top-two within 0.2% relative -> smaller eta",
+  "winner_eta": 0.01,
+  "winner_final_val": 4.281020653247833
+}

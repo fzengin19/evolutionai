@@ -1,0 +1,4 @@
+{"accum_steps": 1, "eta": 0.02, "event": "arm_start", "first_batch_digest": "2e191c399b677d75", "micro_batch": 31, "param_count": 39999220, "steps": 1091}
+{"elapsed_s": 640.6, "event": "val", "step": 200, "val_loss": NaN, "vram_reserved_gb": 13.703}
+{"elapsed_s": 1239.3, "event": "val", "step": 400, "val_loss": NaN, "vram_reserved_gb": 13.703}
+{"closing_train_loss": null, "eta": 0.02, "event": "arm_done", "final_val": null, "first_batch_digest": "2e191c399b677d75", "first_val": null, "note": "diverged: val NaN from step 200 on; 421 non-finite train steps; killed at ~step 459", "steps": 1091, "steps_used": 459, "valid": false}

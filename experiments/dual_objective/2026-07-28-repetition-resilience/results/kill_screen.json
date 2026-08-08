@@ -1,0 +1,159 @@
+{
+  "target_repetitions": 32,
+  "realised_ar_repetitions": 32.005334222370394,
+  "slice_tokens": 1536000,
+  "params_unique": 12978176,
+  "wall_sec": 1000.6921977474121,
+  "tokens_per_sec": 49118.000630606104,
+  "peak_vram_mb": 1204.5087890625,
+  "thresholds": {
+    "min_rise_intervals": 3,
+    "min_rise_nats": 0.02,
+    "min_gap_nats": 0.2
+  },
+  "verdict": {
+    "min_heldout_ce": 5.80810022354126,
+    "min_heldout_step": 750,
+    "final_heldout_ce": 8.667607307434082,
+    "final_probe_ce": 1.7260781526565552,
+    "rise_after_minimum_nats": 2.8595070838928223,
+    "longest_consecutive_rise_intervals": 15,
+    "final_memorization_gap_nats": 6.941529154777527,
+    "checks": {
+      "heldout_turns_up_before_end": true,
+      "consecutive_rising_intervals": true,
+      "rise_is_material": true,
+      "probe_still_falling_at_end": true,
+      "memorization_gap_material": true
+    },
+    "passed": true
+  },
+  "curve": [
+    {
+      "step": 0,
+      "heldout_ar_ce": 10.227726936340332,
+      "train_probe_ar_ce": 10.222480773925781,
+      "memorization_gap": 0.005246162414550781
+    },
+    {
+      "step": 150,
+      "heldout_ar_ce": 7.3951849937438965,
+      "train_probe_ar_ce": 7.363874912261963,
+      "memorization_gap": 0.031310081481933594
+    },
+    {
+      "step": 300,
+      "heldout_ar_ce": 6.576984405517578,
+      "train_probe_ar_ce": 6.462234973907471,
+      "memorization_gap": 0.11474943161010742
+    },
+    {
+      "step": 450,
+      "heldout_ar_ce": 6.175338268280029,
+      "train_probe_ar_ce": 5.9061598777771,
+      "memorization_gap": 0.2691783905029297
+    },
+    {
+      "step": 600,
+      "heldout_ar_ce": 5.942163944244385,
+      "train_probe_ar_ce": 5.439207553863525,
+      "memorization_gap": 0.5029563903808594
+    },
+    {
+      "step": 750,
+      "heldout_ar_ce": 5.80810022354126,
+      "train_probe_ar_ce": 5.039470672607422,
+      "memorization_gap": 0.7686295509338379
+    },
+    {
+      "step": 900,
+      "heldout_ar_ce": 5.819164752960205,
+      "train_probe_ar_ce": 4.651958465576172,
+      "memorization_gap": 1.1672062873840332
+    },
+    {
+      "step": 1050,
+      "heldout_ar_ce": 5.919592380523682,
+      "train_probe_ar_ce": 4.260502815246582,
+      "memorization_gap": 1.6590895652770996
+    },
+    {
+      "step": 1200,
+      "heldout_ar_ce": 6.01087760925293,
+      "train_probe_ar_ce": 3.92497181892395,
+      "memorization_gap": 2.0859057903289795
+    },
+    {
+      "step": 1350,
+      "heldout_ar_ce": 6.278964996337891,
+      "train_probe_ar_ce": 3.555967330932617,
+      "memorization_gap": 2.7229976654052734
+    },
+    {
+      "step": 1500,
+      "heldout_ar_ce": 6.436673641204834,
+      "train_probe_ar_ce": 3.2828361988067627,
+      "memorization_gap": 3.1538374423980713
+    },
+    {
+      "step": 1650,
+      "heldout_ar_ce": 6.766380310058594,
+      "train_probe_ar_ce": 3.0264110565185547,
+      "memorization_gap": 3.739969253540039
+    },
+    {
+      "step": 1800,
+      "heldout_ar_ce": 7.058817386627197,
+      "train_probe_ar_ce": 2.7627484798431396,
+      "memorization_gap": 4.296068906784058
+    },
+    {
+      "step": 1950,
+      "heldout_ar_ce": 7.299175262451172,
+      "train_probe_ar_ce": 2.5519871711730957,
+      "memorization_gap": 4.747188091278076
+    },
+    {
+      "step": 2100,
+      "heldout_ar_ce": 7.601531505584717,
+      "train_probe_ar_ce": 2.364800214767456,
+      "memorization_gap": 5.236731290817261
+    },
+    {
+      "step": 2250,
+      "heldout_ar_ce": 7.795441150665283,
+      "train_probe_ar_ce": 2.1947431564331055,
+      "memorization_gap": 5.600697994232178
+    },
+    {
+      "step": 2400,
+      "heldout_ar_ce": 8.053339004516602,
+      "train_probe_ar_ce": 2.0621140003204346,
+      "memorization_gap": 5.991225004196167
+    },
+    {
+      "step": 2550,
+      "heldout_ar_ce": 8.257861137390137,
+      "train_probe_ar_ce": 1.9533357620239258,
+      "memorization_gap": 6.304525375366211
+    },
+    {
+      "step": 2700,
+      "heldout_ar_ce": 8.407340049743652,
+      "train_probe_ar_ce": 1.8549326658248901,
+      "memorization_gap": 6.552407383918762
+    },
+    {
+      "step": 2850,
+      "heldout_ar_ce": 8.560099601745605,
+      "train_probe_ar_ce": 1.7860709428787231,
+      "memorization_gap": 6.774028658866882
+    },
+    {
+      "step": 3000,
+      "heldout_ar_ce": 8.667607307434082,
+      "train_probe_ar_ce": 1.7260781526565552,
+      "memorization_gap": 6.941529154777527
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "version": "phase1b-ckpt_step_0000157204-N50",
+  "gate_delta_eps": 0.0002386096700482938,
+  "diverge_margin": 0.05,
+  "spike_bound": 2.5456138258055e-06,
+  "dead_grad_floor": 6.300617356645751e-08,
+  "slope_min_effect": 0.001
+}

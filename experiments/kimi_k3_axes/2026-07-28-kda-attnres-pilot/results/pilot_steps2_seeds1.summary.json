@@ -1,0 +1,40 @@
+{
+  "steps": 2,
+  "seeds": 1,
+  "control": "hybrid_gdn",
+  "params": {
+    "hybrid_gdn": 13783192,
+    "hybrid_kda": 13880716,
+    "gdn_attnres": 13789348,
+    "gdn_multiskip": 14572696
+  },
+  "arms": {
+    "hybrid_kda": {
+      "deltas": [
+        0.12909491856892963
+      ],
+      "mean_delta": 0.12909491856892963,
+      "ci_low": 0.12909491856892963,
+      "ci_high": 0.12909491856892963,
+      "p_value": 1.0
+    },
+    "gdn_attnres": {
+      "deltas": [
+        3.21070353184183e-05
+      ],
+      "mean_delta": 3.21070353184183e-05,
+      "ci_low": 3.21070353184183e-05,
+      "ci_high": 3.21070353184183e-05,
+      "p_value": 1.0
+    },
+    "gdn_multiskip": {
+      "deltas": [
+        -0.07780619462331195
+      ],
+      "mean_delta": -0.07780619462331195,
+      "ci_low": -0.07780619462331195,
+      "ci_high": -0.07780619462331195,
+      "p_value": 1.0
+    }
+  }
+}

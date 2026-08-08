@@ -1,0 +1,130 @@
+{
+  "arm": "continue_control",
+  "seed_idx": 1,
+  "base_step": 157204,
+  "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+  "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+  "parent_step": 157204,
+  "tokens_per_step": 32768,
+  "target_tokens": 50000000,
+  "adapter": {
+    "arm": "continue_control",
+    "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+    "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+    "parent_step": 157204,
+    "migration_id": null,
+    "optimizer_param_count": 57364307,
+    "net_param_count": 57364307
+  },
+  "batch_plan_base": {
+    "micro_batch": 128,
+    "accum_steps": 1,
+    "seq_len": 256
+  },
+  "batch_plan_executed": {
+    "micro_batch": 32,
+    "accum_steps": 4,
+    "seq_len": 256
+  },
+  "history": [
+    {
+      "step": 157204,
+      "rel_tokens": 0,
+      "val_loss": 3.254915088415146,
+      "hard_subset_val_loss": 3.3715152204036714,
+      "wall_s": 1.2,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157357,
+      "rel_tokens": 5013504,
+      "val_loss": 3.254642152786255,
+      "hard_subset_val_loss": 3.3713862538337707,
+      "wall_s": 94.2,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157510,
+      "rel_tokens": 10027008,
+      "val_loss": 3.2548679649829864,
+      "hard_subset_val_loss": 3.3717099368572234,
+      "wall_s": 187.1,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157663,
+      "rel_tokens": 15040512,
+      "val_loss": 3.254987907409668,
+      "hard_subset_val_loss": 3.37167626619339,
+      "wall_s": 279.9,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157816,
+      "rel_tokens": 20054016,
+      "val_loss": 3.2551264345645903,
+      "hard_subset_val_loss": 3.3717897176742553,
+      "wall_s": 372.7,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157969,
+      "rel_tokens": 25067520,
+      "val_loss": 3.255321907997131,
+      "hard_subset_val_loss": 3.371829831600189,
+      "wall_s": 465.5,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158122,
+      "rel_tokens": 30081024,
+      "val_loss": 3.2553877234458923,
+      "hard_subset_val_loss": 3.3720178484916685,
+      "wall_s": 558.3,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158275,
+      "rel_tokens": 35094528,
+      "val_loss": 3.255273109674454,
+      "hard_subset_val_loss": 3.3719861805438995,
+      "wall_s": 651.1,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158428,
+      "rel_tokens": 40108032,
+      "val_loss": 3.2555481851100923,
+      "hard_subset_val_loss": 3.3721004128456116,
+      "wall_s": 743.9,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158581,
+      "rel_tokens": 45121536,
+      "val_loss": 3.255705976486206,
+      "hard_subset_val_loss": 3.3720089972019194,
+      "wall_s": 836.6,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158730,
+      "rel_tokens": 50003968,
+      "val_loss": 3.255707824230194,
+      "hard_subset_val_loss": 3.3719635009765625,
+      "wall_s": 927.0,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    }
+  ]
+}

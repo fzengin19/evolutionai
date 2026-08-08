@@ -1,0 +1,624 @@
+{
+  "config": {
+    "dim": 256,
+    "n_blocks": 3,
+    "num_heads": 8,
+    "head_dim": 32,
+    "complex_dim": 16,
+    "mem_slots": 256,
+    "seq_len": 256,
+    "batch": 32,
+    "steps": 150,
+    "tokens_seen": 1228800,
+    "vocab": 26112,
+    "amp": "bfloat16",
+    "train_region": 2000000000
+  },
+  "control_of": {
+    "complex_phase": "softmax",
+    "hybrid_phase_bias": "softmax",
+    "hopfield_m256": "softmax_wide"
+  },
+  "seeds": [
+    42
+  ],
+  "per_arm": {
+    "softmax": {
+      "final_val_loss": {
+        "mean": 8.005410246551037,
+        "std": 0.0,
+        "n": 1
+      },
+      "val_loss_drop": {
+        "mean": 2.2111789137125015,
+        "std": 0.0,
+        "n": 1
+      },
+      "early_slope": {
+        "mean": -0.03528744015465612,
+        "std": 0.0,
+        "n": 1
+      },
+      "late_slope": {
+        "mean": 0.0005912101838956348,
+        "std": 0.0,
+        "n": 1
+      },
+      "auc_train_loss": {
+        "mean": 8.49968141555786,
+        "std": 0.0,
+        "n": 1
+      },
+      "initial_val_loss": {
+        "mean": 10.216589160263538,
+        "std": 0.0,
+        "n": 1
+      },
+      "tokens_per_sec": {
+        "mean": 71647.94778902097,
+        "std": 0.0,
+        "n": 1
+      },
+      "peak_vram_mb": {
+        "mean": 3621.3642578125,
+        "std": 0.0,
+        "n": 1
+      },
+      "nan_inf_count": {
+        "mean": 0.0,
+        "std": 0.0,
+        "n": 1
+      },
+      "knob": {
+        "mean": NaN,
+        "std": NaN,
+        "n": 0
+      },
+      "params_total": {
+        "mean": 9063680.0,
+        "std": 0.0,
+        "n": 1
+      }
+    },
+    "softmax_wide": {
+      "final_val_loss": {
+        "mean": 8.005326848477125,
+        "std": 0.0,
+        "n": 1
+      },
+      "val_loss_drop": {
+        "mean": 2.2113842703402042,
+        "std": 0.0,
+        "n": 1
+      },
+      "early_slope": {
+        "mean": -0.035287569149980824,
+        "std": 0.0,
+        "n": 1
+      },
+      "late_slope": {
+        "mean": 0.0005831876506526522,
+        "std": 0.0,
+        "n": 1
+      },
+      "auc_train_loss": {
+        "mean": 8.49863271077474,
+        "std": 0.0,
+        "n": 1
+      },
+      "initial_val_loss": {
+        "mean": 10.21671111881733,
+        "std": 0.0,
+        "n": 1
+      },
+      "tokens_per_sec": {
+        "mean": 69783.52838456238,
+        "std": 0.0,
+        "n": 1
+      },
+      "peak_vram_mb": {
+        "mean": 3631.83544921875,
+        "std": 0.0,
+        "n": 1
+      },
+      "nan_inf_count": {
+        "mean": 0.0,
+        "std": 0.0,
+        "n": 1
+      },
+      "knob": {
+        "mean": NaN,
+        "std": NaN,
+        "n": 0
+      },
+      "params_total": {
+        "mean": 9194495.0,
+        "std": 0.0,
+        "n": 1
+      }
+    },
+    "complex_phase": {
+      "final_val_loss": {
+        "mean": 8.005422972142696,
+        "std": 0.0,
+        "n": 1
+      },
+      "val_loss_drop": {
+        "mean": 2.2078098207712173,
+        "std": 0.0,
+        "n": 1
+      },
+      "early_slope": {
+        "mean": -0.035055162007604626,
+        "std": 0.0,
+        "n": 1
+      },
+      "late_slope": {
+        "mean": 0.0005890112167203399,
+        "std": 0.0,
+        "n": 1
+      },
+      "auc_train_loss": {
+        "mean": 8.498972965876261,
+        "std": 0.0,
+        "n": 1
+      },
+      "initial_val_loss": {
+        "mean": 10.213232792913914,
+        "std": 0.0,
+        "n": 1
+      },
+      "tokens_per_sec": {
+        "mean": 62392.17533904058,
+        "std": 0.0,
+        "n": 1
+      },
+      "peak_vram_mb": {
+        "mean": 3863.37890625,
+        "std": 0.0,
+        "n": 1
+      },
+      "nan_inf_count": {
+        "mean": 0.0,
+        "std": 0.0,
+        "n": 1
+      },
+      "knob": {
+        "mean": NaN,
+        "std": NaN,
+        "n": 0
+      },
+      "params_total": {
+        "mean": 9064472.0,
+        "std": 0.0,
+        "n": 1
+      }
+    },
+    "hybrid_phase_bias": {
+      "final_val_loss": {
+        "mean": 8.005391895771027,
+        "std": 0.0,
+        "n": 1
+      },
+      "val_loss_drop": {
+        "mean": 2.214022032916546,
+        "std": 0.0,
+        "n": 1
+      },
+      "early_slope": {
+        "mean": -0.03539843638826435,
+        "std": 0.0,
+        "n": 1
+      },
+      "late_slope": {
+        "mean": 0.0005909744703994336,
+        "std": 0.0,
+        "n": 1
+      },
+      "auc_train_loss": {
+        "mean": 8.499806486765543,
+        "std": 0.0,
+        "n": 1
+      },
+      "initial_val_loss": {
+        "mean": 10.219413928687572,
+        "std": 0.0,
+        "n": 1
+      },
+      "tokens_per_sec": {
+        "mean": 55451.0886467714,
+        "std": 0.0,
+        "n": 1
+      },
+      "peak_vram_mb": {
+        "mean": 4249.70556640625,
+        "std": 0.0,
+        "n": 1
+      },
+      "nan_inf_count": {
+        "mean": 0.0,
+        "std": 0.0,
+        "n": 1
+      },
+      "knob": {
+        "mean": 0.003104881849139929,
+        "std": 0.0,
+        "n": 1
+      },
+      "params_total": {
+        "mean": 9088328.0,
+        "std": 0.0,
+        "n": 1
+      }
+    },
+    "hopfield_m256": {
+      "final_val_loss": {
+        "mean": 8.005368329584599,
+        "std": 0.0,
+        "n": 1
+      },
+      "val_loss_drop": {
+        "mean": 2.2116639986634254,
+        "std": 0.0,
+        "n": 1
+      },
+      "early_slope": {
+        "mean": -0.035097442346897725,
+        "std": 0.0,
+        "n": 1
+      },
+      "late_slope": {
+        "mean": 0.0005873369295417062,
+        "std": 0.0,
+        "n": 1
+      },
+      "auc_train_loss": {
+        "mean": 8.500705801645914,
+        "std": 0.0,
+        "n": 1
+      },
+      "initial_val_loss": {
+        "mean": 10.217032328248024,
+        "std": 0.0,
+        "n": 1
+      },
+      "tokens_per_sec": {
+        "mean": 71702.66115700136,
+        "std": 0.0,
+        "n": 1
+      },
+      "peak_vram_mb": {
+        "mean": 3647.24072265625,
+        "std": 0.0,
+        "n": 1
+      },
+      "nan_inf_count": {
+        "mean": 0.0,
+        "std": 0.0,
+        "n": 1
+      },
+      "knob": {
+        "mean": 0.004980702418833971,
+        "std": 0.0,
+        "n": 1
+      },
+      "params_total": {
+        "mean": 9194753.0,
+        "std": 0.0,
+        "n": 1
+      }
+    }
+  },
+  "paired_vs_control": {
+    "complex_phase": {
+      "control": "softmax",
+      "final_val_loss": {
+        "mean_delta": -1.2725591659545898e-05,
+        "ci_low": -1.2725591659545898e-05,
+        "ci_high": -1.2725591659545898e-05,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "control_better"
+      },
+      "val_loss_drop": {
+        "mean_delta": -0.0033690929412841797,
+        "ci_low": -0.0033690929412841797,
+        "ci_high": -0.0033690929412841797,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "control_better"
+      },
+      "late_slope": {
+        "mean_delta": 2.1989671752949526e-06,
+        "ci_low": 2.1989671752949526e-06,
+        "ci_high": 2.1989671752949526e-06,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "arm_better"
+      },
+      "auc_train_loss": {
+        "mean_delta": 0.0007084496815998875,
+        "ci_low": 0.0007084496815998875,
+        "ci_high": 0.0007084496815998875,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "arm_better"
+      }
+    },
+    "hybrid_phase_bias": {
+      "control": "softmax",
+      "final_val_loss": {
+        "mean_delta": 1.835078001022339e-05,
+        "ci_low": 1.835078001022339e-05,
+        "ci_high": 1.835078001022339e-05,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "arm_better"
+      },
+      "val_loss_drop": {
+        "mean_delta": 0.002843119204044342,
+        "ci_low": 0.002843119204044342,
+        "ci_high": 0.002843119204044342,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "arm_better"
+      },
+      "late_slope": {
+        "mean_delta": 2.357134962012626e-07,
+        "ci_low": 2.357134962012626e-07,
+        "ci_high": 2.357134962012626e-07,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "arm_better"
+      },
+      "auc_train_loss": {
+        "mean_delta": -0.00012507120768212587,
+        "ci_low": -0.00012507120768212587,
+        "ci_high": -0.00012507120768212587,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "control_better"
+      }
+    },
+    "hopfield_m256": {
+      "control": "softmax_wide",
+      "final_val_loss": {
+        "mean_delta": -4.148110747337341e-05,
+        "ci_low": -4.148110747337341e-05,
+        "ci_high": -4.148110747337341e-05,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "control_better"
+      },
+      "val_loss_drop": {
+        "mean_delta": 0.00027972832322120667,
+        "ci_low": 0.00027972832322120667,
+        "ci_high": 0.00027972832322120667,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "arm_better"
+      },
+      "late_slope": {
+        "mean_delta": -4.149278889054053e-06,
+        "ci_low": -4.149278889054053e-06,
+        "ci_high": -4.149278889054053e-06,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "control_better"
+      },
+      "auc_train_loss": {
+        "mean_delta": -0.0020730908711747986,
+        "ci_low": -0.0020730908711747986,
+        "ci_high": -0.0020730908711747986,
+        "p_value": 0.0,
+        "n": 1,
+        "excludes_zero": true,
+        "verdict": "control_better"
+      }
+    }
+  },
+  "raw": {
+    "softmax": [
+      {
+        "arm": "softmax",
+        "params_total": 9063680,
+        "attn_params": 266240,
+        "ffn_hidden": 1024,
+        "tokens_seen": 1228800,
+        "initial_val_loss": 10.216589160263538,
+        "final_val_loss": 8.005410246551037,
+        "val_loss_drop": 2.2111789137125015,
+        "early_slope": -0.03528744015465612,
+        "late_slope": 0.0005912101838956348,
+        "auc_train_loss": 8.49968141555786,
+        "tokens_per_sec": 71647.94778902097,
+        "wall_sec": 17.150526119999995,
+        "peak_vram_mb": 3621.3642578125,
+        "nan_inf_count": 0,
+        "knob": null,
+        "val_curve": [
+          [
+            0,
+            10.216589160263538
+          ],
+          [
+            50,
+            8.37442348152399
+          ],
+          [
+            100,
+            8.01519076153636
+          ],
+          [
+            150,
+            8.005410246551037
+          ]
+        ]
+      }
+    ],
+    "softmax_wide": [
+      {
+        "arm": "softmax_wide",
+        "params_total": 9194495,
+        "attn_params": 266240,
+        "ffn_hidden": 1109,
+        "tokens_seen": 1228800,
+        "initial_val_loss": 10.21671111881733,
+        "final_val_loss": 8.005326848477125,
+        "val_loss_drop": 2.2113842703402042,
+        "early_slope": -0.035287569149980824,
+        "late_slope": 0.0005831876506526522,
+        "auc_train_loss": 8.49863271077474,
+        "tokens_per_sec": 69783.52838456238,
+        "wall_sec": 17.60873989100037,
+        "peak_vram_mb": 3631.83544921875,
+        "nan_inf_count": 0,
+        "knob": null,
+        "val_curve": [
+          [
+            0,
+            10.21671111881733
+          ],
+          [
+            50,
+            8.370370849967003
+          ],
+          [
+            100,
+            8.01512972638011
+          ],
+          [
+            150,
+            8.005326848477125
+          ]
+        ]
+      }
+    ],
+    "complex_phase": [
+      {
+        "arm": "complex_phase",
+        "params_total": 9064472,
+        "attn_params": 266504,
+        "ffn_hidden": 1024,
+        "tokens_seen": 1228800,
+        "initial_val_loss": 10.213232792913914,
+        "final_val_loss": 8.005422972142696,
+        "val_loss_drop": 2.2078098207712173,
+        "early_slope": -0.035055162007604626,
+        "late_slope": 0.0005890112167203399,
+        "auc_train_loss": 8.498972965876261,
+        "tokens_per_sec": 62392.17533904058,
+        "wall_sec": 19.69477732300038,
+        "peak_vram_mb": 3863.37890625,
+        "nan_inf_count": 0,
+        "knob": null,
+        "val_curve": [
+          [
+            0,
+            10.213232792913914
+          ],
+          [
+            50,
+            8.371192589402199
+          ],
+          [
+            100,
+            8.015060417354107
+          ],
+          [
+            150,
+            8.005422972142696
+          ]
+        ]
+      }
+    ],
+    "hybrid_phase_bias": [
+      {
+        "arm": "hybrid_phase_bias",
+        "params_total": 9088328,
+        "attn_params": 274456,
+        "ffn_hidden": 1024,
+        "tokens_seen": 1228800,
+        "initial_val_loss": 10.219413928687572,
+        "final_val_loss": 8.005391895771027,
+        "val_loss_drop": 2.214022032916546,
+        "early_slope": -0.03539843638826435,
+        "late_slope": 0.0005909744703994336,
+        "auc_train_loss": 8.499806486765543,
+        "tokens_per_sec": 55451.0886467714,
+        "wall_sec": 22.160069892001047,
+        "peak_vram_mb": 4249.70556640625,
+        "nan_inf_count": 0,
+        "knob": 0.003104881849139929,
+        "val_curve": [
+          [
+            0,
+            10.219413928687572
+          ],
+          [
+            50,
+            8.372144907712936
+          ],
+          [
+            100,
+            8.015142232179642
+          ],
+          [
+            150,
+            8.005391895771027
+          ]
+        ]
+      }
+    ],
+    "hopfield_m256": [
+      {
+        "arm": "hopfield_m256",
+        "params_total": 9194753,
+        "attn_params": 397313,
+        "ffn_hidden": 1024,
+        "tokens_seen": 1228800,
+        "initial_val_loss": 10.217032328248024,
+        "final_val_loss": 8.005368329584599,
+        "val_loss_drop": 2.2116639986634254,
+        "early_slope": -0.035097442346897725,
+        "late_slope": 0.0005873369295417062,
+        "auc_train_loss": 8.500705801645914,
+        "tokens_per_sec": 71702.66115700136,
+        "wall_sec": 17.137439255000572,
+        "peak_vram_mb": 3647.24072265625,
+        "nan_inf_count": 0,
+        "knob": 0.004980702418833971,
+        "val_curve": [
+          [
+            0,
+            10.217032328248024
+          ],
+          [
+            50,
+            8.375419214367867
+          ],
+          [
+            100,
+            8.01506369188428
+          ],
+          [
+            150,
+            8.005368329584599
+          ]
+        ]
+      }
+    ]
+  },
+  "runtime_sec": 113.09747151800002
+}

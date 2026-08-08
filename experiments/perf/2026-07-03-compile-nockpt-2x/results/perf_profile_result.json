@@ -1,0 +1,214 @@
+{
+  "params": 39999220,
+  "micro_batch": 138,
+  "seq_len": 2048,
+  "tok_per_step": 282624,
+  "measured_step_s": 6.18703713224968,
+  "steps_per_sec": 0.16162825252616322,
+  "tok_per_s": 45680.02324195435,
+  "peak_reserved_gb": 14.853515625,
+  "recorded_run_tok_per_s": 45203,
+  "phase_split": {
+    "forward_ms": 1721.548565673828,
+    "backward_ms": 4426.245751953125,
+    "optimizer_ms": 39.172820472717284,
+    "total_ms": 6186.967138099671,
+    "forward_pct": 27.82540342056193,
+    "backward_pct": 71.54144596463217,
+    "optimizer_pct": 0.6331506148059036
+  },
+  "top_kernels": [
+    {
+      "kernel": "aten::mul",
+      "cuda_ms_per5": 7720.164479000128,
+      "pct": 12.415413807792536
+    },
+    {
+      "kernel": "aten::mm",
+      "cuda_ms_per5": 6169.808122000162,
+      "pct": 9.92216178265055
+    },
+    {
+      "kernel": "aten::copy_",
+      "cuda_ms_per5": 4180.361255999869,
+      "pct": 6.722773200037265
+    },
+    {
+      "kernel": "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_imp",
+      "cuda_ms_per5": 3271.490526000121,
+      "pct": 5.2611455052606395
+    },
+    {
+      "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+      "cuda_ms_per5": 2210.4210079999825,
+      "pct": 3.5547547695916424
+    },
+    {
+      "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_12",
+      "cuda_ms_per5": 1712.4385090000035,
+      "pct": 2.7539092939620717
+    },
+    {
+      "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64",
+      "cuda_ms_per5": 1489.40211000003,
+      "pct": 2.395226626602213
+    },
+    {
+      "kernel": "aten::cat",
+      "cuda_ms_per5": 1424.499893000022,
+      "pct": 2.2908521818232073
+    },
+    {
+      "kernel": "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_64",
+      "cuda_ms_per5": 1381.1639439999988,
+      "pct": 2.221160177067064
+    },
+    {
+      "kernel": "MambaChunkScanCombinedFnBackward",
+      "cuda_ms_per5": 1299.6796050000125,
+      "pct": 2.090118695983192
+    },
+    {
+      "kernel": "aten::add_",
+      "cuda_ms_per5": 1249.147482999946,
+      "pct": 2.008853950015249
+    },
+    {
+      "kernel": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_imp",
+      "cuda_ms_per5": 1224.6688799999492,
+      "pct": 1.9694879512067631
+    },
+    {
+      "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::bfloat16",
+      "cuda_ms_per5": 1172.0397009999622,
+      "pct": 1.8848507601952769
+    },
+    {
+      "kernel": "aten::pow",
+      "cuda_ms_per5": 1073.1213550000136,
+      "pct": 1.725772258420815
+    },
+    {
+      "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymo",
+      "cuda_ms_per5": 1070.7212409999893,
+      "pct": 1.7219124431827801
+    },
+    {
+      "kernel": "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_k",
+      "cuda_ms_per5": 1060.3523389999684,
+      "pct": 1.705237382772749
+    },
+    {
+      "kernel": "triton_tem_fused_flex_attention_backward_1",
+      "cuda_ms_per5": 955.5528169999877,
+      "pct": 1.5367008916101754
+    },
+    {
+      "kernel": "triton_tem_fused_flex_attention_backward_1",
+      "cuda_ms_per5": 955.5528169999877,
+      "pct": 1.5367008916101754
+    },
+    {
+      "kernel": "void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native",
+      "cuda_ms_per5": 896.7074290000056,
+      "pct": 1.4420669178538923
+    },
+    {
+      "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFu",
+      "cuda_ms_per5": 805.687555999993,
+      "pct": 1.295690582077399
+    },
+    {
+      "kernel": "aten::sum",
+      "cuda_ms_per5": 768.7923549999665,
+      "pct": 1.2363564591862326
+    },
+    {
+      "kernel": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunc",
+      "cuda_ms_per5": 758.0048110001459,
+      "pct": 1.2190081471014507
+    },
+    {
+      "kernel": "MambaChunkScanCombinedFn",
+      "cuda_ms_per5": 716.0671069999879,
+      "pct": 1.1515647719341238
+    },
+    {
+      "kernel": "aten::add",
+      "cuda_ms_per5": 711.3123160001649,
+      "pct": 1.1439182123312879
+    },
+    {
+      "kernel": "aten::_conv_depthwise2d",
+      "cuda_ms_per5": 660.4606510000094,
+      "pct": 1.0621395837140464
+    },
+    {
+      "kernel": "void at::native::(anonymous namespace)::conv_depthwise2d_forward_kerne",
+      "cuda_ms_per5": 660.4606510000094,
+      "pct": 1.0621395837140464
+    },
+    {
+      "kernel": "void cutlass::Kernel2<cutlass_75_tensorop_bf16_s1688gemm_bf16_64x128_t",
+      "cuda_ms_per5": 632.665900999995,
+      "pct": 1.0174406237536733
+    },
+    {
+      "kernel": "aten::mean",
+      "cuda_ms_per5": 591.1851139999952,
+      "pct": 0.9507320533496658
+    },
+    {
+      "kernel": "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at:",
+      "cuda_ms_per5": 588.219814999963,
+      "pct": 0.9459633189205773
+    },
+    {
+      "kernel": "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_imp",
+      "cuda_ms_per5": 558.1016569999974,
+      "pct": 0.8975279007743466
+    }
+  ],
+  "category_rollup": [
+    {
+      "cat": "elementwise/pointwise",
+      "pct": 51.991991691829604,
+      "ms_per5": 32329.70996100043
+    },
+    {
+      "cat": "other",
+      "pct": 19.46154891155242,
+      "ms_per5": 12101.598943000066
+    },
+    {
+      "cat": "matmul/GEMM",
+      "pct": 10.8203615375916,
+      "ms_per5": 6728.327552000171
+    },
+    {
+      "cat": "mamba/ssd",
+      "pct": 5.834607462031891,
+      "ms_per5": 3628.081188000012
+    },
+    {
+      "cat": "attention",
+      "pct": 5.489457284890023,
+      "ms_per5": 3413.459574999984
+    },
+    {
+      "cat": "norm/reduce",
+      "pct": 5.021492604145935,
+      "ms_per5": 3122.469329999887
+    },
+    {
+      "cat": "cross_entropy",
+      "pct": 1.1999555679109621,
+      "ms_per5": 746.1575179999378
+    },
+    {
+      "cat": "optimizer",
+      "pct": 0.18058494004756254,
+      "ms_per5": 112.29149999998587
+    }
+  ]
+}

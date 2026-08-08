@@ -1,0 +1,12 @@
+{
+  "artifact_schema": 1,
+  "dataset_path": "/home/cachyos/projects/evolutionai/experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_1/probe_campaign_20260717/paired_outcomes/predictor_dataset.json",
+  "dataset_sha256": "ed6b5f451ccbddbfbcdbee956ccc4096227883a5fea7b76794d6641963beb832",
+  "files": {
+    "encoder.json": "09027b35f5b39e99423790c9dcc1647a27eaddaf8505725f436ed66a31b50c1e",
+    "model.ubj": "3ebf51c45191ad436fd92ff4e4e211b88975c55059f937dd182f8f01d5fa94ed",
+    "report.json": "ca950843fb7af405b03bb5428d1aa96923311504e8a481e73959a1c2ae9ee388"
+  },
+  "protocol_hash": "2a9bdeed99459538334538ab0b6097bbc93aea9ff9997151df1622e96b088e94",
+  "protocol_id": "scale_1_growth_vs_continued_base_20260718"
+}

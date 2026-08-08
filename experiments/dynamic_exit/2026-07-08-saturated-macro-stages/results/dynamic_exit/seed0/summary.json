@@ -1,0 +1,773 @@
+{
+  "arm": "dynamic_exit",
+  "seed_idx": 0,
+  "history": [
+    {
+      "step": 157204,
+      "rel_tokens": 0,
+      "val_loss": 3.254915088415146,
+      "hard_subset_val_loss": 3.3715152204036714,
+      "wall_s": 10.2,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": 0.0,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": 0.0,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.254915088415146,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 157357,
+      "rel_tokens": 5013504,
+      "val_loss": 3.2548796415328978,
+      "hard_subset_val_loss": 3.37171128988266,
+      "wall_s": 217.5,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.00011331029236316681,
+          "gate2_std": 0.002127203159034252,
+          "gate3_mean": 0.00012093782424926758,
+          "raw_score_mean": -0.2673798203468323,
+          "expected_extra_passes": 0.00011827622074633837
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 4.406273365020752e-05,
+          "gate2_std": 0.0010245993034914136,
+          "gate3_mean": 3.987550735473633e-05,
+          "raw_score_mean": -0.23250433802604675,
+          "expected_extra_passes": 4.5026419684290886e-05
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.2548119127750397,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 157510,
+      "rel_tokens": 10027008,
+      "val_loss": 3.255120241641998,
+      "hard_subset_val_loss": 3.37210453748703,
+      "wall_s": 402.3,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -1.0990180969238281,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -0.558768630027771,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.2551151275634767,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 157663,
+      "rel_tokens": 15040512,
+      "val_loss": 3.2550513625144957,
+      "hard_subset_val_loss": 3.3718453884124755,
+      "wall_s": 586.9,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -2.358854293823242,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -0.7805726528167725,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.2550490319728853,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 157816,
+      "rel_tokens": 20054016,
+      "val_loss": 3.2551297664642336,
+      "hard_subset_val_loss": 3.371759957075119,
+      "wall_s": 771.6,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -3.378009796142578,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -1.0669097900390625,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.2551298916339872,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 157969,
+      "rel_tokens": 25067520,
+      "val_loss": 3.255232161283493,
+      "hard_subset_val_loss": 3.3719249188899996,
+      "wall_s": 956.4,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -4.202796936035156,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -1.1744325160980225,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.255232161283493,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 158122,
+      "rel_tokens": 30081024,
+      "val_loss": 3.255113351345062,
+      "hard_subset_val_loss": 3.3721207559108732,
+      "wall_s": 1141.1,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -4.624732971191406,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -1.2971994876861572,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.25511617064476,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 158275,
+      "rel_tokens": 35094528,
+      "val_loss": 3.255344957113266,
+      "hard_subset_val_loss": 3.3720300078392027,
+      "wall_s": 1325.8,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -4.956150054931641,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -1.5473027229309082,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.2553483843803406,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 158428,
+      "rel_tokens": 40108032,
+      "val_loss": 3.2552625834941864,
+      "hard_subset_val_loss": 3.3718985617160797,
+      "wall_s": 1510.5,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -5.249275207519531,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -1.6297903060913086,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.2552625834941864,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 158581,
+      "rel_tokens": 45121536,
+      "val_loss": 3.2555306434631346,
+      "hard_subset_val_loss": 3.3724706530570985,
+      "wall_s": 1695.3,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -5.6106109619140625,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -1.6860284805297852,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.2555306434631346,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    },
+    {
+      "step": 158730,
+      "rel_tokens": 50003968,
+      "val_loss": 3.255529522895813,
+      "hard_subset_val_loss": 3.371515554189682,
+      "wall_s": 1881.2,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -5.91650390625,
+          "expected_extra_passes": 0.0
+        },
+        "stage_b": {
+          "path": "soft",
+          "gate2_mean": 0.0,
+          "gate2_std": 0.0,
+          "gate3_mean": 0.0,
+          "raw_score_mean": -1.7870826721191406,
+          "expected_extra_passes": 0.0
+        }
+      },
+      "hard_metrics": {
+        "hard_val_loss": 3.255529522895813,
+        "hard_counters": {
+          "stage_a": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          },
+          "stage_b": {
+            "pass_samples": [
+              320,
+              0,
+              0
+            ],
+            "sample_block_execs": 1280,
+            "block_invocations": 160
+          }
+        },
+        "hard_stage_stats": {
+          "stage_a": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          },
+          "stage_b": {
+            "path": "hard",
+            "halt_after_pass_frac": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "hard_mean_passes": 1.0
+          }
+        },
+        "hard_block_overhead_frac": 0.0
+      }
+    }
+  ],
+  "gate_difficulty_correlation": {
+    "pearson_r": -0.010098985817965487,
+    "n": 320,
+    "loss_mean": 3.3717455863952637,
+    "gate_mean": 3.367662486652989e-07
+  },
+  "wall_s_total": 0.0,
+  "resumed_complete": true
+}

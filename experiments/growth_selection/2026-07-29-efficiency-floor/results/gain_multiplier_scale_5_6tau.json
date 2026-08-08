@@ -1,0 +1,202 @@
+{
+  "gain_multiplier": {
+    "by_depth": {
+      "1": {
+        "censored_count": 0,
+        "insufficient_n": false,
+        "median_multiplier": 16.81967213114754,
+        "n": 127
+      },
+      "2": {
+        "censored_count": 0,
+        "insufficient_n": false,
+        "median_multiplier": 9.161778854128652,
+        "n": 84
+      },
+      "3": {
+        "censored_count": 0,
+        "insufficient_n": false,
+        "median_multiplier": 7.083870967741936,
+        "n": 81
+      },
+      "4": {
+        "censored_count": 0,
+        "insufficient_n": false,
+        "median_multiplier": 5.5127175368139225,
+        "n": 117
+      }
+    },
+    "censored": {}
+  },
+  "input": {
+    "audit_counts": {
+      "125": {
+        "birth_random_audit": 9,
+        "bottom_audit": 60,
+        "outcome_blind_audit": 100
+      },
+      "400": {
+        "birth_random_audit": 15,
+        "bottom_audit": 20,
+        "outcome_blind_audit": 20
+      }
+    },
+    "byte_length": 54517562,
+    "path": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_5/dataset.jsonl",
+    "row_count": 1850,
+    "sha256": "0635d6177d46ab93e251d9cd3b33d970ba8ed8973534343b482e62e91cba171c"
+  },
+  "manifest_input": {
+    "byte_length": 211566,
+    "path": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_5/manifest.json",
+    "sha256": "4ae684e951603d8e51deb17d68da72cc2d9a80ab4ac11b2edefcad0a34888802"
+  },
+  "rescaled_ranking_alternative": {
+    "0": {
+      "censored_count": 0,
+      "false_cull_rate": {
+        "censored_count": 465,
+        "insufficient_n": false,
+        "n": 25,
+        "value": 0.16
+      },
+      "k": 10,
+      "pool_n": 500,
+      "quota_source": "fixed_K_per_H3_formula_min(10,floor(population_n/2))",
+      "realized_N125_drop": {
+        "censored_count": 10,
+        "insufficient_n": true,
+        "mean": null,
+        "median": null,
+        "n": 0
+      },
+      "realized_N400_drop": {
+        "censored_count": 7,
+        "insufficient_n": true,
+        "mean": 0.0026821295420328775,
+        "median": 0.0026743412017822266,
+        "n": 3
+      },
+      "recall_at_k": {
+        "censored_count": 472,
+        "insufficient_n": false,
+        "n": 10,
+        "value": 0.3
+      },
+      "selected_candidate_ids": [
+        "rl_s0_0c49622632a66036",
+        "rl_s0_432150cab412257f",
+        "rl_s0_566efb1ffbe824be",
+        "rl_s0_66425a63e09eba3b",
+        "rl_s0_8fb561eb0eb95f49",
+        "rl_s0_b38f97eb0bc611b0",
+        "rl_s0_cc8e0fd1533c3a24",
+        "rl_s0_d0d19a6b5677065a",
+        "rl_s0_d82a2b50551ddbbf",
+        "rl_s0_f8d9984469cf2f54"
+      ],
+      "selected_n": 10,
+      "selected_trainable_param_cost": {
+        "censored_count": 0,
+        "insufficient_n": false,
+        "mean": 3820413.6,
+        "median": 4258132.0,
+        "n": 10
+      }
+    },
+    "1": {
+      "censored_count": 0,
+      "false_cull_rate": {
+        "censored_count": 464,
+        "insufficient_n": false,
+        "n": 26,
+        "value": 0.23076923076923078
+      },
+      "k": 10,
+      "pool_n": 500,
+      "quota_source": "fixed_K_per_H3_formula_min(10,floor(population_n/2))",
+      "realized_N125_drop": {
+        "censored_count": 9,
+        "insufficient_n": true,
+        "mean": 0.0021047592163085938,
+        "median": 0.0021047592163085938,
+        "n": 1
+      },
+      "realized_N400_drop": {
+        "censored_count": 9,
+        "insufficient_n": true,
+        "mean": 0.002544879913330078,
+        "median": 0.002544879913330078,
+        "n": 1
+      },
+      "recall_at_k": {
+        "censored_count": 473,
+        "insufficient_n": false,
+        "n": 10,
+        "value": 0.1
+      },
+      "selected_candidate_ids": [
+        "rl_s1_012d382a700da133",
+        "rl_s1_0accf7975871dbc7",
+        "rl_s1_136c9b7d002f9113",
+        "rl_s1_1d5adaf9765aa53d",
+        "rl_s1_375cd65d47c642a8",
+        "rl_s1_4d510ce64c17d770",
+        "rl_s1_c5624beae3a62497",
+        "rl_s1_c8b6763973c88698",
+        "rl_s1_e2a735accc14a9a6",
+        "rl_s1_f34d22576468536c"
+      ],
+      "selected_n": 10,
+      "selected_trainable_param_cost": {
+        "censored_count": 0,
+        "insufficient_n": false,
+        "mean": 3738512.1,
+        "median": 3971882.0,
+        "n": 10
+      }
+    },
+    "2": {
+      "censored_count": 0,
+      "false_cull_rate": {
+        "censored_count": 340,
+        "insufficient_n": true,
+        "n": 0,
+        "value": null
+      },
+      "k": 0,
+      "pool_n": 340,
+      "quota_source": "fixed_K_per_H3_formula_flagged_small_population",
+      "realized_N125_drop": {
+        "censored_count": 0,
+        "insufficient_n": true,
+        "mean": null,
+        "median": null,
+        "n": 0
+      },
+      "realized_N400_drop": {
+        "censored_count": 0,
+        "insufficient_n": true,
+        "mean": null,
+        "median": null,
+        "n": 0
+      },
+      "recall_at_k": {
+        "censored_count": 340,
+        "insufficient_n": true,
+        "n": 0,
+        "value": null
+      },
+      "selected_candidate_ids": [],
+      "selected_n": 0,
+      "selected_trainable_param_cost": {
+        "censored_count": 0,
+        "insufficient_n": true,
+        "mean": null,
+        "median": null,
+        "n": 0
+      }
+    }
+  },
+  "scale": "scale_5"
+}

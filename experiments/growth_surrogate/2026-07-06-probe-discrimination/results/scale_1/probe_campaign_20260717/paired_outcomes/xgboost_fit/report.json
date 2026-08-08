@@ -1,0 +1,43 @@
+{
+  "admission_status": "diagnostic_only",
+  "best_iteration": 0,
+  "calibration_rows": 6,
+  "combined_metrics": {
+    "mae": 0.012003421783447266,
+    "rmse": 0.01813933439552784,
+    "spearman": null
+  },
+  "early_stopping_rounds": 30,
+  "feature_count": 316,
+  "feature_horizon": 50,
+  "holdout_opened": false,
+  "maximum_boost_rounds": 500,
+  "model": "xgboost_shallow_regularized",
+  "ridge_baseline_metrics": {
+    "mae": 0.012542333453893661,
+    "rmse": 0.020090298727154732,
+    "spearman": 0.8857142857142858
+  },
+  "saved_boost_rounds": 1,
+  "sealed_holdout_rows": 11,
+  "target": "utility_quality_delta",
+  "train_mean_baseline_metrics": {
+    "mae": 0.012003421783447266,
+    "rmse": 0.01813933439552784,
+    "spearman": null
+  },
+  "train_rows": 30,
+  "xgboost_params": {
+    "alpha": 1.0,
+    "colsample_bytree": 0.8,
+    "eta": 0.03,
+    "eval_metric": "rmse",
+    "lambda": 10.0,
+    "max_depth": 2,
+    "min_child_weight": 5,
+    "nthread": 4,
+    "objective": "reg:squarederror",
+    "seed": 42,
+    "subsample": 0.8
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "dataset": "tutarlilik_tr",
+  "axis": "discourse",
+  "chance": 0.5,
+  "scoring": "length_norm",
+  "note": "Soylem tutarliligi. Ayni baglam veriliyor; good konuyu SURDUREN, bad akici ama KONU-DISI bir devam. Iki devam da dilbilgisel; fark topikal/soylemsel baglanti. Dilbilgisi/anlam degil, SOYLEM olcer.",
+  "pairs": [
+    {"category": "sahne_devam", "good": "Maç çok heyecanlıydı. Taraftarlar tribünde tezahürat yapıyordu. Sonunda ev sahibi takım galibiyet golünü attı.", "bad": "Maç çok heyecanlıydı. Taraftarlar tribünde tezahürat yapıyordu. Kek yapmak için önce yumurtaları çırpmak gerekir."},
+    {"category": "sahne_devam", "good": "Yağmur bütün gece yağdı. Sabah sokaklar sular altında kaldı. İnsanlar işe giderken çamura bata çıka yürüdü.", "bad": "Yağmur bütün gece yağdı. Sabah sokaklar sular altında kaldı. Uzayda gezegenler güneşin etrafında döner."},
+    {"category": "sahne_devam", "good": "Mutfakta güzel bir yemek kokusu vardı. Anne akşam yemeğini hazırlıyordu. Sofrayı kurup herkesi yemeğe çağırdı.", "bad": "Mutfakta güzel bir yemek kokusu vardı. Anne akşam yemeğini hazırlıyordu. Dağların zirvesinde kar hiç erimez."},
+    {"category": "sahne_devam", "good": "Öğrenciler sınava çok çalışmıştı. Herkes sınıfta heyecanla bekliyordu. Zil çalınca sınav kağıtları dağıtıldı.", "bad": "Öğrenciler sınava çok çalışmıştı. Herkes sınıfta heyecanla bekliyordu. Balıklar solungaçlarıyla nefes alır."},
+    {"category": "sahne_devam", "good": "Deniz kenarında güzel bir gündü. Çocuklar kumdan kaleler yapıyordu. Dalgalar gelince kaleleri yıkılıp gitti.", "bad": "Deniz kenarında güzel bir gündü. Çocuklar kumdan kaleler yapıyordu. Ütü çok sıcak olduğu için gömleği yaktı."},
+    {"category": "sahne_devam", "good": "Kış geldi ve hava iyice soğudu. Sabah camlar buz tutmuştu. İnsanlar dışarı kalın kıyafetlerle çıktı.", "bad": "Kış geldi ve hava iyice soğudu. Sabah camlar buz tutmuştu. Telefonun şarjı akşama kadar bitmedi."},
+    {"category": "duygu_tepki", "good": "Küçük çocuğun oyuncağı birden kırıldı. Çok sevdiği bir oyuncaktı. Çocuk üzülüp ağlamaya başladı.", "bad": "Küçük çocuğun oyuncağı birden kırıldı. Çok sevdiği bir oyuncaktı. Otobüs durağında uzun bir kuyruk vardı."},
+    {"category": "duygu_tepki", "good": "Ali sınavdan çok yüksek bir not aldı. Aylardır bunun için çalışıyordu. Sevinçten havaya zıpladı.", "bad": "Ali sınavdan çok yüksek bir not aldı. Aylardır bunun için çalışıyordu. Kaplanlar ormanda tek başına avlanır."},
+    {"category": "duygu_tepki", "good": "Kadın kaybettiği kedisini sokakta buldu. Günlerdir onu arıyordu. Sevinerek kucağına aldı.", "bad": "Kadın kaybettiği kedisini sokakta buldu. Günlerdir onu arıyordu. Beton kuruması birkaç gün sürer."},
+    {"category": "duygu_tepki", "good": "Adam işten çıkarıldığını öğrendi. Uzun yıllardır o şirkette çalışıyordu. Morali çok bozuldu.", "bad": "Adam işten çıkarıldığını öğrendi. Uzun yıllardır o şirkette çalışıyordu. Portakal C vitamini bakımından zengindir."},
+    {"category": "diyalog", "good": "Ali arkadaşına sordu: Bugün hava nasıl? Arkadaşı cevap verdi: Hava çok güneşli ve sıcak.", "bad": "Ali arkadaşına sordu: Bugün hava nasıl? Arkadaşı cevap verdi: Kırmızı arabayı geçen hafta sattım."},
+    {"category": "diyalog", "good": "Öğretmen çocuğa sordu: Kaç yaşındasın? Çocuk gülümseyerek: Yedi yaşındayım, dedi.", "bad": "Öğretmen çocuğa sordu: Kaç yaşındasın? Çocuk gülümseyerek: Dün denizde balık tuttum, dedi."},
+    {"category": "diyalog", "good": "Müşteri garsona sordu: Hesap ne kadar? Garson: Toplam yüz lira tuttu, dedi.", "bad": "Müşteri garsona sordu: Hesap ne kadar? Garson: Kışın kar yağınca yollar kapanır, dedi."},
+    {"category": "diyalog", "good": "Anne oğluna seslendi: Ödevini bitirdin mi? Oğlu: Evet, birazdan bitiriyorum, dedi.", "bad": "Anne oğluna seslendi: Ödevini bitirdin mi? Oğlu: Filler çok uzun yaşayan hayvanlardır, dedi."},
+    {"category": "diyalog", "good": "Doktor hastaya sordu: Neren ağrıyor? Hasta: Sabahtan beri başım ağrıyor, dedi.", "bad": "Doktor hastaya sordu: Neren ağrıyor? Hasta: Ay Dünya'nın etrafında döner, dedi."},
+    {"category": "plan_sonuc", "good": "Arkadaşlar hafta sonu pikniğe gitmeye karar verdi. Sepete yiyecekler doldurdular. Sabah erkenden yola çıktılar.", "bad": "Arkadaşlar hafta sonu pikniğe gitmeye karar verdi. Sepete yiyecekler doldurdular. Kalemin ucu kırılınca yazamadı."},
+    {"category": "plan_sonuc", "good": "Ev çok dağınıktı ve misafir gelecekti. Herkes temizliğe koyuldu. Kısa sürede her yer pırıl pırıl oldu.", "bad": "Ev çok dağınıktı ve misafir gelecekti. Herkes temizliğe koyuldu. Zürafanın boynu çok uzundur."},
+    {"category": "plan_sonuc", "good": "Bahçedeki çiçekler susuzluktan solmuştu. Adam hortumu getirip çiçekleri suladı. Birkaç gün sonra yeniden canlandılar.", "bad": "Bahçedeki çiçekler susuzluktan solmuştu. Adam hortumu getirip çiçekleri suladı. Trenler raylar üzerinde ilerler."},
+    {"category": "plan_sonuc", "good": "Çocuk bisiklet sürmeyi öğrenmek istiyordu. Babası günlerce ona yardım etti. Sonunda tek başına sürmeyi başardı.", "bad": "Çocuk bisiklet sürmeyi öğrenmek istiyordu. Babası günlerce ona yardım etti. Sirke ve karbonat karışınca köpürür."},
+    {"category": "plan_sonuc", "good": "Fırtına yaklaşıyordu ve gökyüzü kararmıştı. Balıkçılar teknelerini limana çekti. Kısa süre sonra sağanak başladı.", "bad": "Fırtına yaklaşıyordu ve gökyüzü kararmıştı. Balıkçılar teknelerini limana çekti. Matematik sınavı çok kolaydı."}
+  ]
+}

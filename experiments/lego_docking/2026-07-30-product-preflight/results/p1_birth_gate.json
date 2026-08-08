@@ -1,0 +1,199 @@
+{
+  "git_head": "ea70ba5af74cf983b5cf906b934709ff6883363e",
+  "device": "NVIDIA GeForce RTX 5060 Ti",
+  "start_layers": 10,
+  "predeclared": {
+    "gate_scales": [
+      0.0,
+      1e-06,
+      1e-05,
+      0.0001,
+      0.001,
+      0.01
+    ],
+    "K_noise": 3.0,
+    "linearity_rel_tol": 0.05,
+    "n_noise_batches": 12,
+    "seed": 20260730
+  },
+  "note_synthetic_tokens": "Random token ids are used: every quantity here (bitwise equality, deviation-vs-gate linearity, gradient presence, CE noise floor) is a property of the WIRING, not of the corpus.",
+  "presets": [
+    {
+      "preset": "cold",
+      "A_mechanism_bitwise_at_gate0": {
+        "pass": true
+      },
+      "B_linearity": {
+        "pass": true,
+        "relative_spread": 0.0003064434424230295,
+        "tolerance": 0.05,
+        "sweep": [
+          {
+            "gate": 0.0,
+            "max_abs_dev": 0.0,
+            "bitwise_equal": true,
+            "dev_over_gate": null,
+            "snr_vs_resolution": 0.0,
+            "admissible": false
+          },
+          {
+            "gate": 1e-06,
+            "max_abs_dev": 2.7120113372802734e-06,
+            "bitwise_equal": false,
+            "dev_over_gate": 2.7120113372802734,
+            "snr_vs_resolution": 16.443633582571685,
+            "admissible": false
+          },
+          {
+            "gate": 1e-05,
+            "max_abs_dev": 2.3752450942993164e-05,
+            "bitwise_equal": false,
+            "dev_over_gate": 2.3752450942993164,
+            "snr_vs_resolution": 144.01731830010587,
+            "admissible": false
+          },
+          {
+            "gate": 0.0001,
+            "max_abs_dev": 0.00023819506168365479,
+            "bitwise_equal": false,
+            "dev_over_gate": 2.381950616836548,
+            "snr_vs_resolution": 1444.238916579167,
+            "admissible": true
+          },
+          {
+            "gate": 0.001,
+            "max_abs_dev": 0.0023826807737350464,
+            "bitwise_equal": false,
+            "dev_over_gate": 2.3826807737350464,
+            "snr_vs_resolution": 14446.816297910054,
+            "admissible": true
+          },
+          {
+            "gate": 0.01,
+            "max_abs_dev": 0.02382028102874756,
+            "bitwise_equal": false,
+            "dev_over_gate": 2.382028102874756,
+            "snr_vs_resolution": 144428.5898389403,
+            "admissible": true
+          }
+        ],
+        "logit_resolution": 1.6492774079779338e-07,
+        "min_snr": 200.0,
+        "admissible_gates": [
+          0.0001,
+          0.001,
+          0.01
+        ],
+        "excluded_below_resolution": [
+          1e-06,
+          1e-05
+        ]
+      },
+      "C_gradient_routing": {
+        "pass": true,
+        "gate_grad_abs_sum": 0.001386372372508049,
+        "lego_params_with_grad": 26
+      },
+      "D_ce_calibration": {
+        "pass": true,
+        "ce_ref": 10.20526123046875,
+        "ce_docked": 10.20526123046875,
+        "delta_ce": 0.0,
+        "noise_std": 0.005714393220841885,
+        "K": 3.0,
+        "allowed": 0.017143179662525654,
+        "n_noise_batches": 12
+      },
+      "pass": true
+    },
+    {
+      "preset": "warm",
+      "A_mechanism_bitwise_at_gate0": {
+        "pass": true
+      },
+      "B_linearity": {
+        "pass": true,
+        "relative_spread": 0.0006825714680292777,
+        "tolerance": 0.05,
+        "sweep": [
+          {
+            "gate": 0.0,
+            "max_abs_dev": 0.0,
+            "bitwise_equal": true,
+            "dev_over_gate": null,
+            "snr_vs_resolution": 0.0,
+            "admissible": false
+          },
+          {
+            "gate": 1e-06,
+            "max_abs_dev": 4.544854164123535e-06,
+            "bitwise_equal": false,
+            "dev_over_gate": 4.544854164123535,
+            "snr_vs_resolution": 27.556638696067935,
+            "admissible": false
+          },
+          {
+            "gate": 1e-05,
+            "max_abs_dev": 4.315376281738281e-05,
+            "bitwise_equal": false,
+            "dev_over_gate": 4.315376281738281,
+            "snr_vs_resolution": 261.6525431600418,
+            "admissible": true
+          },
+          {
+            "gate": 0.0001,
+            "max_abs_dev": 0.0004315972328186035,
+            "bitwise_equal": false,
+            "dev_over_gate": 4.315972328186035,
+            "snr_vs_resolution": 2616.8868301406937,
+            "admissible": true
+          },
+          {
+            "gate": 0.001,
+            "max_abs_dev": 0.0043158382177352905,
+            "bitwise_equal": false,
+            "dev_over_gate": 4.3158382177352905,
+            "snr_vs_resolution": 26168.05515469132,
+            "admissible": true
+          },
+          {
+            "gate": 0.01,
+            "max_abs_dev": 0.043130263686180115,
+            "bitwise_equal": false,
+            "dev_over_gate": 4.3130263686180115,
+            "snr_vs_resolution": 261510.06178553784,
+            "admissible": true
+          }
+        ],
+        "logit_resolution": 1.6492774079779338e-07,
+        "min_snr": 200.0,
+        "admissible_gates": [
+          1e-05,
+          0.0001,
+          0.001,
+          0.01
+        ],
+        "excluded_below_resolution": [
+          1e-06
+        ]
+      },
+      "C_gradient_routing": {
+        "pass": true,
+        "gate_grad_abs_sum": 0.006873422302305698,
+        "lego_params_with_grad": 12
+      },
+      "D_ce_calibration": {
+        "pass": true,
+        "ce_ref": 10.20526123046875,
+        "ce_docked": 10.20526123046875,
+        "delta_ce": 0.0,
+        "noise_std": 0.005714393220841885,
+        "K": 3.0,
+        "allowed": 0.017143179662525654,
+        "n_noise_batches": 12
+      },
+      "pass": true
+    }
+  ],
+  "pass": true
+}

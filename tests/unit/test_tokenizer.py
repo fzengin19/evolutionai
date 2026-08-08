@@ -1,80 +1,63 @@
-"""Faz 2a unit tests — tokenizer load + round-trip + chat template.
+"""MultrenizerTokenizer tests (plan §3.6 Tokenizer ABC, §6 Faz 1)."""
 
-CPU-only; no GPU required.
-"""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
-
-from mind.data.tokenizer import (
-    REQUIRED_SPECIALS,
-    apply_chat,
-    decode,
-    encode,
-    load_tokenizer,
-    vocab_info,
-)
+from evolutionai.core.errors import TokenizerError
+from evolutionai.core.interfaces.tokenizer import Tokenizer
+from evolutionai.data.tokenizer import MultrenizerTokenizer
 
 
-# Same sentences as scripts/verify_tokenizer.py — keep them in sync if changed.
-TR = "Merhaba dünya, bugün hava nasıl? Türkçe karakterler: ç, ş, ğ, ü, ö, ı."
-EN = "Hello world, the quick brown fox jumps over 3 lazy dogs. Numbers: 42, 3.14."
+@pytest.fixture
+def assets_dir() -> Path:
+    return Path(__file__).resolve().parents[2] / "data" / "tokenizer_assets"
 
 
-def test_tokenizer_loads():
-    tok = load_tokenizer()
-    assert tok is not None
-    # Singleton: subsequent calls return the same instance.
-    assert load_tokenizer() is tok
+@pytest.mark.unit
+def test_vocab_size_is_padded_to_128_multiple(assets_dir: Path) -> None:
+    """Vocab exposed as 26112 (25679 padded up to nearest 128-multiple)."""
+    tok = MultrenizerTokenizer(assets_dir)
+    assert tok.vocab_size == 26112
+    assert tok.vocab_size % 128 == 0
 
 
-def test_vocab_fits_under_model_slot():
-    from mind.config import MODEL
-    info = vocab_info()
-    assert info["vocab_size_total"] <= MODEL.vocab_size
+@pytest.mark.unit
+def test_encode_round_trip(assets_dir: Path) -> None:
+    tok = MultrenizerTokenizer(assets_dir)
+    text = "Merhaba d\u00fcnya"
+    ids = tok.encode(text)
+    assert isinstance(ids, list)
+    assert all(isinstance(i, int) for i in ids)
+    assert all(0 <= i < 26112 for i in ids)
+    assert tok.decode(ids) == text
 
 
-def test_required_special_tokens_present():
-    info = vocab_info()
-    specials = info["specials"]
-    unk_id = info["unk_token_id"]
-    for t in REQUIRED_SPECIALS:
-        tid = specials.get(t)
-        assert tid is not None, f"special {t!r} missing entirely"
-        if t != "<unk>":
-            assert tid != unk_id, f"special {t!r} collapses to <unk>"
+@pytest.mark.unit
+def test_encode_empty_string(assets_dir: Path) -> None:
+    tok = MultrenizerTokenizer(assets_dir)
+    assert tok.encode("") == []
 
 
-@pytest.mark.parametrize("text", [TR, EN])
-def test_round_trip_preserves_text(text):
-    ids = encode(text, add_bos=False)
-    decoded = decode(ids, skip_special_tokens=True).strip()
-    assert decoded == text.strip(), f"round-trip changed: {decoded!r} != {text!r}"
+@pytest.mark.unit
+def test_decode_empty_list(assets_dir: Path) -> None:
+    tok = MultrenizerTokenizer(assets_dir)
+    assert tok.decode([]) == ""
 
 
-def test_bos_token_added_when_requested():
-    tok = load_tokenizer()
-    ids = encode("test", add_bos=True)
-    assert ids[0] == tok.bos_token_id
-    ids_no = encode("test", add_bos=False)
-    assert ids_no[0] != tok.bos_token_id or ids_no == ids[1:]  # second form: bos may legitimately appear
+@pytest.mark.unit
+def test_isinstance_tokenizer_abc(assets_dir: Path) -> None:
+    tok = MultrenizerTokenizer(assets_dir)
+    assert isinstance(tok, Tokenizer)
 
 
-def test_chat_template_renders_tags_in_order():
-    messages = [
-        {"role": "system", "content": "Sistemsin."},
-        {"role": "user", "content": "Selam."},
-        {"role": "assistant", "content": "Merhaba."},
-    ]
-    rendered = apply_chat(messages, add_generation_prompt=False)
-    # Order matters: system → user → assistant.
-    assert rendered.index("<|system|>") < rendered.index("<|user|>") < rendered.index("<|assistant|>")
-    assert rendered.count("<|end|>") == 3
+@pytest.mark.unit
+def test_implements_tokenizer_abc() -> None:
+    assert issubclass(MultrenizerTokenizer, Tokenizer)
 
 
-def test_chat_template_generation_prompt_trailing():
-    messages = [{"role": "user", "content": "Selam."}]
-    plain = apply_chat(messages, add_generation_prompt=False)
-    with_prompt = apply_chat(messages, add_generation_prompt=True)
-    assert with_prompt.endswith("<|assistant|>\n")
-    assert not plain.endswith("<|assistant|>\n")
+@pytest.mark.unit
+def test_missing_tokenizer_json_raises(tmp_path: Path) -> None:
+    with pytest.raises(TokenizerError):
+        MultrenizerTokenizer(tmp_path)

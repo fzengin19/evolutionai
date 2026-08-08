@@ -1,0 +1,45 @@
+{
+  "created_unix": 1782992217,
+  "files": {
+    "dev_bin": {
+      "digest": "77370cbe6618e54fc484c2968919e924d61d8a463109a64910ce42a8dbe033fc",
+      "path": "dev.bin",
+      "scheme": "sha256",
+      "size": 40000000
+    },
+    "tokenizer_model": {
+      "digest": "24e6e3dccfb2a74e7d8e141e1c1b118164c9febf607be0867c634f90ccea3e7f",
+      "path": "tokenizer_assets/tokenizer.model",
+      "scheme": "sha256",
+      "size": 441906
+    },
+    "train_bin": {
+      "digest": "7af134e752510636924ff29c519c14a2ca7e7f72c21c10abe76ca8047454953e",
+      "path": "data.bin",
+      "scheme": "chunked-sha256",
+      "size": 39960000000
+    }
+  },
+  "meta": {
+    "dev_tokens": 20000000,
+    "eos_id": 2,
+    "full_sha256_cross_checked": {
+      "data.bin": "2aa1ca47d966ac3406ac4938646177664c41865af236f0f107eebfc8607e9c18",
+      "dev.bin": "77370cbe6618e54fc484c2968919e924d61d8a463109a64910ce42a8dbe033fc",
+      "verified_at": "2026-07-02"
+    },
+    "note": "base run corpus: NEW project tokenizer (SP-Unigram, vocab 26112, byte-fallback)",
+    "preflight": {
+      "lossless_decode_samples": 3,
+      "max_token_data": 26111,
+      "max_token_dev": 26107,
+      "produced_by": "scripts/prepare_data.py (data_index.json completed=true)"
+    },
+    "sources": {
+      "en": "HuggingFaceFW/fineweb_edu_100BT-shuffled",
+      "tr": "lumees/turkish-corpus-100b"
+    },
+    "train_tokens": 19980000000,
+    "vocab_size": 26112
+  }
+}

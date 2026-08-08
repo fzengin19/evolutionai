@@ -1,0 +1,107 @@
+{
+  "arm": "continue_control",
+  "seed_idx": 0,
+  "history": [
+    {
+      "step": 157204,
+      "rel_tokens": 0,
+      "val_loss": 3.254915088415146,
+      "hard_subset_val_loss": 3.3715152204036714,
+      "wall_s": 7.1,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157357,
+      "rel_tokens": 5013504,
+      "val_loss": 3.254530119895935,
+      "hard_subset_val_loss": 3.3717296183109284,
+      "wall_s": 160.7,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157510,
+      "rel_tokens": 10027008,
+      "val_loss": 3.255102276802063,
+      "hard_subset_val_loss": 3.372043693065643,
+      "wall_s": 254.7,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157663,
+      "rel_tokens": 15040512,
+      "val_loss": 3.255064755678177,
+      "hard_subset_val_loss": 3.371718865633011,
+      "wall_s": 348.5,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157816,
+      "rel_tokens": 20054016,
+      "val_loss": 3.255143219232559,
+      "hard_subset_val_loss": 3.3720855176448823,
+      "wall_s": 441.4,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 157969,
+      "rel_tokens": 25067520,
+      "val_loss": 3.255222350358963,
+      "hard_subset_val_loss": 3.371809870004654,
+      "wall_s": 534.9,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158122,
+      "rel_tokens": 30081024,
+      "val_loss": 3.2550378859043123,
+      "hard_subset_val_loss": 3.3719138979911802,
+      "wall_s": 628.4,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158275,
+      "rel_tokens": 35094528,
+      "val_loss": 3.255752408504486,
+      "hard_subset_val_loss": 3.37227623462677,
+      "wall_s": 721.9,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158428,
+      "rel_tokens": 40108032,
+      "val_loss": 3.2557162284851073,
+      "hard_subset_val_loss": 3.371991229057312,
+      "wall_s": 814.7,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158581,
+      "rel_tokens": 45121536,
+      "val_loss": 3.255658906698227,
+      "hard_subset_val_loss": 3.3721635162830355,
+      "wall_s": 907.5,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    },
+    {
+      "step": 158730,
+      "rel_tokens": 50003968,
+      "val_loss": 3.2557523787021636,
+      "hard_subset_val_loss": 3.3719881534576417,
+      "wall_s": 997.9,
+      "soft_stage_stats": null,
+      "hard_metrics": null
+    }
+  ],
+  "gate_difficulty_correlation": null,
+  "wall_s_total": 999.0
+}

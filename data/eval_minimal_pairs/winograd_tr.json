@@ -1,0 +1,30 @@
+{
+  "dataset": "winograd_tr",
+  "axis": "coref",
+  "chance": 0.5,
+  "scoring": "length_norm",
+  "note": "Winograd tarzi gonderim/zamir cozumleme. Cumledeki 'cunku' yan cumlesinde ozellik DOGRU varliga baglaninca good, YANLIS varliga baglaninca bad. Iki cumle de dilbilgisel; dogru cozum sadece sagduyu/gonderim ile secilir. Kucuk modelde gec cozulen zor eksen.",
+  "pairs": [
+    {"category": "boyut", "good": "Bavul dolaba sığmadı çünkü bavul çok büyüktü.", "bad": "Bavul dolaba sığmadı çünkü dolap çok büyüktü."},
+    {"category": "boyut", "good": "Top kutuya girmedi çünkü top çok büyüktü.", "bad": "Top kutuya girmedi çünkü kutu çok büyüktü."},
+    {"category": "boyut", "good": "Kitap rafa sığmadı çünkü kitap çok kalındı.", "bad": "Kitap rafa sığmadı çünkü raf çok kalındı."},
+    {"category": "boyut", "good": "Buzdolabı kapıdan geçmedi çünkü buzdolabı çok genişti.", "bad": "Buzdolabı kapıdan geçmedi çünkü kapı çok genişti."},
+    {"category": "boyut", "good": "Halı odaya sığmadı çünkü halı çok büyüktü.", "bad": "Halı odaya sığmadı çünkü oda çok büyüktü."},
+    {"category": "agirlik", "good": "Adam çantayı kaldıramadı çünkü çanta çok ağırdı.", "bad": "Adam çantayı kaldıramadı çünkü adam çok ağırdı."},
+    {"category": "agirlik", "good": "İşçi kutuyu taşıyamadı çünkü kutu çok ağırdı.", "bad": "İşçi kutuyu taşıyamadı çünkü işçi çok ağırdı."},
+    {"category": "agirlik", "good": "Çocuk taşı yerinden oynatamadı çünkü taş çok ağırdı.", "bad": "Çocuk taşı yerinden oynatamadı çünkü çocuk çok ağırdı."},
+    {"category": "hiz_yetenek", "good": "Polis hırsızı yakaladı çünkü hırsız çok yavaştı.", "bad": "Polis hırsızı yakaladı çünkü polis çok yavaştı."},
+    {"category": "hiz_yetenek", "good": "Tavşan kaplumbağayı geçti çünkü kaplumbağa çok yavaştı.", "bad": "Tavşan kaplumbağayı geçti çünkü tavşan çok yavaştı."},
+    {"category": "hiz_yetenek", "good": "Öğrenci soruyu çözdü çünkü öğrenci çok zekiydi.", "bad": "Öğrenci soruyu çözdü çünkü soru çok zekiydi."},
+    {"category": "sebep_duygu", "good": "Anne çocuğunu teselli etti çünkü çocuk çok üzgündü.", "bad": "Anne çocuğunu teselli etti çünkü anne çok üzgündü."},
+    {"category": "sebep_duygu", "good": "Öğrenci öğretmene teşekkür etti çünkü öğretmen ona yardım etmişti.", "bad": "Öğrenci öğretmene teşekkür etti çünkü öğrenci ona yardım etmişti."},
+    {"category": "sebep_duygu", "good": "Ali kardeşine kızdı çünkü kardeşi oyuncağını kırmıştı.", "bad": "Ali kardeşine kızdı çünkü Ali oyuncağını kırmıştı."},
+    {"category": "sebep_duygu", "good": "Doktor hastayı uyardı çünkü hasta ilacını içmemişti.", "bad": "Doktor hastayı uyardı çünkü doktor ilacını içmemişti."},
+    {"category": "fiziksel", "good": "Cam bardak yere düşünce kırıldı çünkü bardak çok kırılgandı.", "bad": "Cam bardak yere düşünce kırıldı çünkü yer çok kırılgandı."},
+    {"category": "fiziksel", "good": "Mum sıcakta eridi çünkü mum çok yumuşaktı.", "bad": "Mum sıcakta eridi çünkü sıcak çok yumuşaktı."},
+    {"category": "fiziksel", "good": "İp kopunca kova düştü çünkü ip çok inceydi.", "bad": "İp kopunca kova düştü çünkü kova çok inceydi."},
+    {"category": "boyut", "good": "Kalem kutuya sığmadı çünkü kalem çok uzundu.", "bad": "Kalem kutuya sığmadı çünkü kutu çok uzundu."},
+    {"category": "hiz_yetenek", "good": "Kartal serçeyi yakaladı çünkü serçe çok yorgundu.", "bad": "Kartal serçeyi yakaladı çünkü kartal çok yorgundu."},
+    {"category": "sebep_duygu", "good": "Komşu itfaiyeyi aradı çünkü komşu dumanı fark etmişti.", "bad": "Komşu itfaiyeyi aradı çünkü itfaiye dumanı fark etmişti."}
+  ]
+}

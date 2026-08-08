@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross bağlantı türleri — EvolutionAI</title>
+<style>
+  :root{
+    --bg:#fbfaf8; --fg:#1c1b19; --muted:#6b675f; --line:#d9d4cb;
+    --card:#ffffff; --accent:#b4532a; --accent2:#2f6f6b; --dead:#a8a29a;
+    --live:#2f7a3f; --warn:#8a6d1f;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#161513; --fg:#eae7e1; --muted:#9a958c; --line:#332f2a;
+           --card:#1e1d1a; --accent:#e08055; --accent2:#5fb3ad; --dead:#5c574f;
+           --live:#6fbf7f; --warn:#d4b25a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:16px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;}
+  .wrap{max-width:1080px;margin:0 auto;padding:48px 24px 96px}
+  h1{font-size:2rem;line-height:1.2;margin:0 0 8px;letter-spacing:-.02em}
+  .sub{color:var(--muted);margin:0 0 40px;font-size:1.02rem}
+  h2{font-size:1.3rem;margin:0 0 4px;letter-spacing:-.01em}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        padding:26px 26px 20px;margin:0 0 26px}
+  .tag{display:inline-block;font-size:.72rem;font-weight:650;letter-spacing:.06em;
+       text-transform:uppercase;padding:3px 9px;border-radius:99px;vertical-align:3px;
+       margin-left:10px}
+  .t-live{background:color-mix(in srgb,var(--live) 16%,transparent);color:var(--live);
+          border:1px solid color-mix(in srgb,var(--live) 35%,transparent)}
+  .t-dead{background:color-mix(in srgb,var(--dead) 18%,transparent);color:var(--muted);
+          border:1px solid var(--line)}
+  .t-new{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);
+         border:1px solid color-mix(in srgb,var(--accent) 34%,transparent)}
+  .lead{color:var(--muted);margin:2px 0 18px}
+  .diagram{overflow-x:auto;margin:0 0 18px;padding-bottom:4px}
+  svg{display:block}
+  .facts{width:100%;border-collapse:collapse;font-size:.92rem}
+  .facts td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
+  .facts td:first-child{color:var(--muted);width:150px;white-space:nowrap}
+  code{font:.9em/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+       background:color-mix(in srgb,var(--fg) 7%,transparent);
+       padding:1px 5px;border-radius:5px}
+  .formula{font:.95rem/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;
+           background:color-mix(in srgb,var(--fg) 5%,transparent);
+           border-left:3px solid var(--accent2);padding:10px 14px;border-radius:0 8px 8px 0;
+           margin:0 0 18px;overflow-x:auto;white-space:pre}
+  .note{font-size:.9rem;color:var(--muted);margin:14px 0 0;
+        border-top:1px dashed var(--line);padding-top:12px}
+  .legend{display:flex;gap:22px;flex-wrap:wrap;font-size:.86rem;color:var(--muted);
+          margin:0 0 34px;padding:14px 18px;border:1px solid var(--line);border-radius:12px;
+          background:var(--card)}
+  .legend b{color:var(--fg);font-weight:600}
+  .swatch{display:inline-block;width:22px;height:3px;border-radius:2px;vertical-align:3px;margin-right:6px}
+  .cmp{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:6px}
+  .cmp th,.cmp td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left}
+  .cmp th{font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);
+          font-weight:650;border-bottom:1px solid var(--fg)}
+  .cmp td.num{text-align:right;font-variant-numeric:tabular-nums;
+              font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .foot{color:var(--muted);font-size:.86rem;margin-top:40px;border-top:1px solid var(--line);
+        padding-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Cross bağlantı türleri</h1>
+<p class="sub">Katmanlar soldan sağa ilerliyor. Her bloktan <em>önce</em> cross ekseni
+çalışır: bloğun girdisini, önceki katmanların bıraktığı izlerden (<code>prior</code>)
+yeniden kurabilir. Aşağıda altı türün her biri ayrı ayrı çizili.</p>
+
+<div class="legend">
+  <span><span class="swatch" style="background:var(--fg)"></span><b>Ana akış</b> — artık akım (residual stream)</span>
+  <span><span class="swatch" style="background:var(--accent)"></span><b>Cross girdisi</b> — geçmişten okunan</span>
+  <span><span class="swatch" style="background:var(--accent2)"></span><b>prior kaydı</b> — bloğa giren durumun saklanması</span>
+</div>
+
+<!-- ============ NONE ============ -->
+<div class="card">
+  <h2>none <span class="tag t-live">canlı — varsayılan</span></h2>
+  <p class="lead">Hiç bağlantı yok. Blok yalnızca bir önceki bloğun çıktısını görür.
+  Lego üreticisinin bugün ürettiği tek değer bu.</p>
+  <div class="formula">out = x</div>
+  <div class="diagram">
+  <svg width="900" height="150" viewBox="0 0 900 150" role="img" aria-label="none diyagramı">
+    <defs>
+      <marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+        <path d="M0,0 L8,4 L0,8 z" fill="currentColor"/>
+      </marker>
+    </defs>
+    <g font-size="12" font-family="ui-monospace,monospace">
+      <g stroke="currentColor" stroke-width="2" color="var(--fg)" fill="none">
+        <line x1="40" y1="75" x2="820" y2="75" marker-end="url(#ah)"/>
+      </g>
+      <g>
+        <text x="30" y="60" fill="var(--muted)">gömme</text>
+        <circle cx="40" cy="75" r="5" fill="var(--accent2)"/>
+      </g>
+      <g fill="var(--card)" stroke="var(--line)" stroke-width="1.5">
+        <rect x="140" y="52" width="110" height="46" rx="9"/>
+        <rect x="330" y="52" width="110" height="46" rx="9"/>
+        <rect x="520" y="52" width="110" height="46" rx="9"/>
+        <rect x="710" y="52" width="110" height="46" rx="9"/>
+      </g>
+      <g fill="var(--fg)" text-anchor="middle" font-size="13">
+        <text x="195" y="80">blok 0</text><text x="385" y="80">blok 1</text>
+        <text x="575" y="80">blok 2</text><text x="765" y="80">blok 3</text>
+      </g>
+      <g fill="var(--muted)" text-anchor="middle" font-size="11">
+        <text x="290" y="120">cross: yok</text><text x="480" y="120">cross: yok</text>
+        <text x="670" y="120">cross: yok</text>
+      </g>
+    </g>
+  </svg>
+  </div>
+  <table class="facts">
+    <tr><td>Okuduğu kaynak</td><td>hiçbiri</td></tr>
+    <tr><td>Parametre (d=256)</td><td>0</td></tr>
+    <tr><td>Maliyet</td><td>0.037 ms/çağrı</td></tr>
+    <tr><td>Durum</td><td>Üreticide sabit değer; kampanya sonuçlarının %100'ü bu.</td></tr>
+  </table>
+</div>
+
+<!-- ============ SINGLE SKIP ============ -->
+<div class="card">
+  <h2>single_skip <span class="tag t-dead">kayıtlı, seçilmiyor</span></h2>
+  <p class="lead">Yalnızca <strong>en son</strong> ara duruma bir izdüşüm uygulayıp ekler.
+  İzdüşüm sıfırla başlatıldığı için ilk adımda katkısı yoktur (birim sözleşmesi).</p>
+  <div class="formula">out = x + W · prior[-1]        (W sıfır-init)</div>
+  <div class="diagram">
+  <svg width="900" height="185" viewBox="0 0 900 185" role="img" aria-label="single_skip diyagramı">
+    <g font-size="12" font-family="ui-monospace,monospace">
+      <g stroke="currentColor" stroke-width="2" color="var(--fg)" fill="none">
+        <line x1="40" y1="75" x2="820" y2="75" marker-end="url(#ah)"/>
+      </g>
+      <g fill="var(--card)" stroke="var(--line)" stroke-width="1.5">
+        <rect x="140" y="52" width="110" height="46" rx="9"/>
+        <rect x="330" y="52" width="110" height="46" rx="9"/>
+        <rect x="520" y="52" width="110" height="46" rx="9"/>
+        <rect x="710" y="52" width="110" height="46" rx="9"/>
+      </g>
+      <g fill="var(--fg)" text-anchor="middle" font-size="13">
+        <text x="195" y="80">blok 0</text><text x="385" y="80">blok 1</text>
+        <text x="575" y="80">blok 2</text><text x="765" y="80">blok 3</text>
+      </g>
+      <!-- prior taps -->
+      <g fill="var(--accent2)">
+        <circle cx="290" cy="75" r="4"/><circle cx="480" cy="75" r="4"/>
+      </g>
+      <!-- single skip arc: prior[-1] into next cross -->
+      <g stroke="var(--accent)" stroke-width="2" fill="none" color="var(--accent)"
+         marker-end="url(#ah)">
+        <path d="M290,75 C290,140 460,140 480,105"/>
+        <path d="M480,75 C480,140 650,140 670,105"/>
+      </g>
+      <g fill="var(--accent)" text-anchor="middle" font-size="11">
+        <text x="385" y="160">yalnız bir önceki</text>
+        <text x="575" y="160">yalnız bir önceki</text>
+      </g>
+      <g fill="var(--muted)" text-anchor="middle" font-size="11">
+        <text x="480" y="122">⊕</text><text x="670" y="122">⊕</text>
+      </g>
+    </g>
+  </svg>
+  </div>
+  <table class="facts">
+    <tr><td>Okuduğu kaynak</td><td>1 tane — <code>prior[-1]</code></td></tr>
+    <tr><td>Parametre (d=256)</td><td>65.792 (bir <code>d×d</code> izdüşüm)</td></tr>
+    <tr><td>Ağırlık</td><td>öğrenilen, ama <strong>girdiden bağımsız</strong> (sabit matris)</td></tr>
+    <tr><td>Durum</td><td>Üretici seçmiyor; hiçbir büyüme kararında kullanılmadı.</td></tr>
+  </table>
+</div>
+
+<!-- ============ MULTI SKIP ============ -->
+<div class="card">
+  <h2>multi_skip <span class="tag t-dead">kayıtlı, seçilmiyor</span></h2>
+  <p class="lead"><strong>Bütün</strong> ara durumları aynı tek izdüşümden geçirip toplar.
+  Buradaki incelik: <code>prior[i]</code> kümülatiftir — her biri kendinden öncekilerin
+  hepsini zaten içerir. Yani iç içe geçmiş ön-ekler toplanıyor, aynı bilgi tekrar tekrar
+  ekleniyor.</p>
+  <div class="formula">out = x + Σᵢ W · prior[i]      (tek paylaşılan W, sıfır-init)
+                              ▲ prior[2] ⊃ prior[1] ⊃ prior[0]  — fazlalık</div>
+  <div class="diagram">
+  <svg width="900" height="215" viewBox="0 0 900 215" role="img" aria-label="multi_skip diyagramı">
+    <g font-size="12" font-family="ui-monospace,monospace">
+      <g stroke="currentColor" stroke-width="2" color="var(--fg)" fill="none">
+        <line x1="40" y1="75" x2="820" y2="75" marker-end="url(#ah)"/>
+      </g>
+      <g fill="var(--card)" stroke="var(--line)" stroke-width="1.5">
+        <rect x="140" y="52" width="110" height="46" rx="9"/>
+        <rect x="330" y="52" width="110" height="46" rx="9"/>
+        <rect x="520" y="52" width="110" height="46" rx="9"/>
+        <rect x="710" y="52" width="110" height="46" rx="9"/>
+      </g>
+      <g fill="var(--fg)" text-anchor="middle" font-size="13">
+        <text x="195" y="80">blok 0</text><text x="385" y="80">blok 1</text>
+        <text x="575" y="80">blok 2</text><text x="765" y="80">blok 3</text>
+      </g>
+      <g fill="var(--accent2)">
+        <circle cx="40" cy="75" r="4"/><circle cx="290" cy="75" r="4"/><circle cx="480" cy="75" r="4"/>
+      </g>
+      <g stroke="var(--accent)" stroke-width="1.8" fill="none" color="var(--accent)"
+         marker-end="url(#ah)" opacity=".85">
+        <path d="M40,75 C40,175 620,185 670,105"/>
+        <path d="M290,75 C290,160 620,165 670,105"/>
+        <path d="M480,75 C480,140 640,140 670,105"/>
+      </g>
+      <g fill="var(--muted)" text-anchor="middle" font-size="11">
+        <text x="670" y="122">⊕</text>
+      </g>
+      <g fill="var(--accent)" text-anchor="middle" font-size="11">
+        <text x="420" y="205">hepsi — ama her biri diğerini zaten içeriyor</text>
+      </g>
+    </g>
+  </svg>
+  </div>
+  <table class="facts">
+    <tr><td>Okuduğu kaynak</td><td>hepsi — <code>prior[0..l-1]</code>, <strong>kümülatif</strong></td></tr>
+    <tr><td>Parametre (d=256)</td><td>65.792 (paylaşılan tek izdüşüm)</td></tr>
+    <tr><td>Ağırlık</td><td>öğrenilen, <strong>girdiden bağımsız</strong>, hepsine aynı W</td></tr>
+    <tr><td>Maliyet</td><td>0.993 ms/çağrı</td></tr>
+    <tr><td>Pilot sonucu</td><td>Beş kolun <strong>en kötüsü</strong>: kontrolden +0.0224 CE,
+      üstelik +%5,7 parametreyle. <code>attn_res</code>'e ve dondurulmuş kontrolüne 3/3 tohumda kaybetti.</td></tr>
+    <tr><td>Durum</td><td>Üretici seçmiyor — bu zayıflık hiçbir büyüme kararını etkilemedi.</td></tr>
+  </table>
+  <p class="note">Bu zayıflığın en olası sebebi yukarıdaki fazlalık. Ucuz düzeltme adayı:
+  ardışık ara durumların farkını almak (aşağıdaki <code>attn_res</code> bunu yapıyor).
+  Ama kullanılmayan bir ekseni düzeltmek olacağı için acil değil.</p>
+</div>
+
+<!-- ============ HYPER ============ -->
+<div class="card">
+  <h2>hyper <span class="tag t-live">canlı — Genesis base'in derin %40'ı</span></h2>
+  <p class="lead">FiLM tarzı: bir önceki ara durumdan küçük bir hiper-ağ, <em>kanal başına</em>
+  bir ölçek ve kaydırma üretir; bunlar akımı modüle eder. Ağırlıklar sıfır, sapmalar
+  <code>γ=1, β=0</code> ile başlatılır → ilk adımda <code>out = x</code>.</p>
+  <div class="formula">(γ, β) = Linear(prior[-1])      out = γ ⊙ x + β      (γ=1, β=0 ile başlar)</div>
+  <div class="diagram">
+  <svg width="900" height="200" viewBox="0 0 900 200" role="img" aria-label="hyper diyagramı">
+    <g font-size="12" font-family="ui-monospace,monospace">
+      <g stroke="currentColor" stroke-width="2" color="var(--fg)" fill="none">
+        <line x1="40" y1="75" x2="820" y2="75" marker-end="url(#ah)"/>
+      </g>
+      <g fill="var(--card)" stroke="var(--line)" stroke-width="1.5">
+        <rect x="140" y="52" width="110" height="46" rx="9"/>
+        <rect x="330" y="52" width="110" height="46" rx="9"/>
+        <rect x="520" y="52" width="110" height="46" rx="9"/>
+        <rect x="710" y="52" width="110" height="46" rx="9"/>
+      </g>
+      <g fill="var(--fg)" text-anchor="middle" font-size="13">
+        <text x="195" y="80">blok 0</text><text x="385" y="80">blok 1</text>
+        <text x="575" y="80">blok 2</text><text x="765" y="80">blok 3</text>
+      </g>
+      <g fill="var(--accent2)"><circle cx="480" cy="75" r="4"/></g>
+      <!-- hypernet box -->
+      <rect x="560" y="130" width="150" height="40" rx="9" fill="var(--card)"
+            stroke="var(--accent)" stroke-width="1.5"/>
+      <text x="635" y="155" text-anchor="middle" fill="var(--accent)" font-size="11">hiper-ağ → γ, β</text>
+      <g stroke="var(--accent)" stroke-width="2" fill="none" color="var(--accent)" marker-end="url(#ah)">
+        <path d="M480,75 C480,150 520,150 556,150"/>
+        <path d="M670,130 C670,120 670,115 670,104"/>
+      </g>
+      <text x="670" y="122" text-anchor="middle" fill="var(--muted)" font-size="11">⊗⊕</text>
+    </g>
+  </svg>
+  </div>
+  <table class="facts">
+    <tr><td>Okuduğu kaynak</td><td>1 tane — <code>prior[-1]</code></td></tr>
+    <tr><td>Parametre (d=256)</td><td>131.584 (<code>d×2d</code>)</td></tr>
+    <tr><td>Ağırlık</td><td><strong>girdiye bağlı</strong> — γ ve β her token için yeniden üretilir</td></tr>
+    <tr><td>Durum</td><td>Genesis base tarifinde <code>i ≥ 0,6·n</code> katmanlarında kullanılıyor —
+      <strong>fiilen kullanılan tek cross ekseni</strong>.</td></tr>
+    <tr><td>Pilot</td><td>Test edilmedi.</td></tr>
+  </table>
+  <p class="note">Tek kaynak okuduğu için <code>multi_skip</code>'in fazlalık sorunundan
+  etkilenmiyor.</p>
+</div>
+
+<!-- ============ ATTN RES ============ -->
+<div class="card">
+  <h2>attn_res <span class="tag t-new">yeni — kayıtlı, havuz-dışı</span></h2>
+  <p class="lead">Kimi K3'ten. Önce kümülatif ara durumların <strong>farkı</strong> alınır, böylece
+  her kaynak çakışmayan net bilgi taşır; sonra bu kaynaklar üzerinde
+  <strong>derinlik boyunca softmax</strong> ile ağırlık dağıtılır. Ağırlıklar girdiye bağlıdır:
+  blok "bana asıl 1. bloğun çıktısı lazım" diyebilir ve bu tercih örnekten örneğe değişir.</p>
+  <div class="formula">v₀ = prior[0]                       ← gömme
+vᵢ = prior[i] − prior[i−1]          ← i−1. bloğun net çıktısı
+v_l = x − prior[-1]                 ← hemen önceki bloğun net çıktısı
+                                      (Σv = x, yani düz artık akım bunun özel hâli)
+
+α = softmax( q · RMSNorm(v) )       q: öğrenilen tek vektör
+out = x + g · ( Σ αᵢ vᵢ − x )       g sıfır-init → ilk adımda tam birim</div>
+  <div class="diagram">
+  <svg width="900" height="240" viewBox="0 0 900 240" role="img" aria-label="attn_res diyagramı">
+    <g font-size="12" font-family="ui-monospace,monospace">
+      <g stroke="currentColor" stroke-width="2" color="var(--fg)" fill="none">
+        <line x1="40" y1="75" x2="820" y2="75" marker-end="url(#ah)"/>
+      </g>
+      <g fill="var(--card)" stroke="var(--line)" stroke-width="1.5">
+        <rect x="140" y="52" width="110" height="46" rx="9"/>
+        <rect x="330" y="52" width="110" height="46" rx="9"/>
+        <rect x="520" y="52" width="110" height="46" rx="9"/>
+        <rect x="710" y="52" width="110" height="46" rx="9"/>
+      </g>
+      <g fill="var(--fg)" text-anchor="middle" font-size="13">
+        <text x="195" y="80">blok 0</text><text x="385" y="80">blok 1</text>
+        <text x="575" y="80">blok 2</text><text x="765" y="80">blok 3</text>
+      </g>
+      <g fill="var(--accent2)">
+        <circle cx="40" cy="75" r="4"/><circle cx="290" cy="75" r="4"/><circle cx="480" cy="75" r="4"/>
+      </g>
+      <!-- difference nodes -->
+      <g fill="var(--card)" stroke="var(--accent2)" stroke-width="1.4">
+        <rect x="20" y="128" width="80" height="26" rx="7"/>
+        <rect x="250" y="128" width="80" height="26" rx="7"/>
+        <rect x="440" y="128" width="80" height="26" rx="7"/>
+      </g>
+      <g fill="var(--accent2)" text-anchor="middle" font-size="10.5">
+        <text x="60" y="146">v₀</text><text x="290" y="146">v₁ = fark</text><text x="480" y="146">v₂ = fark</text>
+      </g>
+      <g stroke="var(--accent2)" stroke-width="1.5" fill="none" color="var(--accent2)" marker-end="url(#ah)">
+        <path d="M40,75 L40,124"/><path d="M290,75 L290,124"/><path d="M480,75 L480,124"/>
+      </g>
+      <!-- softmax mixer -->
+      <rect x="330" y="185" width="230" height="34" rx="10" fill="var(--card)"
+            stroke="var(--accent)" stroke-width="1.6"/>
+      <text x="445" y="207" text-anchor="middle" fill="var(--accent)" font-size="11.5">
+        derinlik-softmax: α ağırlıkları</text>
+      <g stroke="var(--accent)" stroke-width="1.6" fill="none" color="var(--accent)" opacity=".9">
+        <path d="M60,154 C60,200 250,202 328,202"/>
+        <path d="M290,154 C290,185 300,202 328,202"/>
+        <path d="M480,154 C480,180 500,202 562,202" marker-end="url(#ah)"/>
+      </g>
+      <g stroke="var(--accent)" stroke-width="2" fill="none" color="var(--accent)" marker-end="url(#ah)">
+        <path d="M560,202 C660,202 670,160 670,104"/>
+      </g>
+      <text x="670" y="122" text-anchor="middle" fill="var(--muted)" font-size="11">⊕ g·(…)</text>
+    </g>
+  </svg>
+  </div>
+  <table class="facts">
+    <tr><td>Okuduğu kaynak</td><td>hepsi — ama <strong>ayrık farklar</strong>, kümülatif değil</td></tr>
+    <tr><td>Parametre (d=256)</td><td><strong>513</strong> (sorgu <code>d</code> + anahtar-norm <code>d</code> + kapı 1)</td></tr>
+    <tr><td>Ağırlık</td><td><strong>girdiye bağlı softmax</strong></td></tr>
+    <tr><td>Maliyet</td><td>5.912 ms/çağrı — 6 bloklu yığında adım başına ≈ +%25</td></tr>
+    <tr><td>Pilot sonucu</td><td>Kontrolden −0.0029 CE, %95 GA [−0.009, +0.001] → <strong>sinyal yok</strong>.</td></tr>
+    <tr><td>Durum</td><td>Kayıtlı, test edilir, <strong>havuza alınmadı</strong>.</td></tr>
+  </table>
+</div>
+
+<!-- ============ UNIFORM CONTROL ============ -->
+<div class="card">
+  <h2>attn_res_uniform <span class="tag t-new">yalnızca deney kontrolü</span></h2>
+  <p class="lead">Yukarıdakinin sorgusu <strong>sıfırda dondurulmuş</strong> hâli. Aynı kaynaklar,
+  aynı parametre sayısı, aynı kod yolu — kaldırılan tek şey ağırlıkların girdiye bağlı olması.
+  Softmax sabit kaldığı için karışım her zaman düz ortalamadır.</p>
+  <div class="formula">q ≡ 0  →  α = düz ortalama (her zaman)
+out = x + g · ( ortalama(v) − x )</div>
+  <div class="diagram">
+  <svg width="900" height="150" viewBox="0 0 900 150" role="img" aria-label="uniform kontrol diyagramı">
+    <g font-size="12" font-family="ui-monospace,monospace">
+      <g fill="var(--card)" stroke="var(--line)" stroke-width="1.4">
+        <rect x="60" y="30" width="150" height="34" rx="8"/>
+        <rect x="60" y="80" width="150" height="34" rx="8"/>
+      </g>
+      <text x="135" y="52" text-anchor="middle" fill="var(--accent)" font-size="11.5">attn_res</text>
+      <text x="135" y="102" text-anchor="middle" fill="var(--muted)" font-size="11.5">uniform kontrol</text>
+      <!-- weight bars: varying vs equal -->
+      <g>
+        <rect x="250" y="34" width="70" height="12" rx="3" fill="var(--accent)" opacity=".85"/>
+        <rect x="250" y="50" width="22" height="12" rx="3" fill="var(--accent)" opacity=".85"/>
+        <rect x="330" y="34" width="18" height="12" rx="3" fill="var(--accent)" opacity=".55"/>
+        <rect x="330" y="50" width="58" height="12" rx="3" fill="var(--accent)" opacity=".55"/>
+        <rect x="400" y="34" width="40" height="12" rx="3" fill="var(--accent)" opacity=".7"/>
+        <rect x="400" y="50" width="36" height="12" rx="3" fill="var(--accent)" opacity=".7"/>
+        <text x="470" y="52" fill="var(--muted)" font-size="11">girdiye göre değişen ağırlıklar</text>
+      </g>
+      <g>
+        <rect x="250" y="84" width="40" height="12" rx="3" fill="var(--dead)"/>
+        <rect x="250" y="100" width="40" height="12" rx="3" fill="var(--dead)"/>
+        <rect x="330" y="84" width="40" height="12" rx="3" fill="var(--dead)"/>
+        <rect x="330" y="100" width="40" height="12" rx="3" fill="var(--dead)"/>
+        <rect x="400" y="84" width="40" height="12" rx="3" fill="var(--dead)"/>
+        <rect x="400" y="100" width="40" height="12" rx="3" fill="var(--dead)"/>
+        <text x="470" y="102" fill="var(--muted)" font-size="11">her zaman eşit — sabit</text>
+      </g>
+    </g>
+  </svg>
+  </div>
+  <p class="note">Bunu, "kazanç girdiye bağlılıktan geliyor" iddiamı test etmek için ekledim.
+  Sonuç iddiayı çürüttü: <code>attn_res</code> − <code>uniform</code> = <strong>−0.0037</strong>,
+  GA [−0.013, +0.005], işaret 2/3 → fark ölçülemiyor. Dahası <code>multi_skip</code>'e karşı
+  üstünlüğün neredeyse tamamı bu dondurulmuş kolda da var (−0.0215 / −0.0252). Yani üstünlük
+  softmax'tan değil, <strong>kaynakların ayrık kurulmasından</strong> geliyor.</p>
+</div>
+
+<!-- ============ COMPARISON ============ -->
+<div class="card">
+  <h2>Hepsi bir arada</h2>
+  <table class="cmp">
+    <thead><tr>
+      <th>Tür</th><th>Kaç kaynak</th><th>Kaynak biçimi</th><th>Ağırlık</th>
+      <th class="num">Param</th><th class="num">ms</th><th>Durum</th>
+    </tr></thead>
+    <tbody>
+      <tr><td><code>none</code></td><td>0</td><td>—</td><td>—</td>
+          <td class="num">0</td><td class="num">0.037</td><td>canlı, varsayılan</td></tr>
+      <tr><td><code>single_skip</code></td><td>1</td><td>kümülatif</td><td>sabit matris</td>
+          <td class="num">65.792</td><td class="num">—</td><td>seçilmiyor</td></tr>
+      <tr><td><code>multi_skip</code></td><td>hepsi</td><td>kümülatif (fazlalık)</td><td>sabit matris</td>
+          <td class="num">65.792</td><td class="num">0.993</td><td>seçilmiyor</td></tr>
+      <tr><td><code>hyper</code></td><td>1</td><td>kümülatif</td><td>girdiye bağlı (γ, β)</td>
+          <td class="num">131.584</td><td class="num">—</td><td><strong>canlı</strong> (derin %40)</td></tr>
+      <tr><td><code>attn_res</code></td><td>hepsi</td><td><strong>ayrık fark</strong></td><td>girdiye bağlı softmax</td>
+          <td class="num">513</td><td class="num">5.912</td><td>havuz-dışı</td></tr>
+      <tr><td><code>attn_res_uniform</code></td><td>hepsi</td><td><strong>ayrık fark</strong></td><td>sabit (düz ortalama)</td>
+          <td class="num">513</td><td class="num">—</td><td>deney kontrolü</td></tr>
+    </tbody>
+  </table>
+  <p class="note">İki eksen boyunca okunuyor: <em>kaç kaynak</em> (1 mi hepsi mi) ve
+  <em>ağırlık nereden geliyor</em> (sabit mi, girdiye bağlı mı). Pilotun gösterdiği şey,
+  bu sığ rejimde ikinci eksenin ölçülebilir bir katkı yapmadığı; buna karşılık
+  <em>kaynak biçimi</em> (kümülatif ön-ek vs ayrık fark) fark yaratıyor gibi görünüyor.</p>
+</div>
+
+<p class="foot">
+Ölçümler: dim256, 5 kaynak, ileri+geri, RTX 5060 Ti —
+<code>experiments/kimi_k3_axes/2026-07-28-kda-attnres-pilot/code/cross_cost.py</code>.
+Pilot sonuçları: aynı klasördeki <code>findings.md</code>.
+Kod: <code>evolutionai/model/axes/cross/</code>.
+</p>
+
+</div>
+</body>
+</html>

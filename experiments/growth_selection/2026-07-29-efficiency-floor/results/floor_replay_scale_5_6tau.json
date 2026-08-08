@@ -1,0 +1,2638 @@
+{
+  "evaluation_reasons": [
+    "birth_random_audit",
+    "bottom_audit",
+    "outcome_blind_audit"
+  ],
+  "excluded_decision_reason": "ranked_promotion",
+  "generations": {
+    "0": {
+      "denominators": {
+        "loss_improvement_per_flop": {
+          "censored_count": 500,
+          "reason": "rows do not record total train FLOPs or both FLOPs/token and trained tokens",
+          "status": "skipped"
+        },
+        "loss_improvement_per_mparam": {
+          "status": "analyzed",
+          "taus": {
+            "0": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 500,
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": null
+            },
+            "10": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 46,
+                "insufficient_n": true,
+                "n": 4,
+                "value": 0.0
+              },
+              "floor_survivor_n": 450,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1997,
+                "n_samples": 1997,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 10
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 10
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 1.3693960746670895e-05
+            },
+            "25": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 117,
+                "insufficient_n": false,
+                "n": 8,
+                "value": 0.0
+              },
+              "floor_survivor_n": 375,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1997,
+                "n_samples": 1997,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 25
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 25
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 1.6604453381732228e-05
+            },
+            "50": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 239,
+                "insufficient_n": false,
+                "n": 11,
+                "value": 0.0
+              },
+              "floor_survivor_n": 250,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1999,
+                "n_samples": 1999,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 50
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 50
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 2.1964122152108048e-05
+            },
+            "75": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 359,
+                "insufficient_n": false,
+                "n": 16,
+                "value": 0.0
+              },
+              "floor_survivor_n": 125,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1993,
+                "n_samples": 1993,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 75
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 75
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 3.526083167192936e-05
+            },
+            "90": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 428,
+                "insufficient_n": false,
+                "n": 22,
+                "value": 0.045454545454545456
+              },
+              "floor_survivor_n": 50,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 3.2441713858867296e-06,
+                "ci_low": 1.7391824316775697e-06,
+                "insufficient_n": false,
+                "mean_delta": 2.4790642200677977e-06,
+                "n": 1999,
+                "n_samples": 1999,
+                "p_value": 0.0,
+                "required_n": 360,
+                "sd": 1.6780586740278625e-05,
+                "seed": 90
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": -9077.29044375,
+                "ci_low": -15942.792568750001,
+                "insufficient_n": false,
+                "mean_delta": -12446.25275,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 320,
+                "sd": 79467.74802613111,
+                "seed": 90
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 0.6
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 6.118062574252649e-05
+            }
+          }
+        },
+        "loss_improvement_per_second": {
+          "status": "analyzed",
+          "taus": {
+            "0": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 500,
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": null
+            },
+            "10": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 45,
+                "insufficient_n": false,
+                "n": 5,
+                "value": 0.0
+              },
+              "floor_survivor_n": 450,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1997,
+                "n_samples": 1997,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 10
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 10
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 3.308767447107677e-05
+            },
+            "25": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 120,
+                "insufficient_n": false,
+                "n": 5,
+                "value": 0.0
+              },
+              "floor_survivor_n": 375,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1997,
+                "n_samples": 1997,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 25
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 25
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 5.058152340581749e-05
+            },
+            "50": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 242,
+                "insufficient_n": false,
+                "n": 8,
+                "value": 0.0
+              },
+              "floor_survivor_n": 250,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1999,
+                "n_samples": 1999,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 50
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 50
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 7.447777885523856e-05
+            },
+            "75": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 360,
+                "insufficient_n": false,
+                "n": 15,
+                "value": 0.0
+              },
+              "floor_survivor_n": 125,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1993,
+                "n_samples": 1993,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 75
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 75
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 0.00010956040845433583
+            },
+            "90": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 432,
+                "insufficient_n": false,
+                "n": 18,
+                "value": 0.0
+              },
+              "floor_survivor_n": 50,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 90
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 90
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 5,
+                "insufficient_n": false,
+                "mean": 0.0025966644287109377,
+                "median": 0.0026721954345703125,
+                "n": 5
+              },
+              "recall_at_k": {
+                "censored_count": 472,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 0.9
+              },
+              "selected_candidate_ids": [
+                "rl_s0_0c49622632a66036",
+                "rl_s0_381c02f8dfa90edc",
+                "rl_s0_432150cab412257f",
+                "rl_s0_4ef101ec7d1a9287",
+                "rl_s0_4f5d1bed39982b73",
+                "rl_s0_8fb561eb0eb95f49",
+                "rl_s0_b38f97eb0bc611b0",
+                "rl_s0_cc8e0fd1533c3a24",
+                "rl_s0_e080871d87a35645",
+                "rl_s0_f8d9984469cf2f54"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 4936404.4,
+                "median": 4876570.0,
+                "n": 10
+              },
+              "threshold": 0.00017363172996789434
+            }
+          }
+        }
+      },
+      "health_censored": {},
+      "health_survivor_n": 500,
+      "k": 10,
+      "quota_source": "fixed_K_per_H3_formula_min(10,floor(population_n/2))",
+      "rank_censored_missing_loss_drop": 0,
+      "raw_n50_n": 500
+    },
+    "1": {
+      "denominators": {
+        "loss_improvement_per_flop": {
+          "censored_count": 500,
+          "reason": "rows do not record total train FLOPs or both FLOPs/token and trained tokens",
+          "status": "skipped"
+        },
+        "loss_improvement_per_mparam": {
+          "status": "analyzed",
+          "taus": {
+            "0": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 500,
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": null
+            },
+            "10": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 47,
+                "insufficient_n": true,
+                "n": 3,
+                "value": 0.0
+              },
+              "floor_survivor_n": 450,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1916,
+                "n_samples": 1916,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 110
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1010
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 1.4131709787490873e-05
+            },
+            "25": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 121,
+                "insufficient_n": true,
+                "n": 4,
+                "value": 0.0
+              },
+              "floor_survivor_n": 375,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1891,
+                "n_samples": 1891,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 125
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1025
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 1.7349661966825606e-05
+            },
+            "50": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 243,
+                "insufficient_n": false,
+                "n": 7,
+                "value": 0.0
+              },
+              "floor_survivor_n": 250,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1913,
+                "n_samples": 1913,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 150
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1050
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 2.1629098832946505e-05
+            },
+            "75": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 362,
+                "insufficient_n": false,
+                "n": 13,
+                "value": 0.0
+              },
+              "floor_survivor_n": 125,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1924,
+                "n_samples": 1924,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 175
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1075
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 0.9
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 3.166303087411794e-05
+            },
+            "90": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 431,
+                "insufficient_n": false,
+                "n": 19,
+                "value": 0.05263157894736842
+              },
+              "floor_survivor_n": 50,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1902,
+                "n_samples": 1902,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 190
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1090
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 0.7
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 5.512141040430171e-05
+            }
+          }
+        },
+        "loss_improvement_per_second": {
+          "status": "analyzed",
+          "taus": {
+            "0": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 500,
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": null
+            },
+            "10": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 48,
+                "insufficient_n": true,
+                "n": 2,
+                "value": 0.0
+              },
+              "floor_survivor_n": 450,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1916,
+                "n_samples": 1916,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 110
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1010
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 3.252677129026411e-05
+            },
+            "25": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 122,
+                "insufficient_n": true,
+                "n": 3,
+                "value": 0.0
+              },
+              "floor_survivor_n": 375,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1891,
+                "n_samples": 1891,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 125
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1025
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 4.9266344253454694e-05
+            },
+            "50": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 245,
+                "insufficient_n": false,
+                "n": 5,
+                "value": 0.0
+              },
+              "floor_survivor_n": 250,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1913,
+                "n_samples": 1913,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 150
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1050
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 7.39491918880256e-05
+            },
+            "75": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 362,
+                "insufficient_n": false,
+                "n": 13,
+                "value": 0.0
+              },
+              "floor_survivor_n": 125,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1924,
+                "n_samples": 1924,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 175
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1075
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 1.0
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 0.00010998113374287622
+            },
+            "90": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 434,
+                "insufficient_n": false,
+                "n": 16,
+                "value": 0.0
+              },
+              "floor_survivor_n": 50,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 1902,
+                "n_samples": 1902,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 190
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": 0.0,
+                "ci_low": 0.0,
+                "insufficient_n": false,
+                "mean_delta": 0.0,
+                "n": 2000,
+                "n_samples": 2000,
+                "p_value": 0.0,
+                "required_n": 1,
+                "sd": 0.0,
+                "seed": 1090
+              },
+              "pool_n": 500,
+              "realized_N125_drop": {
+                "censored_count": 10,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 7,
+                "insufficient_n": true,
+                "mean": 0.0023956298828125,
+                "median": 0.002346515655517578,
+                "n": 3
+              },
+              "recall_at_k": {
+                "censored_count": 473,
+                "insufficient_n": false,
+                "n": 10,
+                "value": 0.9
+              },
+              "selected_candidate_ids": [
+                "rl_s1_2edf39a34c3653e8",
+                "rl_s1_375cd65d47c642a8",
+                "rl_s1_4d510ce64c17d770",
+                "rl_s1_5588172ce01e9f1a",
+                "rl_s1_755cfdd89db91b7b",
+                "rl_s1_7655e29135524e2f",
+                "rl_s1_bf6edeb8a917d079",
+                "rl_s1_c2b6bcb5d6f864c3",
+                "rl_s1_e2a735accc14a9a6",
+                "rl_s1_f34d22576468536c"
+              ],
+              "selected_n": 10,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": false,
+                "mean": 5095603.2,
+                "median": 5335873.5,
+                "n": 10
+              },
+              "threshold": 0.00017654942941694644
+            }
+          }
+        }
+      },
+      "health_censored": {},
+      "health_survivor_n": 500,
+      "k": 10,
+      "quota_source": "fixed_K_per_H3_formula_min(10,floor(population_n/2))",
+      "rank_censored_missing_loss_drop": 0,
+      "raw_n50_n": 500
+    },
+    "2": {
+      "denominators": {
+        "loss_improvement_per_flop": {
+          "censored_count": 340,
+          "reason": "rows do not record total train FLOPs or both FLOPs/token and trained tokens",
+          "status": "skipped"
+        },
+        "loss_improvement_per_mparam": {
+          "status": "analyzed",
+          "taus": {
+            "0": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 340,
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": null
+            },
+            "10": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 34,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 306,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 210
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2010
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 1.4182528091080541e-05
+            },
+            "25": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 85,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 255,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 225
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2025
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 1.783787815029142e-05
+            },
+            "50": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 170,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 170,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 250
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2050
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 2.232152132242756e-05
+            },
+            "75": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 255,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 85,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 275
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2075
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 3.453340265294719e-05
+            },
+            "90": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 306,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 34,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 290
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2090
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 6.668019316011923e-05
+            }
+          }
+        },
+        "loss_improvement_per_second": {
+          "status": "analyzed",
+          "taus": {
+            "0": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 340,
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": null
+            },
+            "10": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 34,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 306,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 210
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2010
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 1.7593132442025746e-05
+            },
+            "25": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 85,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 255,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 225
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2025
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 2.9948624746554293e-05
+            },
+            "50": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 170,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 170,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 250
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2050
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 5.6402565519855384e-05
+            },
+            "75": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 255,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 85,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 275
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2075
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 8.853441198713542e-05
+            },
+            "90": {
+              "denominator_censored": {},
+              "false_cull_rate": {
+                "censored_count": 306,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "floor_survivor_n": 34,
+              "paired_N400_drop_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 290
+              },
+              "paired_param_cost_vs_control": {
+                "censored_count": 0,
+                "ci_high": null,
+                "ci_low": null,
+                "insufficient_n": true,
+                "mean_delta": null,
+                "n": 0,
+                "n_samples": 0,
+                "p_value": null,
+                "required_n": null,
+                "sd": null,
+                "seed": 2090
+              },
+              "pool_n": 340,
+              "realized_N125_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "realized_N400_drop": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "recall_at_k": {
+                "censored_count": 340,
+                "insufficient_n": true,
+                "n": 0,
+                "value": null
+              },
+              "selected_candidate_ids": [],
+              "selected_n": 0,
+              "selected_trainable_param_cost": {
+                "censored_count": 0,
+                "insufficient_n": true,
+                "mean": null,
+                "median": null,
+                "n": 0
+              },
+              "threshold": 0.00015104918296610673
+            }
+          }
+        }
+      },
+      "health_censored": {},
+      "health_survivor_n": 340,
+      "k": 0,
+      "quota_source": "fixed_K_per_H3_formula_flagged_small_population",
+      "rank_censored_missing_loss_drop": 0,
+      "raw_n50_n": 340
+    }
+  },
+  "input": {
+    "audit_counts": {
+      "125": {
+        "birth_random_audit": 9,
+        "bottom_audit": 60,
+        "outcome_blind_audit": 100
+      },
+      "400": {
+        "birth_random_audit": 15,
+        "bottom_audit": 20,
+        "outcome_blind_audit": 20
+      }
+    },
+    "byte_length": 54517562,
+    "path": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_5/dataset.jsonl",
+    "row_count": 1850,
+    "sha256": "0635d6177d46ab93e251d9cd3b33d970ba8ed8973534343b482e62e91cba171c"
+  },
+  "manifest_input": {
+    "byte_length": 211566,
+    "path": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_5/manifest.json",
+    "sha256": "4ae684e951603d8e51deb17d68da72cc2d9a80ab4ac11b2edefcad0a34888802"
+  },
+  "scale": "scale_5",
+  "study": "efficiency-floor replay",
+  "thresholds_tested": [
+    0,
+    10,
+    25,
+    50,
+    75,
+    90
+  ]
+}

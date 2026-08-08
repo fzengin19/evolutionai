@@ -1,0 +1,1103 @@
+{
+  "per_block_kinds": [
+    [
+      "rope",
+      "sparse",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "nope",
+      "mamba2",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "rope",
+      "sparse",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "nope",
+      "mamba2",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "rope",
+      "softmax",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "nope",
+      "mamba2",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "rope",
+      "sparse",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "nope",
+      "mamba2",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "rope",
+      "softmax",
+      "swiglu",
+      "pre_rms",
+      "none"
+    ],
+    [
+      "nope",
+      "mamba2",
+      "swiglu",
+      "pre_rms",
+      "hyper"
+    ],
+    [
+      "rope",
+      "sparse",
+      "swiglu",
+      "pre_rms",
+      "hyper"
+    ],
+    [
+      "nope",
+      "mamba2",
+      "swiglu",
+      "pre_rms",
+      "hyper"
+    ],
+    [
+      "rope",
+      "softmax",
+      "swiglu",
+      "pre_rms",
+      "hyper"
+    ],
+    [
+      "nope",
+      "mamba2",
+      "swiglu",
+      "pre_rms",
+      "hyper"
+    ],
+    [
+      "rope",
+      "sparse",
+      "swiglu",
+      "pre_rms",
+      "hyper"
+    ],
+    [
+      "rope",
+      "softmax",
+      "swiglu",
+      "pre_rms",
+      "hyper"
+    ]
+  ],
+  "spec_n_layers": 16,
+  "state_dict_keys": [
+    "blocks.0.base.mask",
+    "blocks.0.mask",
+    "blocks.0.new.attention.k_norm",
+    "blocks.0.new.attention.out.weight",
+    "blocks.0.new.attention.q_norm",
+    "blocks.0.new.attention.qkv.weight",
+    "blocks.0.new.ffn.w1.weight",
+    "blocks.0.new.ffn.w2.weight",
+    "blocks.0.new.ffn.w3.weight",
+    "blocks.0.new.norm.weight",
+    "blocks.1.base.mask",
+    "blocks.1.mask",
+    "blocks.1.new.attention.A_log",
+    "blocks.1.new.attention.D",
+    "blocks.1.new.attention.conv1d.bias",
+    "blocks.1.new.attention.conv1d.weight",
+    "blocks.1.new.attention.dt_bias",
+    "blocks.1.new.attention.in_proj.weight",
+    "blocks.1.new.attention.out_proj.weight",
+    "blocks.1.new.attention.x_norm",
+    "blocks.1.new.attention.z_norm",
+    "blocks.1.new.ffn.w1.weight",
+    "blocks.1.new.ffn.w2.weight",
+    "blocks.1.new.ffn.w3.weight",
+    "blocks.1.new.norm.weight",
+    "blocks.10.base.mask",
+    "blocks.10.mask",
+    "blocks.10.new.attention.k_norm",
+    "blocks.10.new.attention.out.weight",
+    "blocks.10.new.attention.q_norm",
+    "blocks.10.new.attention.qkv.weight",
+    "blocks.10.new.cross.proj.bias",
+    "blocks.10.new.cross.proj.weight",
+    "blocks.10.new.ffn.w1.weight",
+    "blocks.10.new.ffn.w2.weight",
+    "blocks.10.new.ffn.w3.weight",
+    "blocks.10.new.norm.weight",
+    "blocks.11.base.mask",
+    "blocks.11.mask",
+    "blocks.11.new.attention.A_log",
+    "blocks.11.new.attention.D",
+    "blocks.11.new.attention.conv1d.bias",
+    "blocks.11.new.attention.conv1d.weight",
+    "blocks.11.new.attention.dt_bias",
+    "blocks.11.new.attention.in_proj.weight",
+    "blocks.11.new.attention.out_proj.weight",
+    "blocks.11.new.attention.x_norm",
+    "blocks.11.new.attention.z_norm",
+    "blocks.11.new.cross.proj.bias",
+    "blocks.11.new.cross.proj.weight",
+    "blocks.11.new.ffn.w1.weight",
+    "blocks.11.new.ffn.w2.weight",
+    "blocks.11.new.ffn.w3.weight",
+    "blocks.11.new.norm.weight",
+    "blocks.12.base.mask",
+    "blocks.12.mask",
+    "blocks.12.new.attention.k_norm",
+    "blocks.12.new.attention.out.weight",
+    "blocks.12.new.attention.q_norm",
+    "blocks.12.new.attention.qkv.weight",
+    "blocks.12.new.cross.proj.bias",
+    "blocks.12.new.cross.proj.weight",
+    "blocks.12.new.ffn.w1.weight",
+    "blocks.12.new.ffn.w2.weight",
+    "blocks.12.new.ffn.w3.weight",
+    "blocks.12.new.norm.weight",
+    "blocks.13.base.mask",
+    "blocks.13.mask",
+    "blocks.13.new.attention.A_log",
+    "blocks.13.new.attention.D",
+    "blocks.13.new.attention.conv1d.bias",
+    "blocks.13.new.attention.conv1d.weight",
+    "blocks.13.new.attention.dt_bias",
+    "blocks.13.new.attention.in_proj.weight",
+    "blocks.13.new.attention.out_proj.weight",
+    "blocks.13.new.attention.x_norm",
+    "blocks.13.new.attention.z_norm",
+    "blocks.13.new.cross.proj.bias",
+    "blocks.13.new.cross.proj.weight",
+    "blocks.13.new.ffn.w1.weight",
+    "blocks.13.new.ffn.w2.weight",
+    "blocks.13.new.ffn.w3.weight",
+    "blocks.13.new.norm.weight",
+    "blocks.14.base.mask",
+    "blocks.14.mask",
+    "blocks.14.new.attention.k_norm",
+    "blocks.14.new.attention.out.weight",
+    "blocks.14.new.attention.q_norm",
+    "blocks.14.new.attention.qkv.weight",
+    "blocks.14.new.cross.proj.bias",
+    "blocks.14.new.cross.proj.weight",
+    "blocks.14.new.ffn.w1.weight",
+    "blocks.14.new.ffn.w2.weight",
+    "blocks.14.new.ffn.w3.weight",
+    "blocks.14.new.norm.weight",
+    "blocks.15.base.mask",
+    "blocks.15.mask",
+    "blocks.15.new.attention.k_norm",
+    "blocks.15.new.attention.out.weight",
+    "blocks.15.new.attention.q_norm",
+    "blocks.15.new.attention.qkv.weight",
+    "blocks.15.new.cross.proj.bias",
+    "blocks.15.new.cross.proj.weight",
+    "blocks.15.new.ffn.w1.weight",
+    "blocks.15.new.ffn.w2.weight",
+    "blocks.15.new.ffn.w3.weight",
+    "blocks.15.new.norm.weight",
+    "blocks.2.base.mask",
+    "blocks.2.mask",
+    "blocks.2.new.attention.k_norm",
+    "blocks.2.new.attention.out.weight",
+    "blocks.2.new.attention.q_norm",
+    "blocks.2.new.attention.qkv.weight",
+    "blocks.2.new.ffn.w1.weight",
+    "blocks.2.new.ffn.w2.weight",
+    "blocks.2.new.ffn.w3.weight",
+    "blocks.2.new.norm.weight",
+    "blocks.3.base.mask",
+    "blocks.3.mask",
+    "blocks.3.new.attention.A_log",
+    "blocks.3.new.attention.D",
+    "blocks.3.new.attention.conv1d.bias",
+    "blocks.3.new.attention.conv1d.weight",
+    "blocks.3.new.attention.dt_bias",
+    "blocks.3.new.attention.in_proj.weight",
+    "blocks.3.new.attention.out_proj.weight",
+    "blocks.3.new.attention.x_norm",
+    "blocks.3.new.attention.z_norm",
+    "blocks.3.new.ffn.w1.weight",
+    "blocks.3.new.ffn.w2.weight",
+    "blocks.3.new.ffn.w3.weight",
+    "blocks.3.new.norm.weight",
+    "blocks.4.base.mask",
+    "blocks.4.mask",
+    "blocks.4.new.attention.k_norm",
+    "blocks.4.new.attention.out.weight",
+    "blocks.4.new.attention.q_norm",
+    "blocks.4.new.attention.qkv.weight",
+    "blocks.4.new.ffn.w1.weight",
+    "blocks.4.new.ffn.w2.weight",
+    "blocks.4.new.ffn.w3.weight",
+    "blocks.4.new.norm.weight",
+    "blocks.5.base.mask",
+    "blocks.5.mask",
+    "blocks.5.new.attention.A_log",
+    "blocks.5.new.attention.D",
+    "blocks.5.new.attention.conv1d.bias",
+    "blocks.5.new.attention.conv1d.weight",
+    "blocks.5.new.attention.dt_bias",
+    "blocks.5.new.attention.in_proj.weight",
+    "blocks.5.new.attention.out_proj.weight",
+    "blocks.5.new.attention.x_norm",
+    "blocks.5.new.attention.z_norm",
+    "blocks.5.new.ffn.w1.weight",
+    "blocks.5.new.ffn.w2.weight",
+    "blocks.5.new.ffn.w3.weight",
+    "blocks.5.new.norm.weight",
+    "blocks.6.base.mask",
+    "blocks.6.mask",
+    "blocks.6.new.attention.k_norm",
+    "blocks.6.new.attention.out.weight",
+    "blocks.6.new.attention.q_norm",
+    "blocks.6.new.attention.qkv.weight",
+    "blocks.6.new.ffn.w1.weight",
+    "blocks.6.new.ffn.w2.weight",
+    "blocks.6.new.ffn.w3.weight",
+    "blocks.6.new.norm.weight",
+    "blocks.7.base.mask",
+    "blocks.7.mask",
+    "blocks.7.new.attention.A_log",
+    "blocks.7.new.attention.D",
+    "blocks.7.new.attention.conv1d.bias",
+    "blocks.7.new.attention.conv1d.weight",
+    "blocks.7.new.attention.dt_bias",
+    "blocks.7.new.attention.in_proj.weight",
+    "blocks.7.new.attention.out_proj.weight",
+    "blocks.7.new.attention.x_norm",
+    "blocks.7.new.attention.z_norm",
+    "blocks.7.new.ffn.w1.weight",
+    "blocks.7.new.ffn.w2.weight",
+    "blocks.7.new.ffn.w3.weight",
+    "blocks.7.new.norm.weight",
+    "blocks.8.base.mask",
+    "blocks.8.mask",
+    "blocks.8.new.attention.k_norm",
+    "blocks.8.new.attention.out.weight",
+    "blocks.8.new.attention.q_norm",
+    "blocks.8.new.attention.qkv.weight",
+    "blocks.8.new.ffn.w1.weight",
+    "blocks.8.new.ffn.w2.weight",
+    "blocks.8.new.ffn.w3.weight",
+    "blocks.8.new.norm.weight",
+    "blocks.9.base.mask",
+    "blocks.9.mask",
+    "blocks.9.new.attention.A_log",
+    "blocks.9.new.attention.D",
+    "blocks.9.new.attention.conv1d.bias",
+    "blocks.9.new.attention.conv1d.weight",
+    "blocks.9.new.attention.dt_bias",
+    "blocks.9.new.attention.in_proj.weight",
+    "blocks.9.new.attention.out_proj.weight",
+    "blocks.9.new.attention.x_norm",
+    "blocks.9.new.attention.z_norm",
+    "blocks.9.new.cross.proj.bias",
+    "blocks.9.new.cross.proj.weight",
+    "blocks.9.new.ffn.w1.weight",
+    "blocks.9.new.ffn.w2.weight",
+    "blocks.9.new.ffn.w3.weight",
+    "blocks.9.new.norm.weight",
+    "cross_connections.0.mask",
+    "cross_connections.1.mask",
+    "cross_connections.10.mask",
+    "cross_connections.10.new.proj.bias",
+    "cross_connections.10.new.proj.weight",
+    "cross_connections.11.mask",
+    "cross_connections.11.new.proj.bias",
+    "cross_connections.11.new.proj.weight",
+    "cross_connections.12.mask",
+    "cross_connections.12.new.proj.bias",
+    "cross_connections.12.new.proj.weight",
+    "cross_connections.13.mask",
+    "cross_connections.13.new.proj.bias",
+    "cross_connections.13.new.proj.weight",
+    "cross_connections.14.mask",
+    "cross_connections.14.new.proj.bias",
+    "cross_connections.14.new.proj.weight",
+    "cross_connections.15.mask",
+    "cross_connections.15.new.proj.bias",
+    "cross_connections.15.new.proj.weight",
+    "cross_connections.2.mask",
+    "cross_connections.3.mask",
+    "cross_connections.4.mask",
+    "cross_connections.5.mask",
+    "cross_connections.6.mask",
+    "cross_connections.7.mask",
+    "cross_connections.8.mask",
+    "cross_connections.9.mask",
+    "cross_connections.9.new.proj.bias",
+    "cross_connections.9.new.proj.weight",
+    "embed.factor",
+    "embed.proj.weight",
+    "final_norm.weight"
+  ],
+  "state_dict_shapes": {
+    "blocks.0.base.mask": [],
+    "blocks.0.mask": [],
+    "blocks.0.new.attention.k_norm": [
+      64
+    ],
+    "blocks.0.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.0.new.attention.q_norm": [
+      64
+    ],
+    "blocks.0.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.0.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.0.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.0.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.0.new.norm.weight": [
+      448
+    ],
+    "blocks.1.base.mask": [],
+    "blocks.1.mask": [],
+    "blocks.1.new.attention.A_log": [
+      7
+    ],
+    "blocks.1.new.attention.D": [
+      7
+    ],
+    "blocks.1.new.attention.conv1d.bias": [
+      1344
+    ],
+    "blocks.1.new.attention.conv1d.weight": [
+      1344,
+      1,
+      4
+    ],
+    "blocks.1.new.attention.dt_bias": [
+      7
+    ],
+    "blocks.1.new.attention.in_proj.weight": [
+      1799,
+      448
+    ],
+    "blocks.1.new.attention.out_proj.weight": [
+      448,
+      448
+    ],
+    "blocks.1.new.attention.x_norm": [
+      64
+    ],
+    "blocks.1.new.attention.z_norm": [
+      448
+    ],
+    "blocks.1.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.1.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.1.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.1.new.norm.weight": [
+      448
+    ],
+    "blocks.10.base.mask": [],
+    "blocks.10.mask": [],
+    "blocks.10.new.attention.k_norm": [
+      64
+    ],
+    "blocks.10.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.10.new.attention.q_norm": [
+      64
+    ],
+    "blocks.10.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.10.new.cross.proj.bias": [
+      896
+    ],
+    "blocks.10.new.cross.proj.weight": [
+      896,
+      448
+    ],
+    "blocks.10.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.10.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.10.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.10.new.norm.weight": [
+      448
+    ],
+    "blocks.11.base.mask": [],
+    "blocks.11.mask": [],
+    "blocks.11.new.attention.A_log": [
+      7
+    ],
+    "blocks.11.new.attention.D": [
+      7
+    ],
+    "blocks.11.new.attention.conv1d.bias": [
+      1344
+    ],
+    "blocks.11.new.attention.conv1d.weight": [
+      1344,
+      1,
+      4
+    ],
+    "blocks.11.new.attention.dt_bias": [
+      7
+    ],
+    "blocks.11.new.attention.in_proj.weight": [
+      1799,
+      448
+    ],
+    "blocks.11.new.attention.out_proj.weight": [
+      448,
+      448
+    ],
+    "blocks.11.new.attention.x_norm": [
+      64
+    ],
+    "blocks.11.new.attention.z_norm": [
+      448
+    ],
+    "blocks.11.new.cross.proj.bias": [
+      896
+    ],
+    "blocks.11.new.cross.proj.weight": [
+      896,
+      448
+    ],
+    "blocks.11.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.11.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.11.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.11.new.norm.weight": [
+      448
+    ],
+    "blocks.12.base.mask": [],
+    "blocks.12.mask": [],
+    "blocks.12.new.attention.k_norm": [
+      64
+    ],
+    "blocks.12.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.12.new.attention.q_norm": [
+      64
+    ],
+    "blocks.12.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.12.new.cross.proj.bias": [
+      896
+    ],
+    "blocks.12.new.cross.proj.weight": [
+      896,
+      448
+    ],
+    "blocks.12.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.12.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.12.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.12.new.norm.weight": [
+      448
+    ],
+    "blocks.13.base.mask": [],
+    "blocks.13.mask": [],
+    "blocks.13.new.attention.A_log": [
+      7
+    ],
+    "blocks.13.new.attention.D": [
+      7
+    ],
+    "blocks.13.new.attention.conv1d.bias": [
+      1344
+    ],
+    "blocks.13.new.attention.conv1d.weight": [
+      1344,
+      1,
+      4
+    ],
+    "blocks.13.new.attention.dt_bias": [
+      7
+    ],
+    "blocks.13.new.attention.in_proj.weight": [
+      1799,
+      448
+    ],
+    "blocks.13.new.attention.out_proj.weight": [
+      448,
+      448
+    ],
+    "blocks.13.new.attention.x_norm": [
+      64
+    ],
+    "blocks.13.new.attention.z_norm": [
+      448
+    ],
+    "blocks.13.new.cross.proj.bias": [
+      896
+    ],
+    "blocks.13.new.cross.proj.weight": [
+      896,
+      448
+    ],
+    "blocks.13.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.13.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.13.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.13.new.norm.weight": [
+      448
+    ],
+    "blocks.14.base.mask": [],
+    "blocks.14.mask": [],
+    "blocks.14.new.attention.k_norm": [
+      64
+    ],
+    "blocks.14.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.14.new.attention.q_norm": [
+      64
+    ],
+    "blocks.14.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.14.new.cross.proj.bias": [
+      896
+    ],
+    "blocks.14.new.cross.proj.weight": [
+      896,
+      448
+    ],
+    "blocks.14.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.14.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.14.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.14.new.norm.weight": [
+      448
+    ],
+    "blocks.15.base.mask": [],
+    "blocks.15.mask": [],
+    "blocks.15.new.attention.k_norm": [
+      64
+    ],
+    "blocks.15.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.15.new.attention.q_norm": [
+      64
+    ],
+    "blocks.15.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.15.new.cross.proj.bias": [
+      896
+    ],
+    "blocks.15.new.cross.proj.weight": [
+      896,
+      448
+    ],
+    "blocks.15.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.15.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.15.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.15.new.norm.weight": [
+      448
+    ],
+    "blocks.2.base.mask": [],
+    "blocks.2.mask": [],
+    "blocks.2.new.attention.k_norm": [
+      64
+    ],
+    "blocks.2.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.2.new.attention.q_norm": [
+      64
+    ],
+    "blocks.2.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.2.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.2.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.2.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.2.new.norm.weight": [
+      448
+    ],
+    "blocks.3.base.mask": [],
+    "blocks.3.mask": [],
+    "blocks.3.new.attention.A_log": [
+      7
+    ],
+    "blocks.3.new.attention.D": [
+      7
+    ],
+    "blocks.3.new.attention.conv1d.bias": [
+      1344
+    ],
+    "blocks.3.new.attention.conv1d.weight": [
+      1344,
+      1,
+      4
+    ],
+    "blocks.3.new.attention.dt_bias": [
+      7
+    ],
+    "blocks.3.new.attention.in_proj.weight": [
+      1799,
+      448
+    ],
+    "blocks.3.new.attention.out_proj.weight": [
+      448,
+      448
+    ],
+    "blocks.3.new.attention.x_norm": [
+      64
+    ],
+    "blocks.3.new.attention.z_norm": [
+      448
+    ],
+    "blocks.3.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.3.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.3.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.3.new.norm.weight": [
+      448
+    ],
+    "blocks.4.base.mask": [],
+    "blocks.4.mask": [],
+    "blocks.4.new.attention.k_norm": [
+      64
+    ],
+    "blocks.4.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.4.new.attention.q_norm": [
+      64
+    ],
+    "blocks.4.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.4.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.4.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.4.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.4.new.norm.weight": [
+      448
+    ],
+    "blocks.5.base.mask": [],
+    "blocks.5.mask": [],
+    "blocks.5.new.attention.A_log": [
+      7
+    ],
+    "blocks.5.new.attention.D": [
+      7
+    ],
+    "blocks.5.new.attention.conv1d.bias": [
+      1344
+    ],
+    "blocks.5.new.attention.conv1d.weight": [
+      1344,
+      1,
+      4
+    ],
+    "blocks.5.new.attention.dt_bias": [
+      7
+    ],
+    "blocks.5.new.attention.in_proj.weight": [
+      1799,
+      448
+    ],
+    "blocks.5.new.attention.out_proj.weight": [
+      448,
+      448
+    ],
+    "blocks.5.new.attention.x_norm": [
+      64
+    ],
+    "blocks.5.new.attention.z_norm": [
+      448
+    ],
+    "blocks.5.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.5.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.5.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.5.new.norm.weight": [
+      448
+    ],
+    "blocks.6.base.mask": [],
+    "blocks.6.mask": [],
+    "blocks.6.new.attention.k_norm": [
+      64
+    ],
+    "blocks.6.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.6.new.attention.q_norm": [
+      64
+    ],
+    "blocks.6.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.6.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.6.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.6.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.6.new.norm.weight": [
+      448
+    ],
+    "blocks.7.base.mask": [],
+    "blocks.7.mask": [],
+    "blocks.7.new.attention.A_log": [
+      7
+    ],
+    "blocks.7.new.attention.D": [
+      7
+    ],
+    "blocks.7.new.attention.conv1d.bias": [
+      1344
+    ],
+    "blocks.7.new.attention.conv1d.weight": [
+      1344,
+      1,
+      4
+    ],
+    "blocks.7.new.attention.dt_bias": [
+      7
+    ],
+    "blocks.7.new.attention.in_proj.weight": [
+      1799,
+      448
+    ],
+    "blocks.7.new.attention.out_proj.weight": [
+      448,
+      448
+    ],
+    "blocks.7.new.attention.x_norm": [
+      64
+    ],
+    "blocks.7.new.attention.z_norm": [
+      448
+    ],
+    "blocks.7.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.7.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.7.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.7.new.norm.weight": [
+      448
+    ],
+    "blocks.8.base.mask": [],
+    "blocks.8.mask": [],
+    "blocks.8.new.attention.k_norm": [
+      64
+    ],
+    "blocks.8.new.attention.out.weight": [
+      448,
+      448
+    ],
+    "blocks.8.new.attention.q_norm": [
+      64
+    ],
+    "blocks.8.new.attention.qkv.weight": [
+      1344,
+      448
+    ],
+    "blocks.8.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.8.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.8.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.8.new.norm.weight": [
+      448
+    ],
+    "blocks.9.base.mask": [],
+    "blocks.9.mask": [],
+    "blocks.9.new.attention.A_log": [
+      7
+    ],
+    "blocks.9.new.attention.D": [
+      7
+    ],
+    "blocks.9.new.attention.conv1d.bias": [
+      1344
+    ],
+    "blocks.9.new.attention.conv1d.weight": [
+      1344,
+      1,
+      4
+    ],
+    "blocks.9.new.attention.dt_bias": [
+      7
+    ],
+    "blocks.9.new.attention.in_proj.weight": [
+      1799,
+      448
+    ],
+    "blocks.9.new.attention.out_proj.weight": [
+      448,
+      448
+    ],
+    "blocks.9.new.attention.x_norm": [
+      64
+    ],
+    "blocks.9.new.attention.z_norm": [
+      448
+    ],
+    "blocks.9.new.cross.proj.bias": [
+      896
+    ],
+    "blocks.9.new.cross.proj.weight": [
+      896,
+      448
+    ],
+    "blocks.9.new.ffn.w1.weight": [
+      1344,
+      448
+    ],
+    "blocks.9.new.ffn.w2.weight": [
+      1344,
+      448
+    ],
+    "blocks.9.new.ffn.w3.weight": [
+      448,
+      1344
+    ],
+    "blocks.9.new.norm.weight": [
+      448
+    ],
+    "cross_connections.0.mask": [],
+    "cross_connections.1.mask": [],
+    "cross_connections.10.mask": [],
+    "cross_connections.10.new.proj.bias": [
+      896
+    ],
+    "cross_connections.10.new.proj.weight": [
+      896,
+      448
+    ],
+    "cross_connections.11.mask": [],
+    "cross_connections.11.new.proj.bias": [
+      896
+    ],
+    "cross_connections.11.new.proj.weight": [
+      896,
+      448
+    ],
+    "cross_connections.12.mask": [],
+    "cross_connections.12.new.proj.bias": [
+      896
+    ],
+    "cross_connections.12.new.proj.weight": [
+      896,
+      448
+    ],
+    "cross_connections.13.mask": [],
+    "cross_connections.13.new.proj.bias": [
+      896
+    ],
+    "cross_connections.13.new.proj.weight": [
+      896,
+      448
+    ],
+    "cross_connections.14.mask": [],
+    "cross_connections.14.new.proj.bias": [
+      896
+    ],
+    "cross_connections.14.new.proj.weight": [
+      896,
+      448
+    ],
+    "cross_connections.15.mask": [],
+    "cross_connections.15.new.proj.bias": [
+      896
+    ],
+    "cross_connections.15.new.proj.weight": [
+      896,
+      448
+    ],
+    "cross_connections.2.mask": [],
+    "cross_connections.3.mask": [],
+    "cross_connections.4.mask": [],
+    "cross_connections.5.mask": [],
+    "cross_connections.6.mask": [],
+    "cross_connections.7.mask": [],
+    "cross_connections.8.mask": [],
+    "cross_connections.9.mask": [],
+    "cross_connections.9.new.proj.bias": [
+      896
+    ],
+    "cross_connections.9.new.proj.weight": [
+      896,
+      448
+    ],
+    "embed.factor": [
+      26112,
+      320
+    ],
+    "embed.proj.weight": [
+      448,
+      320
+    ],
+    "final_norm.weight": [
+      448
+    ]
+  }
+}

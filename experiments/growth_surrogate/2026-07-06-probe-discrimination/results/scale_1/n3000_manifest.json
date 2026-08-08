@@ -1,0 +1,257 @@
+{
+  "execute": true,
+  "fraction": 1.0,
+  "output_dataset": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_1/n3000_dataset.jsonl",
+  "protocol_id": "n1000_to_n3000_continuation_v1",
+  "scale": 1.0,
+  "scale_path_id": "scale_1",
+  "seed": 20260717,
+  "selected_rows": 30,
+  "selections": [
+    {
+      "candidate_id": "rl_s0_b2ed84a7b661d6cf",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    },
+    {
+      "candidate_id": "rl_s0_c82840314eb933f3",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    },
+    {
+      "candidate_id": "rl_s0_c87600ed461badbf",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s10_a15a112e63af7550",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    },
+    {
+      "candidate_id": "rl_s10_dc0736506200376e",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s10_e49a00aaa7f2156e",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s1_739aab70b509ca67",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s1_b492b05ac25c9753",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    },
+    {
+      "candidate_id": "rl_s1_c56fbf9312dba9ff",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s2_6cc9c5300aa32a46",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s2_8ed5528cca1edd30",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s2_a36d7cca1dc5bba1",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s3_4e1c7ab40c0447f3",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    },
+    {
+      "candidate_id": "rl_s3_91d0511d673083a0",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s3_bded9d25571ea4bf",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    },
+    {
+      "candidate_id": "rl_s4_818fecec8cf7b213",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s4_92b90f19e9721111",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s4_9b00dca2e56b2866",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s5_669b6e5fb894b168",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s5_915fd0ae094dd039",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s5_e650ac523aec4bea",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s7_05f7cb9eea7ce28f",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s7_43bd005ba9c6dd65",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s7_b380214c70e59e65",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    },
+    {
+      "candidate_id": "rl_s8_312b94aad2dc8a3b",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s8_3f0ca8b7333060fa",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "top_finite"
+    },
+    {
+      "candidate_id": "rl_s8_cf3daedd4c0b435a",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s9_2ac5cffd7d716549",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    },
+    {
+      "candidate_id": "rl_s9_c10cc4a688ce599d",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "bottom_finite"
+    },
+    {
+      "candidate_id": "rl_s9_f0edfbf9f82997c2",
+      "horizon": 3000,
+      "inclusion_probability": 1.0,
+      "source_horizon": 1000,
+      "stratum": "random_finite"
+    }
+  ],
+  "source_dataset": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_1/dataset.jsonl",
+  "source_n1000_rows": 30,
+  "statuses": {
+    "rl_s0_b2ed84a7b661d6cf": "not_resumable_legacy_or_missing",
+    "rl_s0_c82840314eb933f3": "not_resumable_legacy_or_missing",
+    "rl_s0_c87600ed461badbf": "not_resumable_legacy_or_missing",
+    "rl_s10_a15a112e63af7550": "already_done",
+    "rl_s10_dc0736506200376e": "already_done",
+    "rl_s10_e49a00aaa7f2156e": "already_done",
+    "rl_s1_739aab70b509ca67": "not_resumable_legacy_or_missing",
+    "rl_s1_b492b05ac25c9753": "not_resumable_legacy_or_missing",
+    "rl_s1_c56fbf9312dba9ff": "not_resumable_legacy_or_missing",
+    "rl_s2_6cc9c5300aa32a46": "not_resumable_legacy_or_missing",
+    "rl_s2_8ed5528cca1edd30": "not_resumable_legacy_or_missing",
+    "rl_s2_a36d7cca1dc5bba1": "not_resumable_legacy_or_missing",
+    "rl_s3_4e1c7ab40c0447f3": "already_done",
+    "rl_s3_91d0511d673083a0": "already_done",
+    "rl_s3_bded9d25571ea4bf": "already_done",
+    "rl_s4_818fecec8cf7b213": "completed",
+    "rl_s4_92b90f19e9721111": "completed",
+    "rl_s4_9b00dca2e56b2866": "already_done",
+    "rl_s5_669b6e5fb894b168": "already_done",
+    "rl_s5_915fd0ae094dd039": "completed",
+    "rl_s5_e650ac523aec4bea": "already_done",
+    "rl_s7_05f7cb9eea7ce28f": "completed",
+    "rl_s7_43bd005ba9c6dd65": "completed",
+    "rl_s7_b380214c70e59e65": "already_done",
+    "rl_s8_312b94aad2dc8a3b": "completed",
+    "rl_s8_3f0ca8b7333060fa": "already_done",
+    "rl_s8_cf3daedd4c0b435a": "completed",
+    "rl_s9_2ac5cffd7d716549": "already_done",
+    "rl_s9_c10cc4a688ce599d": "already_done",
+    "rl_s9_f0edfbf9f82997c2": "completed"
+  },
+  "written_rows": 8
+}

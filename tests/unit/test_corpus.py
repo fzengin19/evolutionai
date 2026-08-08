@@ -1,100 +1,177 @@
-"""Faz 2b unit tests — MemmapCorpus reader on synthetic uint16 data.
+"""Unit tests for MemmapCorpus (plan §3.6, §6 Faz 1; invariants #3, #9)."""
 
-We don't depend on the real `data/tokenized/*.bin` here; instead each test
-writes its own tiny binary into a tmp path. This keeps tests fast and
-hermetic (no network, no HF datasets cache).
-"""
 from __future__ import annotations
+
+from pathlib import Path
 
 import numpy as np
 import pytest
-
-from mind.data.corpus import (
-    DTYPE,
-    MemmapCorpus,
-    corpus_info,
-    discover_corpora,
-    load_memmap,
-)
+from evolutionai.core.errors import CorpusError
+from evolutionai.core.interfaces.corpus import Corpus
+from evolutionai.data.corpus import MemmapCorpus
 
 
-def _write_synth(path, n_tokens, vocab_max=26112):
-    """Write `n_tokens` random uint16 tokens to `path`."""
-    rng = np.random.default_rng(seed=0)
-    arr = rng.integers(0, vocab_max, size=n_tokens, dtype=DTYPE)
-    arr.tofile(path)
+@pytest.fixture
+def tiny_bin(tmp_path: Path) -> Path:
+    """1024-token uint16 bin; values kept in [0, 256) for bounded-vocab checks."""
+    path = tmp_path / "data.bin"
+    (np.arange(1024, dtype=np.uint16) % 256).tofile(path)
+    return path
 
 
-def test_load_memmap_missing_file_raises(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        load_memmap(tmp_path / "nope.bin")
+@pytest.mark.unit
+def test_seq_len_class_attribute(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    assert corpus.seq_len == 2048
 
 
-def test_load_memmap_empty_file_raises(tmp_path):
-    p = tmp_path / "empty.bin"
-    p.touch()
-    with pytest.raises(ValueError, match="empty"):
-        load_memmap(p)
+@pytest.mark.unit
+def test_set_seq_len_updates_attribute(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    corpus.set_seq_len(32)
+    assert corpus.seq_len == 32
 
 
-def test_corpus_info_reports_tokens_and_mb(tmp_path):
-    p = tmp_path / "x.bin"
-    _write_synth(p, 100_000)
-    info = corpus_info(p)
-    assert info.n_tokens == 100_000
-    assert info.size_mb == pytest.approx(100_000 * 2 / (1024 * 1024), rel=1e-6)
+@pytest.mark.unit
+def test_random_batch_shapes(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    corpus.set_seq_len(8)
+    x, y = corpus.random_batch(4, np.random.default_rng(42))
+    assert x.shape == (4, 8)
+    assert y.shape == (4, 8)
 
 
-def test_memmap_corpus_window_returns_shifted_pair(tmp_path):
-    p = tmp_path / "x.bin"
-    _write_synth(p, 1024)
-    c = MemmapCorpus(p, seq_len=128)
-    inputs, targets = c.window(0)
-    assert inputs.shape == (128,)
-    assert targets.shape == (128,)
-    assert inputs.dtype == np.int64
-    # targets are inputs shifted by one
-    raw = load_memmap(p)
-    np.testing.assert_array_equal(inputs, raw[0:128].astype(np.int64))
-    np.testing.assert_array_equal(targets, raw[1:129].astype(np.int64))
+@pytest.mark.unit
+def test_random_batch_dtype(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    corpus.set_seq_len(8)
+    x, y = corpus.random_batch(4, np.random.default_rng(42))
+    assert x.dtype == np.int64
+    assert y.dtype == np.int64
 
 
-def test_memmap_corpus_random_batch_shape_and_validity(tmp_path):
-    p = tmp_path / "x.bin"
-    _write_synth(p, 50_000)
-    c = MemmapCorpus(p, seq_len=256)
-    bi, bt = c.random_batch(batch_size=8, rng=np.random.default_rng(42))
-    assert bi.shape == (8, 256)
-    assert bt.shape == (8, 256)
-    assert bi.dtype == np.int64 and bt.dtype == np.int64
-    # All targets are >= 0 (valid token ids), < uint16 max
-    assert (bi >= 0).all() and (bt >= 0).all()
-    assert (bi < 26112).all() and (bt < 26112).all()
+@pytest.mark.unit
+def test_random_batch_within_bounds(tiny_bin: Path) -> None:
+    vocab = 256
+    corpus = MemmapCorpus(tiny_bin, vocab_size=vocab)
+    corpus.set_seq_len(8)
+    x, y = corpus.random_batch(8, np.random.default_rng(42))
+    assert int(x.max()) < vocab
+    assert int(y.max()) < vocab
+    assert int(x.min()) >= 0
+    assert int(y.min()) >= 0
 
 
-def test_memmap_corpus_too_small_raises(tmp_path):
-    p = tmp_path / "x.bin"
-    _write_synth(p, 64)
-    with pytest.raises(ValueError, match="only"):
-        MemmapCorpus(p, seq_len=128)
+@pytest.mark.unit
+def test_random_batch_targets_are_shifted(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    corpus.set_seq_len(8)
+    x, y = corpus.random_batch(4, np.random.default_rng(42))
+    np.testing.assert_array_equal(y[:, :-1], x[:, 1:])
 
 
-def test_memmap_corpus_seq_len_one_rejected(tmp_path):
-    p = tmp_path / "x.bin"
-    _write_synth(p, 1024)
-    with pytest.raises(ValueError, match="seq_len"):
-        MemmapCorpus(p, seq_len=1)
+@pytest.mark.unit
+def test_set_seq_len_after_construction(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    corpus.set_seq_len(16)
+    x, _ = corpus.random_batch(2, np.random.default_rng(42))
+    assert x.shape == (2, 16)
 
 
-def test_discover_corpora_lists_bin_files(tmp_path):
-    _write_synth(tmp_path / "a.bin", 1000)
-    _write_synth(tmp_path / "b.bin", 2000)
-    (tmp_path / "notes.txt").write_text("ignore me")
-    found = discover_corpora(tmp_path)
-    assert set(found.keys()) == {"a", "b"}
-    assert found["a"].n_tokens == 1000
-    assert found["b"].n_tokens == 2000
+@pytest.mark.unit
+def test_concrete_via_abc_type_check(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    assert isinstance(corpus, Corpus)
 
 
-def test_discover_corpora_returns_empty_for_missing_dir(tmp_path):
-    assert discover_corpora(tmp_path / "does_not_exist") == {}
+@pytest.mark.unit
+def test_invalid_dtype_raises(tiny_bin: Path) -> None:
+    with pytest.raises(ValueError):
+        MemmapCorpus(tiny_bin, vocab_size=256, dtype="float32")
+
+
+@pytest.mark.unit
+def test_madvise_faultless(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    assert corpus.seq_len == 2048
+
+
+@pytest.mark.unit
+def test_missing_file_raises_corpus_error(tmp_path: Path) -> None:
+    with pytest.raises(CorpusError):
+        MemmapCorpus(tmp_path / "nope.bin", vocab_size=256)
+
+
+@pytest.mark.unit
+def test_batch_size_class_default_is_one(tiny_bin: Path) -> None:
+    """Plan §B1: ``MemmapCorpus`` carries an explicit ``batch_size`` state
+    so ``apply_batch_plan`` can mutate it at runtime. The constructor
+    default must remain ``1`` to preserve back-compat with existing
+    callers that never read ``corpus.batch_size`` (e.g. dev fixtures,
+    hand-rolled harnesses). The real batch is still selected by
+    ``scripts/train.py`` / ``scripts/grow.py`` through
+    ``set_batch_size`` / direct assignment."""
+
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+
+    assert corpus.batch_size == 1
+
+
+@pytest.mark.unit
+def test_set_batch_size_updates_attribute(tiny_bin: Path) -> None:
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+
+    corpus.set_batch_size(8)
+
+    assert corpus.batch_size == 8
+
+
+@pytest.mark.unit
+def test_set_batch_size_is_runtime_settable(tiny_bin: Path) -> None:
+    """Plan §B1: ``apply_batch_plan`` mutates ``batch_size`` at runtime,
+    after the corpus has been constructed. Pin the runtime mutation
+    contract: setter must work repeatedly and accumulate the latest
+    value."""
+
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+
+    corpus.set_batch_size(4)
+    assert corpus.batch_size == 4
+    corpus.set_batch_size(16)
+    assert corpus.batch_size == 16
+    corpus.set_batch_size(2)
+    assert corpus.batch_size == 2
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("invalid", [0, -1, -1024])
+def test_set_batch_size_rejects_non_positive(tiny_bin: Path, invalid: int) -> None:
+    """Plan §B1 invariant: ``batch_size`` is the per-call micro-batch
+    count that feeds ``TrainLoop._batch_iter``. A zero or negative value
+    would silently produce empty batches. Reject eagerly at the setter
+    so callers fail at the policy boundary, not deep inside the loop."""
+
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+
+    with pytest.raises(ValueError):
+        corpus.set_batch_size(invalid)
+
+
+@pytest.mark.unit
+def test_close_releases_mmap_and_is_idempotent(tiny_bin: Path) -> None:
+    """Audit fix-forward (task 2): close() must release the underlying mmap + its file
+    descriptor, not wait for GC. Idempotent."""
+    corpus = MemmapCorpus(tiny_bin, vocab_size=256)
+    mm = corpus._arr._mmap                      # the mmap owning the fd
+    assert not mm.closed
+    corpus.close()
+    assert mm.closed, "close() must release the mmap (and its file descriptor)"
+    corpus.close()                              # idempotent -- no raise
+
+
+@pytest.mark.unit
+def test_context_manager_closes_on_exit(tiny_bin: Path) -> None:
+    with MemmapCorpus(tiny_bin, vocab_size=256) as corpus:
+        mm = corpus._arr._mmap
+        assert not mm.closed
+    assert mm.closed, "__exit__ must close the mmap"

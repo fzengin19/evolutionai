@@ -1,0 +1,17 @@
+{
+  "arm": "A2",
+  "tok": "rebuild",
+  "seq": 256,
+  "mb": 8,
+  "ac": 4,
+  "n_params_M": 16.42,
+  "steps": 12207,
+  "tokens_M": 100.0,
+  "train_time_s": 3029.7,
+  "train_loss": 4.1399,
+  "val_loss": 4.1179,
+  "grammar_pairs": 0.6667,
+  "turblimp": 0.7788,
+  "blimp": 0.6351,
+  "kisi_uyumu": 0.5
+}

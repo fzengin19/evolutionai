@@ -1,0 +1,88 @@
+{
+  "git_head": "e45a403ebd27f73d4414896d0956928cab652741",
+  "runs": {
+    "runs/base/scale_5": {
+      "val_events": 65,
+      "tokens_span": [
+        32768000,
+        2129920000
+      ],
+      "val_loss_span": [
+        4.545765972137451,
+        3.4354969203472137
+      ],
+      "shipped_rule_fired": 0,
+      "condition_true_counts": {
+        "cond_val_flat": {
+          "true": 0,
+          "of": 65
+        },
+        "cond_min_tokens": {
+          "true": 18,
+          "of": 65
+        },
+        "cond_grad_balanced": {
+          "true": 56,
+          "of": 65
+        }
+      },
+      "last_sma_improvement": 0.005696034127582652,
+      "slope_detector_first_fire_by_threshold": {
+        "1e-05": null,
+        "0.0001": null,
+        "0.001": {
+          "first_fire_at_val_event": 47,
+          "step": 48000,
+          "tokens": 1572864000,
+          "val_loss": 3.4509461522102356
+        },
+        "0.01": {
+          "first_fire_at_val_event": 14,
+          "step": 15000,
+          "tokens": 491520000,
+          "val_loss": 3.563443571329117
+        },
+        "0.1": {
+          "first_fire_at_val_event": 5,
+          "step": 6000,
+          "tokens": 196608000,
+          "val_loss": 3.7414433300495147
+        }
+      }
+    },
+    "runs/base/main": {
+      "val_events": 3,
+      "tokens_span": [
+        32768000,
+        98304000
+      ],
+      "val_loss_span": [
+        4.46686292886734,
+        3.895691841840744
+      ],
+      "shipped_rule_fired": 0,
+      "condition_true_counts": {
+        "cond_val_flat": {
+          "true": 0,
+          "of": 3
+        },
+        "cond_min_tokens": {
+          "true": 0,
+          "of": 3
+        },
+        "cond_grad_balanced": {
+          "true": 0,
+          "of": 3
+        }
+      },
+      "last_sma_improvement": null,
+      "slope_detector_first_fire_by_threshold": {
+        "1e-05": null,
+        "0.0001": null,
+        "0.001": null,
+        "0.01": null,
+        "0.1": null
+      }
+    }
+  }
+}

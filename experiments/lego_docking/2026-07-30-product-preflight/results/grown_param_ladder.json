@@ -1,0 +1,75 @@
+{
+  "purpose": "real param ladder along ACTUAL growth events (not a same-depth base)",
+  "git_head": "954957ed45619f6cb88fba100bc9ae47ce8d819a",
+  "device": "NVIDIA GeForce RTX 5060 Ti",
+  "start_layers": 10,
+  "recipe_cycle": [
+    "cold",
+    "warm"
+  ],
+  "gate_init_note": "MaskedBlock(learnable_gate=True) commits the gate at gate_init=1e-4 -- function-preserving BY TOLERANCE, not byte-exact. See evolutionai/model/wrappers/masked_block.py:92,125-129.",
+  "ladder": [
+    {
+      "event": 0,
+      "preset": null,
+      "n_blocks": 10,
+      "param_count": 38448255
+    },
+    {
+      "event": 1,
+      "preset": "A_seq",
+      "inner_layers": 2,
+      "n_blocks": 11,
+      "lego_params": 6231681,
+      "param_count": 44679936
+    },
+    {
+      "event": 2,
+      "preset": "B_ctx",
+      "inner_layers": 2,
+      "n_blocks": 12,
+      "lego_params": 6624129,
+      "param_count": 51304065
+    },
+    {
+      "event": 3,
+      "preset": "A_seq",
+      "inner_layers": 2,
+      "n_blocks": 13,
+      "lego_params": 6231681,
+      "param_count": 57535746
+    },
+    {
+      "event": 4,
+      "preset": "B_ctx",
+      "inner_layers": 2,
+      "n_blocks": 14,
+      "lego_params": 6624129,
+      "param_count": 64159875
+    },
+    {
+      "event": 5,
+      "preset": "A_seq",
+      "inner_layers": 2,
+      "n_blocks": 15,
+      "lego_params": 6231681,
+      "param_count": 70391556
+    },
+    {
+      "event": 6,
+      "preset": "B_ctx",
+      "inner_layers": 2,
+      "n_blocks": 16,
+      "lego_params": 6624129,
+      "param_count": 77015685
+    },
+    {
+      "event": 7,
+      "preset": "A_seq",
+      "inner_layers": 2,
+      "n_blocks": 17,
+      "lego_params": 6231681,
+      "param_count": 83247366
+    }
+  ]
+}

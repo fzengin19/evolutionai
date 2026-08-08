@@ -1,0 +1,69 @@
+{
+  "base_checkpoint_path": "runs/base/scale_1/checkpoints/ckpt_step_0000007914.pt",
+  "environment_inputs": [
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/autonomous_data_loop.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/campaign_schema.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/causal_protocol.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/causal_splits.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/continuation_runner.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/inject.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/metrics.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/paired_outcome_contract.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/post_integration_runner.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/promotion_policy.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/probe.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/random_legos.py",
+    "experiments/growth_surrogate/2026-07-06-probe-discrimination/code/resumable_probe_checkpoint.py"
+  ],
+  "protocol": {
+    "admission_min_ci_lower_bound": 0.0,
+    "backpressure_policy": "pause_at_atomic_record",
+    "base_checkpoint_sha256": "0c5ae279244f14d15e8d467e3bd071495b290caef833f4f4c4fbe88a1230256a",
+    "calibration_fraction": 0.15,
+    "checkpoint_max_bytes": 2147483648,
+    "control_failure_status": "control_failed_censored",
+    "control_max_attempts": 1,
+    "control_mode": "continued_base",
+    "control_training_steps": 1000,
+    "environment_hash": "45338fd85dc75a4e83467a28cb8d70efdb0aa68cef7691f5e22bdb8c8fede3c4",
+    "evaluation_batch_count": 40,
+    "evaluation_stream_id": "checkpoint_fixed_val_stream",
+    "holdout_fraction": 0.15,
+    "n3000_fraction": 0.5,
+    "n3000_strata": [
+      [
+        "finite_tail",
+        0.25
+      ],
+      [
+        "top_finite",
+        0.25
+      ],
+      [
+        "bottom_finite",
+        0.25
+      ],
+      [
+        "random_finite",
+        0.25
+      ]
+    ],
+    "post_integration_window_steps": 1000,
+    "primary_admission_metric": "utility_quality_delta",
+    "protocol_id": "scale_1_growth_vs_continued_base_20260718",
+    "review_interval_completed_candidates": 100,
+    "scale_path_id": "scale_1",
+    "schema_version": 7,
+    "source_min_horizon": 400,
+    "split_manifest_hash": "8cbf6d87b4cc35496ad62aeaf521fb1e804a9708ced82151d9626a12ba171180",
+    "storage_max_bytes": 549755813888,
+    "train_fraction": 0.7,
+    "training_batch_size": 128
+  },
+  "protocol_contract_version": 1,
+  "protocol_hash": "2a9bdeed99459538334538ab0b6097bbc93aea9ff9997151df1622e96b088e94",
+  "split_manifest": {
+    "contract": "causal_splits.py",
+    "hash": "8cbf6d87b4cc35496ad62aeaf521fb1e804a9708ced82151d9626a12ba171180"
+  }
+}

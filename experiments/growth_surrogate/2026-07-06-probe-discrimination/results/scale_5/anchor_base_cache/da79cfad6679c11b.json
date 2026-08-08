@@ -1,0 +1,18 @@
+{
+  "anchor_plan_id": "fixed_val_first8",
+  "anchor_plan_version": "1",
+  "anchor_schema_version": "anchor_observation_1",
+  "anchor_fingerprint": "dbdc440ef4e5cd0c33c344714ada887f65f8a9f5700fe7e63c130bb3a767dd97",
+  "base_checkpoint_sha256": "da79cfad6679c11b418a8ff65944f07b0f075ae61377dbbde63a0f5754064307",
+  "n_anchors": 8,
+  "base_losses": [
+    3.319716215133667,
+    3.6417012214660645,
+    3.320838212966919,
+    3.230172872543335,
+    3.2582364082336426,
+    3.409879684448242,
+    3.5374197959899902,
+    3.3018174171447754
+  ]
+}

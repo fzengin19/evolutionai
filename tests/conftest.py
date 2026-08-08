@@ -1,47 +1,46 @@
-"""Shared pytest fixtures and env setup.
+"""Pytest configuration: shared fixtures and the strict-markers guard (plan §3.9-B)."""
 
-Loads .env so GPU tests run with the same env vars as `scripts/serve.py`.
-Adds project root to sys.path so `mind.*` is importable from anywhere.
-"""
 from __future__ import annotations
 
-import os
-import sys
 from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+ALLOWED_MARKERS = frozenset({"unit", "integration", "properties", "e2e"})
 
 
-def _load_dotenv() -> None:
-    env_path = ROOT / ".env"
-    if not env_path.exists():
-        return
-    for raw in env_path.read_text().splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, val = line.partition("=")
-        key = key.strip()
-        val = val.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = val
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Fail on unknown markers and auto-mark untagged tests as ``unit``."""
+    for item in items:
+        existing = {m.name for m in item.iter_markers()}
+        unknown = existing - ALLOWED_MARKERS - {"parametrize", "skip", "xfail", "slow"}
+        if unknown:
+            raise pytest.UsageError(
+                f"Test {item.nodeid!r} uses forbidden marker(s) {sorted(unknown)!r}; "
+                f"allowed markers are {sorted(ALLOWED_MARKERS)}."
+            )
+        if not (existing & ALLOWED_MARKERS):
+            item.add_marker(pytest.mark.unit)
 
 
-_load_dotenv()
+@pytest.fixture
+def random_seed() -> int:
+    """Fixed RNG seed (42) used by determinism-sensitive tests."""
+    return 42
 
 
-def _gpu_available() -> bool:
+@pytest.fixture
+def device() -> str:
+    """Compute device string, defaulting to CPU when CUDA is unavailable."""
     try:
         import torch
-        return bool(torch.cuda.is_available())
-    except Exception:
-        return False
+
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        return "cpu"
 
 
-requires_gpu = pytest.mark.skipif(
-    not _gpu_available(), reason="GPU not available (set EVOL_TEST_DEVICE=cpu to force CPU)"
-)
+@pytest.fixture
+def tmp_path(tmp_path: Path) -> Path:
+    """Re-export pytest's built-in ``tmp_path`` for ergonomic imports."""
+    return tmp_path

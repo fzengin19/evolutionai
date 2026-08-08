@@ -1,0 +1,8 @@
+{
+  "version": "scale_1-calibration-ckpt_step_0000007914-N50",
+  "gate_delta_eps": 0.0007180061031337113,
+  "diverge_margin": 0.05,
+  "spike_bound": 2.9270189768262495e-05,
+  "dead_grad_floor": 7.584672673887448e-08,
+  "slope_min_effect": 0.001
+}

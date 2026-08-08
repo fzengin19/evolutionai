@@ -1,0 +1,13 @@
+{"cap": 0.003, "event": "arm_start", "first_batch_digest": "2e191c399b677d75", "micro_batch": 31, "optimizer": "da_normuon", "param_count": 39999220, "r0": 0.0001, "steps": 1091}
+{"eta_k": 0.0001419657055521384, "event": "scale", "k": 10.0, "loss": 9.796993255615234, "rbar": 0.0004489349666982889, "step": 10}
+{"eta_k": 0.00039483222644776106, "event": "scale", "k": 20.0, "loss": 8.935673713684082, "rbar": 0.001765743363648653, "step": 20}
+{"eta_k": 0.0007419240428134799, "event": "scale", "k": 30.0, "loss": 8.21070671081543, "rbar": 0.0040636854246258736, "step": 30}
+{"eta_k": 0.0011094496585428715, "event": "scale", "k": 40.0, "loss": 7.926040172576904, "rbar": 0.007016776129603386, "step": 40}
+{"eta_k": 0.0015528146177530289, "event": "scale", "k": 50.0, "loss": 7.9127044677734375, "rbar": 0.01098005659878254, "step": 50}
+{"eta_k": 0.002089745132252574, "event": "scale", "k": 60.0, "loss": 8.194485664367676, "rbar": 0.016187096014618874, "step": 60}
+{"eta_k": 0.0028301465790718794, "event": "scale", "k": 70.0, "loss": 9.366528511047363, "rbar": 0.023678705096244812, "step": 70}
+{"eta_k": 0.003000000026077032, "event": "scale", "k": 72.0, "loss": 0.0, "rbar": 0.025719959288835526, "step": 80}
+{"eta_k": 0.003000000026077032, "event": "scale", "k": 72.0, "loss": 0.0, "rbar": 0.025719959288835526, "step": 90}
+{"eta_k": 0.003000000026077032, "event": "scale", "k": 72.0, "loss": 0.0, "rbar": 0.025719959288835526, "step": 100}
+{"elapsed_s": 609.7, "eta_k": 0.003000000026077032, "event": "val", "k": 72.0, "rbar": 0.025719959288835526, "step": 200, "val_loss": NaN}
+{"event": "arm_done", "final_val": null, "first_batch_digest": "2e191c399b677d75", "first_val": null, "note": "diverged: DA feedback loop (distance grows -> eta grows) passed the stability edge; loss rose from step ~60 (eta 2.1e-3), NaN at step 72, eta pinned at cap 3e-3; killed", "optimizer": "da_normuon", "steps": 1091, "steps_used": 72, "valid": false}

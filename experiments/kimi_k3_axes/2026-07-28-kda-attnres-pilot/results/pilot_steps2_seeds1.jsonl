@@ -1,0 +1,4 @@
+{"arm": "hybrid_gdn", "seed": 0, "dev_ce": 9.976946592330933, "params": 13783192, "wall_s": 44.6}
+{"arm": "hybrid_kda", "seed": 0, "dev_ce": 10.106041510899862, "params": 13880716, "wall_s": 84.6}
+{"arm": "gdn_attnres", "seed": 0, "dev_ce": 9.976978699366251, "params": 13789348, "wall_s": 0.1}
+{"arm": "gdn_multiskip", "seed": 0, "dev_ce": 9.89914039770762, "params": 14572696, "wall_s": 0.1}

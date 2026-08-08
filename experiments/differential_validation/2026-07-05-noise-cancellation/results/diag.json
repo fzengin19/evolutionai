@@ -1,0 +1,58 @@
+[
+ {
+  "seq_len": 128,
+  "kind": "softmax",
+  "lambda_init": 0.0,
+  "steps": 3600,
+  "acc": 0.983203125
+ },
+ {
+  "seq_len": 128,
+  "kind": "differential",
+  "lambda_init": 0.8,
+  "steps": 3600,
+  "acc": 0.976171875
+ },
+ {
+  "seq_len": 128,
+  "kind": "differential",
+  "lambda_init": 0.5,
+  "steps": 3600,
+  "acc": 0.983203125
+ },
+ {
+  "seq_len": 128,
+  "kind": "differential",
+  "lambda_init": 0.0,
+  "steps": 3600,
+  "acc": 0.980078125
+ },
+ {
+  "seq_len": 256,
+  "kind": "softmax",
+  "lambda_init": 0.0,
+  "steps": 3600,
+  "acc": 0.98125
+ },
+ {
+  "seq_len": 256,
+  "kind": "differential",
+  "lambda_init": 0.8,
+  "steps": 3600,
+  "acc": 0.8328125
+ },
+ {
+  "seq_len": 256,
+  "kind": "differential",
+  "lambda_init": 0.5,
+  "steps": 3600,
+  "acc": 0.961328125
+ },
+ {
+  "seq_len": 256,
+  "kind": "differential",
+  "lambda_init": 0.0,
+  "steps": 3600,
+  "acc": 0.33125
+ }
+]

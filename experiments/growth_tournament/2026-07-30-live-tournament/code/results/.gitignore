@@ -1,0 +1,4 @@
+# Test kosularinin uretttigi gecici turnuva kayitlari -- depoya girmez.
+# GERCEK kosunun verisi deney kokundeki ../results/ altina yazilir
+# (experiments/<konu>/<tarih>-<slug>/results/, bkz. CLAUDE.md 3.9-A).
+*.jsonl

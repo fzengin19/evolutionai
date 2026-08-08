@@ -1,0 +1,59 @@
+{
+  "chosen": 0.02,
+  "diags": [
+    {
+      "L": 0.21665218472480774,
+      "R": 3.4478373527526855,
+      "beta": 0.02,
+      "brake_scale": 1.0,
+      "d": 0.13599136471748352,
+      "elapsed_s": 302.6,
+      "event": "arm_done",
+      "final_val": null,
+      "first_batch_digest": "2e191c399b677d75",
+      "first_val": null,
+      "k": 100.0,
+      "last_finite_loss": 9.828975677490234,
+      "n_bad_steps": 0,
+      "optimizer": "df_normuon",
+      "steps": 100,
+      "steps_used": 100
+    },
+    {
+      "L": 0.21665218472480774,
+      "R": 0.7800450921058655,
+      "beta": 0.05,
+      "brake_scale": 1.0,
+      "d": 0.053328823298215866,
+      "elapsed_s": 287.6,
+      "event": "arm_done",
+      "final_val": null,
+      "first_batch_digest": "2e191c399b677d75",
+      "first_val": null,
+      "k": 100.0,
+      "last_finite_loss": 10.044631958007812,
+      "n_bad_steps": 0,
+      "optimizer": "df_normuon",
+      "steps": 100,
+      "steps_used": 100
+    },
+    {
+      "L": 0.21665221452713013,
+      "R": 0.3708737790584564,
+      "beta": 0.1,
+      "brake_scale": 1.0,
+      "d": 0.024818776175379753,
+      "elapsed_s": 286.9,
+      "event": "arm_done",
+      "final_val": null,
+      "first_batch_digest": "2e191c399b677d75",
+      "first_val": null,
+      "k": 100.0,
+      "last_finite_loss": 10.117918968200684,
+      "n_bad_steps": 0,
+      "optimizer": "df_normuon",
+      "steps": 100,
+      "steps_used": 100
+    }
+  ]
+}

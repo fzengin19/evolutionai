@@ -1,0 +1,627 @@
+{
+  "best_signal": "gated_residual_gate_mean_ema",
+  "best_lag": 88.8,
+  "correlation": 0.19418205126054372,
+  "summary_stats": {
+    "linear_act_norm_ema": {
+      "mean_lag": 110.1,
+      "std_lag": 154.09377015311162,
+      "mean_correlation": 0.022720659213098748,
+      "std_correlation": 0.1432079572901898
+    },
+    "linear_act_mean_ema": {
+      "mean_lag": 112.4,
+      "std_lag": 91.16490552838849,
+      "mean_correlation": 0.12302608587836059,
+      "std_correlation": 0.134518479623227
+    },
+    "linear_grad_norm_ema": {
+      "mean_lag": 11.6,
+      "std_lag": 16.156732342896568,
+      "mean_correlation": -0.43210281156635516,
+      "std_correlation": 0.10139789053757955
+    },
+    "bilinear_act_norm_ema": {
+      "mean_lag": 92.4,
+      "std_lag": 148.2168681358502,
+      "mean_correlation": -0.16498298336229952,
+      "std_correlation": 0.15903455224447285
+    },
+    "bilinear_act_mean_ema": {
+      "mean_lag": 60.8,
+      "std_lag": 102.66917745847582,
+      "mean_correlation": -0.01255799615883329,
+      "std_correlation": 0.2144234549997469
+    },
+    "bilinear_grad_norm_ema": {
+      "mean_lag": 11.5,
+      "std_lag": 15.951488958714794,
+      "mean_correlation": -0.4070375550398908,
+      "std_correlation": 0.10150899323075625
+    },
+    "gated_residual_act_norm_ema": {
+      "mean_lag": 47.7,
+      "std_lag": 108.87428530190222,
+      "mean_correlation": -0.20386306249751002,
+      "std_correlation": 0.11973394523622517
+    },
+    "gated_residual_act_mean_ema": {
+      "mean_lag": 79.3,
+      "std_lag": 117.57469965940803,
+      "mean_correlation": 0.10626811764873008,
+      "std_correlation": 0.18069364376751704
+    },
+    "gated_residual_grad_norm_ema": {
+      "mean_lag": 15.3,
+      "std_lag": 22.23083444227859,
+      "mean_correlation": -0.40000303060727066,
+      "std_correlation": 0.09134384990942787
+    },
+    "output_act_norm_ema": {
+      "mean_lag": 7.6,
+      "std_lag": 5.083306010855534,
+      "mean_correlation": -0.23231307701014106,
+      "std_correlation": 0.09642825249923159
+    },
+    "output_act_mean_ema": {
+      "mean_lag": 177.9,
+      "std_lag": 127.84948181357639,
+      "mean_correlation": -0.03351496453724184,
+      "std_correlation": 0.23223241963735528
+    },
+    "output_grad_norm_ema": {
+      "mean_lag": 11.1,
+      "std_lag": 15.87734234687909,
+      "mean_correlation": -0.4039994756218103,
+      "std_correlation": 0.08604769240077743
+    },
+    "gated_residual_gate_mean_ema": {
+      "mean_lag": 88.8,
+      "std_lag": 122.39101274194931,
+      "mean_correlation": 0.19418205126054372,
+      "std_correlation": 0.16406981964591177
+    }
+  },
+  "raw_seeds": [
+    {
+      "linear_act_norm_ema": {
+        "lag": 33,
+        "correlation": 0.1687477831160304
+      },
+      "linear_act_mean_ema": {
+        "lag": 1,
+        "correlation": 0.23763618493013686
+      },
+      "linear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.43929047432779583
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 372,
+        "correlation": -0.26574390744669324
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 316,
+        "correlation": -0.19501392241778637
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.45445291954155614
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 372,
+        "correlation": -0.272464701547007
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 369,
+        "correlation": 0.15136201454707152
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.43561194388125346
+      },
+      "output_act_norm_ema": {
+        "lag": 3,
+        "correlation": -0.28809441429652005
+      },
+      "output_act_mean_ema": {
+        "lag": 374,
+        "correlation": -0.27159809869591045
+      },
+      "output_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.4681841812338255
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 399,
+        "correlation": 0.21100466639130444
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 0,
+        "correlation": 0.1544823675144911
+      },
+      "linear_act_mean_ema": {
+        "lag": 146,
+        "correlation": 0.1734130795669907
+      },
+      "linear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.39294016110962315
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 0,
+        "correlation": 0.11791691803639322
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 58,
+        "correlation": 0.18193032199175604
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.37231888652200446
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 0,
+        "correlation": 0.08634915049063611
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 28,
+        "correlation": -0.23999917694755132
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.40649859749302436
+      },
+      "output_act_norm_ema": {
+        "lag": 6,
+        "correlation": -0.17077759063376008
+      },
+      "output_act_mean_ema": {
+        "lag": 131,
+        "correlation": 0.2736230950890158
+      },
+      "output_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.383712978553801
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 234,
+        "correlation": 0.18923245113268747
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 16,
+        "correlation": -0.17465429655157982
+      },
+      "linear_act_mean_ema": {
+        "lag": 218,
+        "correlation": 0.26831867834195433
+      },
+      "linear_grad_norm_ema": {
+        "lag": 26,
+        "correlation": -0.28261628331873273
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 17,
+        "correlation": -0.19361581762964916
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 6,
+        "correlation": -0.16203701570030213
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 26,
+        "correlation": -0.28069615853480656
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 20,
+        "correlation": -0.19293786592484885
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 5,
+        "correlation": -0.23509085386760156
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 25,
+        "correlation": -0.2696203675834563
+      },
+      "output_act_norm_ema": {
+        "lag": 20,
+        "correlation": -0.16648398101815642
+      },
+      "output_act_mean_ema": {
+        "lag": 393,
+        "correlation": -0.19072572593446105
+      },
+      "output_grad_norm_ema": {
+        "lag": 25,
+        "correlation": -0.26654434302869473
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 2,
+        "correlation": 0.2619578949822667
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 17,
+        "correlation": -0.17461339854940044
+      },
+      "linear_act_mean_ema": {
+        "lag": 269,
+        "correlation": 0.21225538159557272
+      },
+      "linear_grad_norm_ema": {
+        "lag": 35,
+        "correlation": -0.4296455437082562
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 18,
+        "correlation": -0.36178950058532133
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 5,
+        "correlation": -0.3238608462050684
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 35,
+        "correlation": -0.4430926873377245
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 14,
+        "correlation": -0.4024122295885823
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 26,
+        "correlation": 0.26365158116042686
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 34,
+        "correlation": -0.4902556269575125
+      },
+      "output_act_norm_ema": {
+        "lag": 12,
+        "correlation": -0.441351954818841
+      },
+      "output_act_mean_ema": {
+        "lag": 12,
+        "correlation": -0.29989985659830076
+      },
+      "output_grad_norm_ema": {
+        "lag": 33,
+        "correlation": -0.4706908518499097
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 19,
+        "correlation": 0.33110111744660004
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 399,
+        "correlation": 0.12345104970296772
+      },
+      "linear_act_mean_ema": {
+        "lag": 146,
+        "correlation": 0.17729722771794626
+      },
+      "linear_grad_norm_ema": {
+        "lag": 0,
+        "correlation": -0.43356467079516003
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 398,
+        "correlation": 0.12609122099240272
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 197,
+        "correlation": 0.11345666880119323
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 0,
+        "correlation": -0.3805843382827789
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 0,
+        "correlation": -0.1364782127947746
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 237,
+        "correlation": 0.10908241230130439
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 0,
+        "correlation": -0.39622357464084046
+      },
+      "output_act_norm_ema": {
+        "lag": 3,
+        "correlation": -0.13059337085571535
+      },
+      "output_act_mean_ema": {
+        "lag": 235,
+        "correlation": -0.10724353855478926
+      },
+      "output_grad_norm_ema": {
+        "lag": 0,
+        "correlation": -0.4684246732855809
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 9,
+        "correlation": 0.2788108880317025
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 0,
+        "correlation": 0.12451556900475517
+      },
+      "linear_act_mean_ema": {
+        "lag": 128,
+        "correlation": 0.11577668538528148
+      },
+      "linear_grad_norm_ema": {
+        "lag": 5,
+        "correlation": -0.49233948254728455
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 8,
+        "correlation": -0.08432586167723907
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 0,
+        "correlation": 0.2530843178170536
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 5,
+        "correlation": -0.4808370271101416
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 5,
+        "correlation": -0.20905527299655127
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 0,
+        "correlation": 0.14607063018392627
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 12,
+        "correlation": -0.4346630416588378
+      },
+      "output_act_norm_ema": {
+        "lag": 4,
+        "correlation": -0.22503098279451372
+      },
+      "output_act_mean_ema": {
+        "lag": 211,
+        "correlation": -0.08607335168732935
+      },
+      "output_grad_norm_ema": {
+        "lag": 3,
+        "correlation": -0.4780597382902292
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 0,
+        "correlation": -0.28292522448186513
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 387,
+        "correlation": -0.12412837361374776
+      },
+      "linear_act_mean_ema": {
+        "lag": 173,
+        "correlation": -0.1190216917663406
+      },
+      "linear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.5389491505261448
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 17,
+        "correlation": -0.2851210383535136
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 14,
+        "correlation": -0.21744980432605351
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.4774274905357519
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 10,
+        "correlation": -0.26987245988119046
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 17,
+        "correlation": 0.2797549401104619
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.493547012871816
+      },
+      "output_act_norm_ema": {
+        "lag": 10,
+        "correlation": -0.24226474676527746
+      },
+      "output_act_mean_ema": {
+        "lag": 107,
+        "correlation": 0.21858073232261344
+      },
+      "output_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.47813691388316665
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 61,
+        "correlation": 0.27746386798655404
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 10,
+        "correlation": -0.1285434457585142
+      },
+      "linear_act_mean_ema": {
+        "lag": 14,
+        "correlation": -0.1386907316760222
+      },
+      "linear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.5652056990385379
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 9,
+        "correlation": -0.2793823696699127
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 9,
+        "correlation": 0.21321761526124022
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.5315662452137297
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 8,
+        "correlation": -0.27368452376085756
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 13,
+        "correlation": 0.19294933119193786
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 5,
+        "correlation": -0.4493887597697823
+      },
+      "output_act_norm_ema": {
+        "lag": 7,
+        "correlation": -0.35331749974081766
+      },
+      "output_act_mean_ema": {
+        "lag": 16,
+        "correlation": -0.3225923332834104
+      },
+      "output_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.3935411636036677
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 49,
+        "correlation": 0.20442863464712135
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 218,
+        "correlation": 0.10697005607197939
+      },
+      "linear_act_mean_ema": {
+        "lag": 14,
+        "correlation": 0.10426677942927014
+      },
+      "linear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.5132106763197538
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 0,
+        "correlation": -0.215393435778026
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 3,
+        "correlation": 0.2169092132161026
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.46988560995870193
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 2,
+        "correlation": -0.17167497403299925
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 81,
+        "correlation": 0.13645780570206292
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.43278893580273403
+      },
+      "output_act_norm_ema": {
+        "lag": 3,
+        "correlation": -0.162815640639068
+      },
+      "output_act_mean_ema": {
+        "lag": 227,
+        "correlation": 0.18510356904060846
+      },
+      "output_grad_norm_ema": {
+        "lag": 1,
+        "correlation": -0.4045628833044966
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 30,
+        "correlation": 0.24789329574450403
+      }
+    },
+    {
+      "linear_act_norm_ema": {
+        "lag": 21,
+        "correlation": 0.15097928119400592
+      },
+      "linear_act_mean_ema": {
+        "lag": 15,
+        "correlation": 0.19900926525881632
+      },
+      "linear_grad_norm_ema": {
+        "lag": 45,
+        "correlation": -0.23326597397226242
+      },
+      "bilinear_act_norm_ema": {
+        "lag": 85,
+        "correlation": -0.20846604151143605
+      },
+      "bilinear_act_mean_ema": {
+        "lag": 0,
+        "correlation": -0.20581651002646825
+      },
+      "bilinear_grad_norm_ema": {
+        "lag": 44,
+        "correlation": -0.1795141873617125
+      },
+      "gated_residual_act_norm_ema": {
+        "lag": 46,
+        "correlation": -0.1963995349389251
+      },
+      "gated_residual_act_mean_ema": {
+        "lag": 17,
+        "correlation": 0.2584424921052619
+      },
+      "gated_residual_grad_norm_ema": {
+        "lag": 73,
+        "correlation": -0.19143244541344967
+      },
+      "output_act_norm_ema": {
+        "lag": 8,
+        "correlation": -0.14240058853874082
+      },
+      "output_act_mean_ema": {
+        "lag": 73,
+        "correlation": 0.26567586292954515
+      },
+      "output_grad_norm_ema": {
+        "lag": 45,
+        "correlation": -0.22813702918473114
+      },
+      "gated_residual_gate_mean_ema": {
+        "lag": 85,
+        "correlation": 0.2228529207245615
+      }
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "purpose": "DO NOT MODIFY these assets. They are the frozen 57M reference the smaller-scale pilots (scale != 10) must never overwrite, prune, or resume into. The run directory was relocated by the operator for safekeeping.",
+  "reference_scale": 10,
+  "reference_scale_path_id": "scale_10",
+  "reference_arch": {
+    "dim": 448,
+    "n_layers": 16,
+    "n_heads": 7,
+    "head_dim": 64,
+    "ffn_mult": 3,
+    "factorized_emb_rank": 320,
+    "seq_len": 256
+  },
+  "reference_built_param_count": 57364307,
+  "reference_checkpoints": {
+    "ckpt_step_0000157204.pt": {
+      "path": "runs/base/main-backup-57m-5b-train/checkpoints/ckpt_step_0000157204.pt",
+      "exists": true,
+      "size_bytes": 1103087211,
+      "mtime": 1783363656,
+      "sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6"
+    },
+    "ckpt.pt": {
+      "path": "runs/base/main-backup-57m-5b-train/checkpoints/ckpt.pt",
+      "exists": true,
+      "size_bytes": 1103087211,
+      "mtime": 1783363656,
+      "sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6"
+    }
+  },
+  "reference_dataset": {
+    "path": "experiments/growth_surrogate/2026-07-06-probe-discrimination/results/autonomous_growth_dataset.jsonl",
+    "exists": true,
+    "size_bytes": 4834142,
+    "mtime": 1783430677,
+    "sha256": "aef05748beb4fa15f41305fd2ca3dd35188b6d43b598a52d66e8416d25702cea",
+    "row_count": 455
+  },
+  "pilot_scale": 1,
+  "pilot_scale_path_id": "scale_1",
+  "pilot_isolation": {
+    "run_dir": "runs/base/scale_1",
+    "dataset": "results/scale_1/dataset.jsonl",
+    "manifest": "results/scale_1/manifest.json",
+    "note": "a non-reference scale writes ONLY under runs/base/scale_<id> and results/scale_<id>/ -- never the relocated reference directory or autonomous_growth_dataset.jsonl."
+  }
+}

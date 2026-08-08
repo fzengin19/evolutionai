@@ -1,35 +1,81 @@
 # EvolutionAI
 
-Kuark-tabanlı evrimsel Türkçe SLM — sıfırdan, **AMD RX 6650 XT 8GB ROCm 7.2 FP16** üzerinde local eğitim.
+EvolutionAI is an evolutionary training system for language models. A population of candidate model variants is mutated, probed, and integrated across rounds under a tournament-style gate, allowing the architecture itself to grow over time. The framework is designed for reproducible research on mutation-driven curriculum growth.
 
-## Felsefe (Tek Cümle)
+## Architecture Overview
 
-Üç kuarktan 1024 hadron çıkar. Aşırı küçük bir seed (~4.20M param — embedding 3.34M + 4 blok 0.85M, tek tip kuark konfigürasyonu) beş bağımsız eksende mikro-evrimle, %100 bilişsel bütçeye sahip seçilim baskısı altında, biyolojiden teorik olarak daha verimli bir bilişsel sisteme dönüşür.
+The codebase is organised into 13 import layers (0 through 5 conceptually grouped). Lower layers expose interfaces and value objects; upper layers compose them. Concrete instantiation lives in exactly one place: `evolutionai/orchestration/wiring.py`. See `PLAN_EVOLUTIONAI_REBUILD.md` section 1 for the full map.
 
-**Tokenizer:** Mevcut Unigram tokenizer kullanılır (vocab=26112, `fzengin18/multrenizer` — yerel kopya `tokenizer/v2/`'de). Sıfırdan eğitilmez.
+| Layer | Package | Role |
+|-------|---------|------|
+| 0 | `evolutionai.core` | ABC contracts and value objects (frozen dataclasses). |
+| 0 | `evolutionai.config` | Injected configuration dataclasses; no business logic. |
+| 1 | `evolutionai.runtime` | Process-level runtime: seeding, devices, precision. |
+| 1 | `evolutionai.telemetry` | Logging, metrics, experiment observation. |
+| 2 | `evolutionai.model` | Model definitions and parameter containers. |
+| 2 | `evolutionai.mutation` | Mutation operators, descriptors, transition rewire. |
+| 2 | `evolutionai.data` | Corpus, tokenizer, sampling, dataloaders. |
+| 2 | `evolutionai.signals` | Probe and detector contracts. |
+| 3 | `evolutionai.training` | Optimizer, scheduler, step loop primitives. |
+| 3 | `evolutionai.evolution` | Tournament, triage, integration strategies. |
+| 4 | `evolutionai.orchestration` | Composition root: `wiring.py` only. |
+| 4 | `evolutionai.inference` | Generation, evaluation, scoring. |
+| 4 | `evolutionai.serving` | HTTP and CLI surface. |
 
-## Bu Klasörde Ne Var?
+Note: layers 0 through 4 map to architectural groups; groups 5 (orchestration, inference, serving) all share the same concrete-impl tier per plan §1.
 
-- **`MIND_V2_MASTER_PLAN.md`** — tek canonical karar dokümanı. Başka her şey buradan türer. Önce bunu sonuna kadar oku.
-- **`docs/research/`** — her faza başlamadan önce literatür ve karar damıtma alanı.
-- **`docs/specs/`** — faz sırasında/sonrasında yazılan damıtılmış teknik spec.
-- **`docs/archive/`** — eski Variant D projesinden ilham/referans (read-only).
-- **`mind/`** — runtime kodun ana paketi (şu an iskelet, fazlarda doldurulur).
-- **`scripts/`** — CLI tek-seferlik araçlar.
-- **`tests/`** — unit / integration / smoke test piramidi.
-- **`data/`, `tokenizer/`, `checkpoints/`, `logs/`** — runtime çıktıları (data/checkpoints/logs gitignore).
+The dependency direction is strictly upward: a package may import from any layer below it and never from a layer above.
 
-## Başlangıç Akışı
+## Quick Commands
 
-1. **Master planı oku.** Özellikle §1-§4 (felsefe, donanım, V0), §11 (klasör yapısı) ve §12 (faz sırası).
-2. **Faz 0: Ortam kurulumu.** `MIND_V2_MASTER_PLAN.md §3`'teki 10 adımı uygula: ROCm 7.2 kurulumu, venv, PyTorch ROCm wheel, smoke test, `.env`.
-3. **Faz 1+ başlangıcında** önce `docs/research/fazNN_*.md` yazılır — literatür, alternatifler, karar damıtması. Karar netleşince master plan güncellenir (gerekirse), sonra implement edilir.
-4. **Lansman blokeri:** Faz 0-6 tamamlanınca V0 + ilk tournament çalışır.
+```bash
+# Install the package in editable mode with all development dependencies.
+pip install -e ".[dev]"
 
-## Donanım Notu
+# Run the full test suite (unit, integration, properties, e2e).
+pytest
 
-8 GB VRAM kısıtlama değil, **A3 ada-evrimi felsefesini gerçek kılan basınçtır**. Bu projenin amacı "büyük model eğitmek" değil, evrim mekanizmasının kendisini test etmektir.
+# Run the type checker.
+mypy evolutionai
 
-## Lisans
+# Lint and auto-format.
+ruff check .
+ruff format .
 
-Karar henüz verilmedi (bkz. `MIND_V2_MASTER_PLAN.md §16.3`).
+# Verify the import-direction and forbidden-import contracts.
+lint-imports
+
+# Run every pre-commit hook against the whole tree.
+pre-commit run --all-files
+```
+
+## Directory Map
+
+```
+evolutionai/         Source package, organised by import layer.
+experiments/         Research playground; cannot import from evolutionai.
+tests/               Test tree (unit, integration, properties, e2e, architecture).
+scripts/             Standalone tooling (naming-lint, AST checks).
+_archive/            Read-only history of the previous implementation.
+PLAN_EVOLUTIONAI_REBUILD.md   Authoritative plan; the single source of truth.
+AGENTS.md            Working rules for the AI agent.
+pyproject.toml       Build, dependencies, tool configuration.
+.pre-commit-config.yaml  Pre-commit hooks.
+.env.example         Template for local environment variables.
+```
+
+## Mechanical Enforcement (Plan section 3.9)
+
+The architecture is enforced by machine-checkable rules, not by convention:
+
+- `import-linter` blocks reverse imports from `evolutionai` to `experiments` and pins the layering direction.
+- `tests/architecture/test_layering.py` performs AST analysis to confirm that concrete classes are instantiated only inside `evolutionai/orchestration/wiring.py`.
+- `scripts/check_naming.py` (run as the `naming-lint` pre-commit hook) bans reserved names (`inline`, `smoke`, `full_cold`, `full_warm`, `V0` through `V3`, `final`, `v2`) and non-English characters in code, comments, and documentation.
+- Test markers are restricted to `unit`, `integration`, `properties`, and `e2e`; `pytest --strict-markers` rejects anything else.
+- `ruff` enforces tidy imports (no relative imports) and a curated rule set.
+
+No phase is considered complete while any of these checks is red.
+
+## Status
+
+Phase 0 skeleton. The package layout, build configuration, linting pipeline, and mechanical enforcement wiring are in place. Subsequent phases introduce the contracts in `evolutionai/core/`, the composition root, and the step loop. See `PLAN_EVOLUTIONAI_REBUILD.md` section 6 for the phase plan and section 7 for the per-phase workflow.

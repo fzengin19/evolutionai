@@ -1,0 +1,3 @@
+{"batch_size": 4, "data_dir": "data", "dev_path": "data/dev.bin", "device": "cuda", "embed_policy": "adam_route", "event": "start", "grow_steps": 10, "initial_n_blocks": 4, "optimizer": "sf_normuon", "preset": "cold", "rounds": 1, "seq_len": 2048, "train_path": "data/data.bin", "val_steps": 4, "vocab_size": 26112, "warm_steps": 20}
+{"event": "checkpoint", "path": "/home/cachyos/projects/evolutionai/experiments/growth_paradigm/2026-06-29-pareto/results/grow_ckpt/run_state.pkl"}
+{"commits": 0, "elapsed_sec": 4.752349900001718, "event": "done", "final_block_count": 4, "final_loss": 9.98244857788086, "peak_vram_mb": 2841.6, "rollbacks": 0, "state": "DONE", "val_evals": 0, "val_first": null, "val_last": null, "warm_steps": 20}

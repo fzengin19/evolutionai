@@ -1,0 +1,135 @@
+{
+  "continue_control": {
+    "params_total": 57364307,
+    "added_params": 0,
+    "steps_timed": 30,
+    "warmup_steps_used": 10,
+    "closing_loss": 3.4618,
+    "train_step_time_s": 0.6348,
+    "train_tokens_per_sec": 51623,
+    "train_peak_vram_mb": 4757,
+    "adapter": {
+      "arm": "continue_control",
+      "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+      "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+      "parent_step": 157204,
+      "migration_id": null,
+      "optimizer_param_count": 57364307
+    },
+    "prefill_batch": {
+      "batch_size": 32,
+      "seq_len": 256,
+      "n_batches": 20
+    },
+    "forward_soft_s": 0.0211
+  },
+  "dynamic_exit": {
+    "params_total": 57365205,
+    "added_params": 898,
+    "steps_timed": 30,
+    "warmup_steps_used": 10,
+    "closing_loss": 3.4698,
+    "train_step_time_s": 1.6793,
+    "train_tokens_per_sec": 19513,
+    "train_peak_vram_mb": 9793,
+    "adapter": {
+      "arm": "dynamic_exit",
+      "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+      "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+      "parent_step": 157204,
+      "migration_id": "macro-stages-2026-07-08-stem4-a4-b4-syn4",
+      "stage_spans": {
+        "stem": [
+          0,
+          4
+        ],
+        "stage_a": [
+          4,
+          8
+        ],
+        "stage_b": [
+          8,
+          12
+        ],
+        "synthesis": [
+          12,
+          16
+        ]
+      },
+      "max_total_passes": 3,
+      "hard_continue_threshold": 0.5,
+      "added_param_count": 898,
+      "added_groups": [
+        {
+          "ndim": 2,
+          "n_params": 2,
+          "weight_decay": 0.05,
+          "warmup": 200
+        },
+        {
+          "ndim": 1,
+          "n_params": 2,
+          "weight_decay": 0.0,
+          "warmup": 200
+        }
+      ],
+      "total_groups": 4,
+      "ponder_lambda": 0.02,
+      "extra_macs_per_token_at_max_recurrence": 41746432,
+      "optimizer_param_count": 57365205
+    },
+    "prefill_batch": {
+      "batch_size": 32,
+      "seq_len": 256,
+      "n_batches": 20
+    },
+    "forward_soft_s": 0.046,
+    "forward_hard_allhalt_s": 0.0244,
+    "hard_allhalt_counters": {
+      "stage_a": {
+        "pass_samples": [
+          184,
+          0,
+          0
+        ],
+        "sample_block_execs": 736,
+        "block_invocations": 92
+      },
+      "stage_b": {
+        "pass_samples": [
+          184,
+          0,
+          0
+        ],
+        "sample_block_execs": 736,
+        "block_invocations": 92
+      }
+    },
+    "forward_hard_allcontinue_s": 0.0469,
+    "hard_allcontinue_counters": {
+      "stage_a": {
+        "pass_samples": [
+          184,
+          184,
+          184
+        ],
+        "sample_block_execs": 2208,
+        "block_invocations": 276
+      },
+      "stage_b": {
+        "pass_samples": [
+          184,
+          184,
+          184
+        ],
+        "sample_block_execs": 2208,
+        "block_invocations": 276
+      }
+    }
+  },
+  "calibration": {
+    "training_surrogate_extra_step_time_s": 1.0445,
+    "training_surrogate_overhead_frac": 1.6454,
+    "note": "each arm measured in a fresh process; the soft dense surrogate pays the maximum recurrence cost by design -- hard-inference costs are the forward_* entries"
+  }
+}

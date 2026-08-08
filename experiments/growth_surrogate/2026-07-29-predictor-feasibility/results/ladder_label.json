@@ -1,0 +1,35 @@
+{
+  "total_probe_rows_on_disk": 14193,
+  "note": "nothing deleted; census of 6 sources",
+  "ladder_label": {
+    "scale_1_N50_to_N125": {
+      "pairs": 2046,
+      "xgb_all_r2": 0.828,
+      "xgb_all_spearman": 0.912,
+      "probe_only_spearman": 0.91,
+      "trivial_params": 0.171,
+      "trivial_n50_drop": 0.741,
+      "size_controlled_spearman": 0.964,
+      "size_controlled_p": 0.0
+    },
+    "scale_1_N50_to_N400": {
+      "pairs": 470,
+      "xgb_all_r2": -0.44,
+      "xgb_all_spearman": 0.276,
+      "trivial_params": 0.134,
+      "trivial_n50_drop": 0.552,
+      "size_controlled_spearman": 0.465,
+      "size_controlled_p": 0.0
+    },
+    "scale_5_N50_to_N125": {
+      "pairs": 409,
+      "xgb_all_r2": 0.937,
+      "xgb_all_spearman": 0.952,
+      "trivial_params": 0.371,
+      "trivial_n50_drop": 0.9,
+      "size_controlled_spearman": 0.96,
+      "size_controlled_p": 0.0
+    }
+  },
+  "caveat": "N=125 row continues the SAME run from N=50, so part of the skill is persistence, not prediction; the N50->N400 contrast is the honest one and it degrades badly (xgb 0.276 loses to the single-feature baseline 0.552)."
+}

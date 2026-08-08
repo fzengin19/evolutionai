@@ -1,0 +1,19 @@
+{
+  "target_tokens": 20000000,
+  "rows": [
+    {
+      "seed": 0,
+      "compared_tokens": 20054016,
+      "control_val_loss": 3.255143219232559,
+      "forced_val_loss": 5.38611934185028,
+      "control_loss_drop": -0.00022813081741324126,
+      "forced_loss_drop": -2.1312042534351345,
+      "forced_advantage_in_loss_drop": -2.1309761226177213,
+      "control_wall_s": 441.4,
+      "forced_wall_s": 546.9,
+      "forced_to_control_wall_ratio": 1.2390122338015406
+    }
+  ],
+  "positive_for_all_seeds": false,
+  "decision": "PARK"
+}

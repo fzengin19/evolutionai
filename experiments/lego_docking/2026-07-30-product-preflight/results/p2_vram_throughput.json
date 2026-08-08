@@ -1,0 +1,210 @@
+{
+  "git_head": "4be8cf2be57e607f227d4030c0b64454c831933b",
+  "device": "NVIDIA GeForce RTX 5060 Ti",
+  "config": {
+    "start_layers": 10,
+    "micro_batch": 128,
+    "seq_len": 256,
+    "trainable_window_blocks": 2,
+    "warmup_steps": 2,
+    "timed_steps": 5
+  },
+  "note_synthetic_tokens": "Random token ids: VRAM and throughput do not depend on token VALUES.",
+  "note_window_semantics": "trainable_window_blocks counts entries in net.blocks. One growth event appends ONE entry (a Lego holding TWO inner layers), so a window of 2 covers the newborn Lego AND the previous one -- it is NOT 'exactly the newborn pair'.",
+  "ladder": [
+    {
+      "events": 0,
+      "status": "ok",
+      "n_blocks": 10,
+      "total_params": 38448255,
+      "trainable_params": 38448255,
+      "trainable_fraction": 1.0,
+      "frozen_prefix_blocks": 0,
+      "peak_vram_alloc_gb": 11.975868701934814,
+      "peak_vram_reserved_gb": 13.470703125,
+      "tokens_per_s": 50037.235473071465,
+      "s_per_step": 0.3274361551972106,
+      "micro_batch": 64,
+      "micro_batch_requested": 128,
+      "backoff_trail": [
+        {
+          "micro_batch": 128,
+          "status": "OOM"
+        }
+      ],
+      "seq_len": 256
+    },
+    {
+      "events": 1,
+      "status": "ok",
+      "n_blocks": 11,
+      "total_params": 44679936,
+      "trainable_params": 19352577,
+      "trainable_fraction": 0.4331379749514413,
+      "frozen_prefix_blocks": 9,
+      "peak_vram_alloc_gb": 11.302366256713867,
+      "peak_vram_reserved_gb": 13.291015625,
+      "tokens_per_s": 24111.210552355147,
+      "s_per_step": 0.6795179347973317,
+      "micro_batch": 64,
+      "micro_batch_requested": 128,
+      "backoff_trail": [
+        {
+          "micro_batch": 128,
+          "status": "OOM"
+        }
+      ],
+      "seq_len": 256
+    },
+    {
+      "events": 2,
+      "status": "ok",
+      "n_blocks": 12,
+      "total_params": 51304065,
+      "trainable_params": 22964674,
+      "trainable_fraction": 0.44761899471318695,
+      "frozen_prefix_blocks": 10,
+      "peak_vram_alloc_gb": 12.119338989257812,
+      "peak_vram_reserved_gb": 13.9453125,
+      "tokens_per_s": 22983.106833719015,
+      "s_per_step": 0.7128714198013768,
+      "micro_batch": 64,
+      "micro_batch_requested": 128,
+      "backoff_trail": [
+        {
+          "micro_batch": 128,
+          "status": "OOM"
+        }
+      ],
+      "seq_len": 256
+    },
+    {
+      "events": 3,
+      "status": "ok",
+      "n_blocks": 13,
+      "total_params": 57535746,
+      "trainable_params": 22964674,
+      "trainable_fraction": 0.39913750314456686,
+      "frozen_prefix_blocks": 11,
+      "peak_vram_alloc_gb": 13.000622272491455,
+      "peak_vram_reserved_gb": 14.66015625,
+      "tokens_per_s": 14834.655890691121,
+      "s_per_step": 1.1044408526038751,
+      "micro_batch": 64,
+      "micro_batch_requested": 128,
+      "backoff_trail": [
+        {
+          "micro_batch": 128,
+          "status": "OOM"
+        }
+      ],
+      "seq_len": 256
+    },
+    {
+      "events": 4,
+      "status": "ok",
+      "n_blocks": 14,
+      "total_params": 64159875,
+      "trainable_params": 22964674,
+      "trainable_fraction": 0.3579289080597492,
+      "frozen_prefix_blocks": 12,
+      "peak_vram_alloc_gb": 13.637380123138428,
+      "peak_vram_reserved_gb": 14.607421875,
+      "tokens_per_s": 14477.271690787547,
+      "s_per_step": 1.13170494758524,
+      "micro_batch": 64,
+      "micro_batch_requested": 128,
+      "backoff_trail": [
+        {
+          "micro_batch": 128,
+          "status": "OOM"
+        }
+      ],
+      "seq_len": 256
+    },
+    {
+      "events": 5,
+      "status": "ok",
+      "n_blocks": 15,
+      "total_params": 70391556,
+      "trainable_params": 22964674,
+      "trainable_fraction": 0.326241886171688,
+      "frozen_prefix_blocks": 13,
+      "peak_vram_alloc_gb": 7.989699363708496,
+      "peak_vram_reserved_gb": 13.357421875,
+      "tokens_per_s": 12850.464343516433,
+      "s_per_step": 0.6374866916099563,
+      "micro_batch": 32,
+      "micro_batch_requested": 128,
+      "backoff_trail": [
+        {
+          "micro_batch": 128,
+          "status": "OOM"
+        },
+        {
+          "micro_batch": 64,
+          "status": "OOM"
+        }
+      ],
+      "seq_len": 256
+    },
+    {
+      "events": 6,
+      "status": "ok",
+      "n_blocks": 16,
+      "total_params": 77015685,
+      "trainable_params": 22964674,
+      "trainable_fraction": 0.29818177946479346,
+      "frozen_prefix_blocks": 14,
+      "peak_vram_alloc_gb": 8.330991268157959,
+      "peak_vram_reserved_gb": 14.11328125,
+      "tokens_per_s": 12664.003713581626,
+      "s_per_step": 0.6468728362116962,
+      "micro_batch": 32,
+      "micro_batch_requested": 128,
+      "backoff_trail": [
+        {
+          "micro_batch": 128,
+          "status": "OOM"
+        },
+        {
+          "micro_batch": 64,
+          "status": "OOM"
+        }
+      ],
+      "seq_len": 256
+    },
+    {
+      "events": 7,
+      "status": "ok",
+      "n_blocks": 17,
+      "total_params": 83247366,
+      "trainable_params": 22964674,
+      "trainable_fraction": 0.2758606680720685,
+      "frozen_prefix_blocks": 15,
+      "peak_vram_alloc_gb": 8.791225910186768,
+      "peak_vram_reserved_gb": 14.115234375,
+      "tokens_per_s": 10157.241545758268,
+      "s_per_step": 0.8065181834157557,
+      "micro_batch": 32,
+      "micro_batch_requested": 128,
+      "backoff_trail": [
+        {
+          "micro_batch": 128,
+          "status": "OOM"
+        },
+        {
+          "micro_batch": 64,
+          "status": "OOM"
+        }
+      ],
+      "seq_len": 256
+    }
+  ],
+  "calendar_estimate": {
+    "target_tokens": 20000000000,
+    "hours_at_slowest": 546.9551482582978,
+    "hours_at_fastest": 111.02842719089443
+  },
+  "max_events_fitting": 7
+}

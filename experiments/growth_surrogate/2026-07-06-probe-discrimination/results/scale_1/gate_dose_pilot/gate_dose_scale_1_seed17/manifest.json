@@ -1,0 +1,926 @@
+{
+  "pilot_id": "gate_dose_scale_1_seed17",
+  "seed": 17,
+  "candidate_ids": [
+    "rl_s17_deaa59441784e1ca",
+    "rl_s17_6e5e7c93533f72a7",
+    "rl_s17_1f0d8580f67c44dc",
+    "rl_s17_4fed7294ed20fb0d",
+    "rl_s17_28108dab9b8f23ca",
+    "rl_s17_f060d691eafe8e6b",
+    "rl_s17_1cbcbca62acfcaa1",
+    "rl_s17_f43caa247ecb5bf0",
+    "rl_s17_07fc2535c4699d15",
+    "rl_s17_47a473036ec0b021",
+    "rl_s17_699301bbfe7fa2a0",
+    "rl_s17_06a0048619c39857"
+  ],
+  "candidate_manifest_sha256": "0ae14ffe909ed11111e07725e63b109fef1f72fa14966a48577cd02bb9516de5",
+  "horizons": [
+    50,
+    400
+  ],
+  "policies": [
+    {
+      "policy_id": "current",
+      "gate_value": null
+    },
+    {
+      "policy_id": "gate_0p10",
+      "gate_value": 0.1
+    },
+    {
+      "policy_id": "gate_0p20",
+      "gate_value": 0.2
+    }
+  ],
+  "selection": "stable_sha256_before_outcomes",
+  "main_dataset_mutated": false,
+  "scale": 1,
+  "scale_path_id": "scale_1",
+  "candidate_records": [
+    {
+      "candidate_id": "rl_s17_deaa59441784e1ca",
+      "architecture_hash": "deaa59441784e1ca",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "deaa59441784e1ca",
+        "depth": 3,
+        "d_model": 192,
+        "attention_sequence": [
+          "mamba",
+          "sparse",
+          "gdn"
+        ],
+        "position_sequence": [
+          "nope",
+          "kerple",
+          "nope"
+        ],
+        "ffn_kind_sequence": [
+          "geglu",
+          "swiglu",
+          "vanilla"
+        ],
+        "ffn_hidden_mult_sequence": [
+          3.0,
+          2.0,
+          2.0
+        ],
+        "norm_sequence": [
+          "pre_rms",
+          "pre_rms",
+          "post_rms"
+        ],
+        "hyper_ports": [
+          5
+        ],
+        "trainable_param_count": 1297101
+      },
+      "lego_spec": {
+        "name": "rl_s17_deaa59441784e1ca",
+        "layers": [
+          {
+            "position": "nope",
+            "attention": "mamba",
+            "ffn": "geglu",
+            "norm": "pre_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 3.0
+          },
+          {
+            "position": "kerple",
+            "attention": "sparse",
+            "ffn": "swiglu",
+            "norm": "pre_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 2.0
+          },
+          {
+            "position": "nope",
+            "attention": "gdn",
+            "ffn": "vanilla",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 2.0
+          }
+        ],
+        "hyper_ports": [
+          5
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_6e5e7c93533f72a7",
+      "architecture_hash": "6e5e7c93533f72a7",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "6e5e7c93533f72a7",
+        "depth": 1,
+        "d_model": 192,
+        "attention_sequence": [
+          "gdn"
+        ],
+        "position_sequence": [
+          "nope"
+        ],
+        "ffn_kind_sequence": [
+          "vanilla"
+        ],
+        "ffn_hidden_mult_sequence": [
+          2.0
+        ],
+        "norm_sequence": [
+          "deep"
+        ],
+        "hyper_ports": [
+          6
+        ],
+        "trainable_param_count": 483783
+      },
+      "lego_spec": {
+        "name": "rl_s17_6e5e7c93533f72a7",
+        "layers": [
+          {
+            "position": "nope",
+            "attention": "gdn",
+            "ffn": "vanilla",
+            "norm": "deep",
+            "cross": "none",
+            "ffn_hidden_mult": 2.0
+          }
+        ],
+        "hyper_ports": [
+          6
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_1f0d8580f67c44dc",
+      "architecture_hash": "1f0d8580f67c44dc",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "1f0d8580f67c44dc",
+        "depth": 3,
+        "d_model": 192,
+        "attention_sequence": [
+          "softmax",
+          "differential",
+          "differential"
+        ],
+        "position_sequence": [
+          "latent",
+          "latent",
+          "latent"
+        ],
+        "ffn_kind_sequence": [
+          "swiglu",
+          "vanilla",
+          "swiglu"
+        ],
+        "ffn_hidden_mult_sequence": [
+          2.5,
+          3.0,
+          3.0
+        ],
+        "norm_sequence": [
+          "sandwich",
+          "sandwich",
+          "sandwich"
+        ],
+        "hyper_ports": [
+          2
+        ],
+        "trainable_param_count": 1421377
+      },
+      "lego_spec": {
+        "name": "rl_s17_1f0d8580f67c44dc",
+        "layers": [
+          {
+            "position": "latent",
+            "attention": "softmax",
+            "ffn": "swiglu",
+            "norm": "sandwich",
+            "cross": "none",
+            "ffn_hidden_mult": 2.5
+          },
+          {
+            "position": "latent",
+            "attention": "differential",
+            "ffn": "vanilla",
+            "norm": "sandwich",
+            "cross": "none",
+            "ffn_hidden_mult": 3.0
+          },
+          {
+            "position": "latent",
+            "attention": "differential",
+            "ffn": "swiglu",
+            "norm": "sandwich",
+            "cross": "none",
+            "ffn_hidden_mult": 3.0
+          }
+        ],
+        "hyper_ports": [
+          2
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_4fed7294ed20fb0d",
+      "architecture_hash": "4fed7294ed20fb0d",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "4fed7294ed20fb0d",
+        "depth": 2,
+        "d_model": 192,
+        "attention_sequence": [
+          "sparse",
+          "mamba"
+        ],
+        "position_sequence": [
+          "rope",
+          "nope"
+        ],
+        "ffn_kind_sequence": [
+          "swiglu",
+          "swiglu"
+        ],
+        "ffn_hidden_mult_sequence": [
+          3.0,
+          3.5
+        ],
+        "norm_sequence": [
+          "sandwich",
+          "post_rms"
+        ],
+        "hyper_ports": [
+          6
+        ],
+        "trainable_param_count": 1016257
+      },
+      "lego_spec": {
+        "name": "rl_s17_4fed7294ed20fb0d",
+        "layers": [
+          {
+            "position": "rope",
+            "attention": "sparse",
+            "ffn": "swiglu",
+            "norm": "sandwich",
+            "cross": "none",
+            "ffn_hidden_mult": 3.0
+          },
+          {
+            "position": "nope",
+            "attention": "mamba",
+            "ffn": "swiglu",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 3.5
+          }
+        ],
+        "hyper_ports": [
+          6
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_28108dab9b8f23ca",
+      "architecture_hash": "28108dab9b8f23ca",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "28108dab9b8f23ca",
+        "depth": 2,
+        "d_model": 192,
+        "attention_sequence": [
+          "mamba",
+          "mamba"
+        ],
+        "position_sequence": [
+          "nope",
+          "nope"
+        ],
+        "ffn_kind_sequence": [
+          "swiglu",
+          "geglu"
+        ],
+        "ffn_hidden_mult_sequence": [
+          2.0,
+          4.0
+        ],
+        "norm_sequence": [
+          "deep",
+          "post_rms"
+        ],
+        "hyper_ports": [
+          2,
+          5
+        ],
+        "trainable_param_count": 962689
+      },
+      "lego_spec": {
+        "name": "rl_s17_28108dab9b8f23ca",
+        "layers": [
+          {
+            "position": "nope",
+            "attention": "mamba",
+            "ffn": "swiglu",
+            "norm": "deep",
+            "cross": "none",
+            "ffn_hidden_mult": 2.0
+          },
+          {
+            "position": "nope",
+            "attention": "mamba",
+            "ffn": "geglu",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 4.0
+          }
+        ],
+        "hyper_ports": [
+          2,
+          5
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_f060d691eafe8e6b",
+      "architecture_hash": "f060d691eafe8e6b",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "f060d691eafe8e6b",
+        "depth": 1,
+        "d_model": 192,
+        "attention_sequence": [
+          "gdn"
+        ],
+        "position_sequence": [
+          "nope"
+        ],
+        "ffn_kind_sequence": [
+          "swiglu"
+        ],
+        "ffn_hidden_mult_sequence": [
+          3.5
+        ],
+        "norm_sequence": [
+          "post_rms"
+        ],
+        "hyper_ports": [
+          2,
+          5
+        ],
+        "trainable_param_count": 760263
+      },
+      "lego_spec": {
+        "name": "rl_s17_f060d691eafe8e6b",
+        "layers": [
+          {
+            "position": "nope",
+            "attention": "gdn",
+            "ffn": "swiglu",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 3.5
+          }
+        ],
+        "hyper_ports": [
+          2,
+          5
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_1cbcbca62acfcaa1",
+      "architecture_hash": "1cbcbca62acfcaa1",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "1cbcbca62acfcaa1",
+        "depth": 4,
+        "d_model": 192,
+        "attention_sequence": [
+          "gdn",
+          "sigmoid",
+          "softmax",
+          "sigmoid"
+        ],
+        "position_sequence": [
+          "nope",
+          "rope",
+          "kerple",
+          "kerple"
+        ],
+        "ffn_kind_sequence": [
+          "swiglu",
+          "vanilla",
+          "relu2_ffn",
+          "relu2_ffn"
+        ],
+        "ffn_hidden_mult_sequence": [
+          4.0,
+          3.0,
+          3.5,
+          2.0
+        ],
+        "norm_sequence": [
+          "pre_rms",
+          "post_rms",
+          "deep",
+          "deep"
+        ],
+        "hyper_ports": [
+          3,
+          6
+        ],
+        "trainable_param_count": 1885203
+      },
+      "lego_spec": {
+        "name": "rl_s17_1cbcbca62acfcaa1",
+        "layers": [
+          {
+            "position": "nope",
+            "attention": "gdn",
+            "ffn": "swiglu",
+            "norm": "pre_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 4.0
+          },
+          {
+            "position": "rope",
+            "attention": "sigmoid",
+            "ffn": "vanilla",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 3.0
+          },
+          {
+            "position": "kerple",
+            "attention": "softmax",
+            "ffn": "relu2_ffn",
+            "norm": "deep",
+            "cross": "none",
+            "ffn_hidden_mult": 3.5
+          },
+          {
+            "position": "kerple",
+            "attention": "sigmoid",
+            "ffn": "relu2_ffn",
+            "norm": "deep",
+            "cross": "none",
+            "ffn_hidden_mult": 2.0
+          }
+        ],
+        "hyper_ports": [
+          3,
+          6
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_f43caa247ecb5bf0",
+      "architecture_hash": "f43caa247ecb5bf0",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "f43caa247ecb5bf0",
+        "depth": 1,
+        "d_model": 192,
+        "attention_sequence": [
+          "mamba2"
+        ],
+        "position_sequence": [
+          "nope"
+        ],
+        "ffn_kind_sequence": [
+          "geglu"
+        ],
+        "ffn_hidden_mult_sequence": [
+          4.0
+        ],
+        "norm_sequence": [
+          "pre_rms"
+        ],
+        "hyper_ports": [
+          4
+        ],
+        "trainable_param_count": 667210
+      },
+      "lego_spec": {
+        "name": "rl_s17_f43caa247ecb5bf0",
+        "layers": [
+          {
+            "position": "nope",
+            "attention": "mamba2",
+            "ffn": "geglu",
+            "norm": "pre_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 4.0
+          }
+        ],
+        "hyper_ports": [
+          4
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_07fc2535c4699d15",
+      "architecture_hash": "07fc2535c4699d15",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "07fc2535c4699d15",
+        "depth": 1,
+        "d_model": 192,
+        "attention_sequence": [
+          "mamba2"
+        ],
+        "position_sequence": [
+          "nope"
+        ],
+        "ffn_kind_sequence": [
+          "vanilla"
+        ],
+        "ffn_hidden_mult_sequence": [
+          3.0
+        ],
+        "norm_sequence": [
+          "pre_rms"
+        ],
+        "hyper_ports": [
+          6
+        ],
+        "trainable_param_count": 446026
+      },
+      "lego_spec": {
+        "name": "rl_s17_07fc2535c4699d15",
+        "layers": [
+          {
+            "position": "nope",
+            "attention": "mamba2",
+            "ffn": "vanilla",
+            "norm": "pre_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 3.0
+          }
+        ],
+        "hyper_ports": [
+          6
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_47a473036ec0b021",
+      "architecture_hash": "47a473036ec0b021",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "47a473036ec0b021",
+        "depth": 4,
+        "d_model": 192,
+        "attention_sequence": [
+          "mamba",
+          "sparse",
+          "differential",
+          "differential"
+        ],
+        "position_sequence": [
+          "nope",
+          "kerple",
+          "latent",
+          "kerple"
+        ],
+        "ffn_kind_sequence": [
+          "relu2_ffn",
+          "swiglu",
+          "relu2_ffn",
+          "relu2_ffn"
+        ],
+        "ffn_hidden_mult_sequence": [
+          4.0,
+          4.0,
+          4.0,
+          2.0
+        ],
+        "norm_sequence": [
+          "pre_rms",
+          "post_rms",
+          "deep",
+          "deep"
+        ],
+        "hyper_ports": [
+          3,
+          5
+        ],
+        "trainable_param_count": 1846477
+      },
+      "lego_spec": {
+        "name": "rl_s17_47a473036ec0b021",
+        "layers": [
+          {
+            "position": "nope",
+            "attention": "mamba",
+            "ffn": "relu2_ffn",
+            "norm": "pre_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 4.0
+          },
+          {
+            "position": "kerple",
+            "attention": "sparse",
+            "ffn": "swiglu",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 4.0
+          },
+          {
+            "position": "latent",
+            "attention": "differential",
+            "ffn": "relu2_ffn",
+            "norm": "deep",
+            "cross": "none",
+            "ffn_hidden_mult": 4.0
+          },
+          {
+            "position": "kerple",
+            "attention": "differential",
+            "ffn": "relu2_ffn",
+            "norm": "deep",
+            "cross": "none",
+            "ffn_hidden_mult": 2.0
+          }
+        ],
+        "hyper_ports": [
+          3,
+          5
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_699301bbfe7fa2a0",
+      "architecture_hash": "699301bbfe7fa2a0",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "699301bbfe7fa2a0",
+        "depth": 4,
+        "d_model": 192,
+        "attention_sequence": [
+          "relu2",
+          "relu2",
+          "mamba2",
+          "differential"
+        ],
+        "position_sequence": [
+          "latent",
+          "rope",
+          "nope",
+          "kerple"
+        ],
+        "ffn_kind_sequence": [
+          "vanilla",
+          "swiglu",
+          "vanilla",
+          "swiglu"
+        ],
+        "ffn_hidden_mult_sequence": [
+          4.0,
+          3.5,
+          3.5,
+          2.5
+        ],
+        "norm_sequence": [
+          "post_rms",
+          "post_rms",
+          "sandwich",
+          "post_rms"
+        ],
+        "hyper_ports": [
+          2
+        ],
+        "trainable_param_count": 1921744
+      },
+      "lego_spec": {
+        "name": "rl_s17_699301bbfe7fa2a0",
+        "layers": [
+          {
+            "position": "latent",
+            "attention": "relu2",
+            "ffn": "vanilla",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 4.0
+          },
+          {
+            "position": "rope",
+            "attention": "relu2",
+            "ffn": "swiglu",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 3.5
+          },
+          {
+            "position": "nope",
+            "attention": "mamba2",
+            "ffn": "vanilla",
+            "norm": "sandwich",
+            "cross": "none",
+            "ffn_hidden_mult": 3.5
+          },
+          {
+            "position": "kerple",
+            "attention": "differential",
+            "ffn": "swiglu",
+            "norm": "post_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 2.5
+          }
+        ],
+        "hyper_ports": [
+          2
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    },
+    {
+      "candidate_id": "rl_s17_06a0048619c39857",
+      "architecture_hash": "06a0048619c39857",
+      "metadata": {
+        "generator_version": "2",
+        "generator_seed": 17,
+        "architecture_hash": "06a0048619c39857",
+        "depth": 1,
+        "d_model": 192,
+        "attention_sequence": [
+          "sparse"
+        ],
+        "position_sequence": [
+          "latent"
+        ],
+        "ffn_kind_sequence": [
+          "relu2_ffn"
+        ],
+        "ffn_hidden_mult_sequence": [
+          4.0
+        ],
+        "norm_sequence": [
+          "pre_rms"
+        ],
+        "hyper_ports": [
+          4,
+          6
+        ],
+        "trainable_param_count": 553345
+      },
+      "lego_spec": {
+        "name": "rl_s17_06a0048619c39857",
+        "layers": [
+          {
+            "position": "latent",
+            "attention": "sparse",
+            "ffn": "relu2_ffn",
+            "norm": "pre_rms",
+            "cross": "none",
+            "ffn_hidden_mult": 4.0
+          }
+        ],
+        "hyper_ports": [
+          4,
+          6
+        ],
+        "gate_type": "plastic",
+        "exit_gate": false,
+        "exit_gate_max_iters": 2,
+        "extras": {}
+      }
+    }
+  ],
+  "generator_version": "2",
+  "budget": {
+    "scale_path_id": "scale_1",
+    "base_param_count": 8896146,
+    "naive_min_frac": 0.03486488558120296,
+    "naive_max_frac": 0.31378397023082666,
+    "naive_min": 310163,
+    "naive_max": 2791468,
+    "buildable_min_depth1": 331969,
+    "effective_min_lego_params": 331969,
+    "effective_max_lego_params": 2791468,
+    "effective_min_frac": 0.03731604674653496,
+    "floor_raised": true,
+    "depth_range_honored": true,
+    "cheapest_deepest_block": 1217281,
+    "lego_depth_range": [
+      1,
+      4
+    ],
+    "hyper_port_count_range": [
+      1,
+      2
+    ],
+    "probe_ladder": [
+      20,
+      50,
+      200,
+      400
+    ],
+    "attention_pool": [
+      "softmax",
+      "sparse",
+      "differential",
+      "sigmoid",
+      "relu2",
+      "mamba",
+      "mamba2",
+      "gdn"
+    ],
+    "ffn_pool": [
+      "swiglu",
+      "geglu",
+      "vanilla",
+      "relu2_ffn"
+    ],
+    "norm_pool": [
+      "pre_rms",
+      "post_rms",
+      "sandwich",
+      "deep"
+    ],
+    "ffn_hidden_mult_pool": [
+      2.0,
+      2.5,
+      3.0,
+      3.5,
+      4.0
+    ],
+    "candidate_mix_policy": {
+      "random_least_seen_min_frac": 0.7,
+      "predictor_guided_max_frac": 0.3,
+      "predictor_source": "57m_seed0 tabular predictor -- steers only the <=30% minority"
+    },
+    "warnings": [
+      "FLOOR RAISED: naive 0.0349x base = 310,163 is BELOW the smallest buildable island at dim192 (331,969); floor raised to 331,969 (effective frac 0.0373).",
+      "NOTE: the max graft (2,791,468) is 31.4% of the 8,896,146 base -- the reference band, but a big absolute perturbation at this scale."
+    ]
+  },
+  "observation_path": "/home/cachyos/projects/evolutionai/experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_1/gate_dose_pilot/gate_dose_scale_1_seed17/observations.jsonl",
+  "base_ckpt_path": "runs/base/scale_1/checkpoints/ckpt_step_0000007914.pt",
+  "base_ckpt_sha256": "0c5ae279244f14d15e8d467e3bd071495b290caef833f4f4c4fbe88a1230256a",
+  "batch_size": 128,
+  "device": "cuda",
+  "perf_fast": true,
+  "completed_cells": 72,
+  "total_cells": 72,
+  "elapsed_seconds": 6805.697956411983,
+  "status": "complete"
+}

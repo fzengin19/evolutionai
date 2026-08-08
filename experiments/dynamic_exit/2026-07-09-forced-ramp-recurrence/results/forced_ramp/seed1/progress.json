@@ -1,0 +1,93 @@
+{
+  "arm": "forced_ramp",
+  "seed_idx": 1,
+  "base_step": 157204,
+  "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+  "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+  "parent_step": 157204,
+  "tokens_per_step": 32768,
+  "target_tokens": 20054016,
+  "adapter": {
+    "arm": "forced_ramp",
+    "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+    "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+    "parent_step": 157204,
+    "migration_id": "macro-stages-forced-two-pass-linear-ramp",
+    "stage_spans": {
+      "stem": [
+        0,
+        4
+      ],
+      "stage_a": [
+        4,
+        8
+      ],
+      "stage_b": [
+        8,
+        12
+      ],
+      "synthesis": [
+        12,
+        16
+      ]
+    },
+    "total_passes_per_recurrent_stage": 2,
+    "ramp_steps": 500,
+    "added_param_count": 0,
+    "persistent_non_trainable_buffer_count": 1,
+    "optimizer_param_count": 57364307,
+    "net_param_count": 57364307
+  },
+  "batch_plan_base": {
+    "micro_batch": 128,
+    "accum_steps": 1,
+    "seq_len": 256
+  },
+  "batch_plan_executed": {
+    "micro_batch": 32,
+    "accum_steps": 4,
+    "seq_len": 256
+  },
+  "history": [
+    {
+      "step": 157204,
+      "rel_tokens": 0,
+      "val_loss": 3.254915088415146,
+      "hard_subset_val_loss": 3.3715152204036714,
+      "wall_s": 1.6,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "forced_ramp",
+          "alpha": 0.0,
+          "total_passes_computed": 2
+        },
+        "stage_b": {
+          "path": "forced_ramp",
+          "alpha": 0.0,
+          "total_passes_computed": 2
+        }
+      },
+      "hard_metrics": null
+    },
+    {
+      "step": 157357,
+      "rel_tokens": 5013504,
+      "val_loss": 3.4024163603782656,
+      "hard_subset_val_loss": 3.5352637469768524,
+      "wall_s": 129.7,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "forced_ramp",
+          "alpha": 0.3059999942779541,
+          "total_passes_computed": 2
+        },
+        "stage_b": {
+          "path": "forced_ramp",
+          "alpha": 0.3059999942779541,
+          "total_passes_computed": 2
+        }
+      },
+      "hard_metrics": null
+    }
+  ]
+}

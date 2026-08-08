@@ -1,0 +1,12 @@
+{"arm": "hybrid_gdn", "seed": 0, "dev_ce": 5.3299, "params": 13783192, "wall_s": 208.6, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "hybrid_kda", "seed": 0, "dev_ce": 5.3858, "params": 13880716, "wall_s": 178.3, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "gdn_attnres", "seed": 0, "dev_ce": 5.3306, "params": 13789348, "wall_s": 226.9, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "gdn_multiskip", "seed": 0, "dev_ce": 5.367, "params": 14572696, "wall_s": 179.4, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "hybrid_gdn", "seed": 1, "dev_ce": 5.3287, "params": 13783192, "wall_s": 169.5, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "hybrid_kda", "seed": 1, "dev_ce": 5.34, "params": 13880716, "wall_s": 176.6, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "gdn_attnres", "seed": 1, "dev_ce": 5.3178, "params": 13789348, "wall_s": 230.2, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "gdn_multiskip", "seed": 1, "dev_ce": 5.3729, "params": 14572696, "wall_s": 179.8, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "hybrid_gdn", "seed": 2, "dev_ce": 5.3779, "params": 13783192, "wall_s": 170.8, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "hybrid_kda", "seed": 2, "dev_ce": 5.3513, "params": 13880716, "wall_s": 150.7, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "gdn_attnres", "seed": 2, "dev_ce": 5.3558, "params": 13789348, "wall_s": 227.0, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}
+{"arm": "gdn_multiskip", "seed": 2, "dev_ce": 5.3695, "params": 14572696, "wall_s": 187.3, "_recovered_from": "stdout log (jsonl was overwritten by the 5-arm rerun)"}

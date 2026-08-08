@@ -1,0 +1,126 @@
+{
+  "decision_logic": "rho significantly POSITIVE -> search listens to base; rho approx 0 -> search ignores base-suggested information; rho significantly NEGATIVE -> search systematically prefers the wrong ports.",
+  "notes": "Permutation p-value uses Phipson-Smyth (+1/(n+1)) so even tied rho values don't bias the test. Two-sided: counts both extremes.",
+  "oracle_ranking": {
+    "cumulative": {
+      "0": 0.006122185202205976,
+      "1": 0.006913009344362564,
+      "2": 0.006076708026960809,
+      "3": 0.002651558670343057,
+      "4": 0.01002604166666643,
+      "5": 0.022509765625000178,
+      "6": 0.015082146139705266
+    },
+    "differenced": {
+      "0": 0.006122185202205976,
+      "1": 0.0043792126225490335,
+      "2": 0.004204484528186114,
+      "3": 0.003984279258578027,
+      "4": 0.0064046223958333925,
+      "5": 0.015062997855391558,
+      "6": 0.019428327971813708
+    }
+  },
+  "per_port_table": [
+    {
+      "oracle_cumulative_rank_by_gain": 5,
+      "oracle_differenced_rank_by_gain": 4,
+      "oracle_gain_cumulative": 0.006122185202205976,
+      "oracle_gain_differenced": 0.006122185202205976,
+      "port": 0,
+      "search_beta": -0.05496748393765455,
+      "search_rank_by_beta": 6
+    },
+    {
+      "oracle_cumulative_rank_by_gain": 4,
+      "oracle_differenced_rank_by_gain": 5,
+      "oracle_gain_cumulative": 0.006913009344362564,
+      "oracle_gain_differenced": 0.0043792126225490335,
+      "port": 1,
+      "search_beta": -0.03456207199493871,
+      "search_rank_by_beta": 5
+    },
+    {
+      "oracle_cumulative_rank_by_gain": 6,
+      "oracle_differenced_rank_by_gain": 6,
+      "oracle_gain_cumulative": 0.006076708026960809,
+      "oracle_gain_differenced": 0.004204484528186114,
+      "port": 2,
+      "search_beta": -0.009963562874728975,
+      "search_rank_by_beta": 4
+    },
+    {
+      "oracle_cumulative_rank_by_gain": 7,
+      "oracle_differenced_rank_by_gain": 7,
+      "oracle_gain_cumulative": 0.002651558670343057,
+      "oracle_gain_differenced": 0.003984279258578027,
+      "port": 3,
+      "search_beta": -0.10668692996339417,
+      "search_rank_by_beta": 7
+    },
+    {
+      "oracle_cumulative_rank_by_gain": 3,
+      "oracle_differenced_rank_by_gain": 3,
+      "oracle_gain_cumulative": 0.01002604166666643,
+      "oracle_gain_differenced": 0.0064046223958333925,
+      "port": 4,
+      "search_beta": 0.07233547574867553,
+      "search_rank_by_beta": 2
+    },
+    {
+      "oracle_cumulative_rank_by_gain": 1,
+      "oracle_differenced_rank_by_gain": 2,
+      "oracle_gain_cumulative": 0.022509765625000178,
+      "oracle_gain_differenced": 0.015062997855391558,
+      "port": 5,
+      "search_beta": 0.056726672677045176,
+      "search_rank_by_beta": 3
+    },
+    {
+      "oracle_cumulative_rank_by_gain": 2,
+      "oracle_differenced_rank_by_gain": 1,
+      "oracle_gain_cumulative": 0.015082146139705266,
+      "oracle_gain_differenced": 0.019428327971813708,
+      "port": 6,
+      "search_beta": 0.19771924779506786,
+      "search_rank_by_beta": 1
+    }
+  ],
+  "search_ranking": {
+    "port_to_beta": {
+      "0": -0.05496748393765455,
+      "1": -0.03456207199493871,
+      "2": -0.009963562874728975,
+      "3": -0.10668692996339417,
+      "4": 0.07233547574867553,
+      "5": 0.056726672677045176,
+      "6": 0.19771924779506786
+    }
+  },
+  "spearman_correlation": {
+    "search_vs_oracle_cumulative": {
+      "n_shuffles": 10000,
+      "null_distribution_summary": {
+        "abs_q95": 0.7500000000000002,
+        "max": 1.0,
+        "mean": -0.0049964285714285735,
+        "min": -1.0,
+        "std": 0.40784452067971866
+      },
+      "permutation_p_two_sided": 0.047995200479952004,
+      "rho": 0.7857142857142859
+    },
+    "search_vs_oracle_differenced": {
+      "n_shuffles": 10000,
+      "null_distribution_summary": {
+        "abs_q95": 0.7500000000000002,
+        "max": 1.0,
+        "mean": -0.004735714285714286,
+        "min": -1.0,
+        "std": 0.41022333582464826
+      },
+      "permutation_p_two_sided": 0.033596640335966405,
+      "rho": 0.8214285714285715
+    }
+  }
+}

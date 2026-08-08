@@ -1,0 +1,224 @@
+{
+  "regime": "high_rep",
+  "decision_rule": "GO-forward iff dual_paper beats ar on ALL seeds with |mean delta| >= 0.01 nats, AND survives BOTH controls (ar_thin, ar_noise). A win over ar alone is reported as 'dual beats AR', not as dual-specific causality.",
+  "arm_means": {
+    "ar": {
+      "mean_final_heldout_ar_ce": 8.687305450439453,
+      "mean_final_memorization_gap": 6.945446809132894,
+      "mean_final_heldout_diffusion_ce": 11.431096964412264,
+      "mean_tokens_per_sec": 50348.81971329773
+    },
+    "dual_paper": {
+      "mean_final_heldout_ar_ce": 6.219228267669678,
+      "mean_final_memorization_gap": 2.8626228173573813,
+      "mean_final_heldout_diffusion_ce": 6.31026014354494,
+      "mean_tokens_per_sec": 67376.95381313837
+    },
+    "ar_thin": {
+      "mean_final_heldout_ar_ce": 7.7164680163065595,
+      "mean_final_memorization_gap": 5.372997124989827,
+      "mean_final_heldout_diffusion_ce": 10.666709144910177,
+      "mean_tokens_per_sec": 126305.55616799451
+    },
+    "ar_noise": {
+      "mean_final_heldout_ar_ce": 5.872062683105469,
+      "mean_final_memorization_gap": 2.672795613606771,
+      "mean_final_heldout_diffusion_ce": 7.6876737342940435,
+      "mean_tokens_per_sec": 93026.99225305697
+    },
+    "dual_light": {
+      "mean_final_heldout_ar_ce": 8.369536717732748,
+      "mean_final_memorization_gap": 6.482939879099528,
+      "mean_final_heldout_diffusion_ce": 7.720406307114495,
+      "mean_tokens_per_sec": 93048.97986312362
+    }
+  },
+  "comparisons": [
+    {
+      "treatment": "dual_paper",
+      "reference": "ar",
+      "question": "PRIMARY: does the dual objective beat pure AR?",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "per_seed_delta_heldout_ce": [
+        -2.430802345275879,
+        -2.425632953643799,
+        -2.5477962493896484
+      ],
+      "mean_delta_heldout_ce": -2.4680771827697754,
+      "sign_agreement": "3/3 favour dual_paper",
+      "all_seeds_favour_treatment": true,
+      "material_by_margin": true,
+      "window_level_bootstrap": {
+        "note": "window-level variance ONLY -- not a substitute for seed/data-order variance; the primary test is the sign test",
+        "mean_delta": -2.4680775006612143,
+        "ci_low": -2.498181171901524,
+        "ci_high": -2.4380175982291497,
+        "n_windows": 576
+      },
+      "per_seed_delta_memorization_gap": [
+        -4.048709988594055,
+        -3.9892313480377197,
+        -4.210530638694763
+      ]
+    },
+    {
+      "treatment": "dual_paper",
+      "reference": "ar_thin",
+      "question": "is the win the diffusion objective, or merely fewer AR updates on the same tokens? (optimization control)",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "per_seed_delta_heldout_ce": [
+        -1.477811336517334,
+        -1.5076475143432617,
+        -1.5062603950500488
+      ],
+      "mean_delta_heldout_ce": -1.4972397486368816,
+      "sign_agreement": "3/3 favour dual_paper",
+      "all_seeds_favour_treatment": true,
+      "material_by_margin": true,
+      "window_level_bootstrap": {
+        "note": "window-level variance ONLY -- not a substitute for seed/data-order variance; the primary test is the sign test",
+        "mean_delta": -1.4972396683361795,
+        "ci_low": -1.519133262998528,
+        "ci_high": -1.4742461958072253,
+        "n_windows": 576
+      },
+      "per_seed_delta_memorization_gap": [
+        -2.4983222484588623,
+        -2.4857749938964844,
+        -2.547025680541992
+      ]
+    },
+    {
+      "treatment": "dual_paper",
+      "reference": "ar_noise",
+      "question": "is the win dual-specific, or would any cheap input-corruption regulariser do it? (regularisation control)",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "per_seed_delta_heldout_ce": [
+        0.3605170249938965,
+        0.3660860061645508,
+        0.3148937225341797
+      ],
+      "mean_delta_heldout_ce": 0.347165584564209,
+      "sign_agreement": "0/3 favour dual_paper",
+      "all_seeds_favour_treatment": false,
+      "material_by_margin": true,
+      "window_level_bootstrap": {
+        "note": "window-level variance ONLY -- not a substitute for seed/data-order variance; the primary test is the sign test",
+        "mean_delta": 0.347165461215708,
+        "ci_low": 0.33147534194091954,
+        "ci_high": 0.3634506405848596,
+        "n_windows": 576
+      },
+      "per_seed_delta_memorization_gap": [
+        0.20368528366088867,
+        0.23830461502075195,
+        0.12749171257019043
+      ]
+    },
+    {
+      "treatment": "dual_light",
+      "reference": "ar",
+      "question": "does the naive small-auxiliary-loss mix (alpha=63/64) work in the high-repetition regime?",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "per_seed_delta_heldout_ce": [
+        -0.29993152618408203,
+        -0.2749481201171875,
+        -0.37842655181884766
+      ],
+      "mean_delta_heldout_ce": -0.31776873270670575,
+      "sign_agreement": "3/3 favour dual_light",
+      "all_seeds_favour_treatment": true,
+      "material_by_margin": true,
+      "window_level_bootstrap": {
+        "note": "window-level variance ONLY -- not a substitute for seed/data-order variance; the primary test is the sign test",
+        "mean_delta": -0.3177693353758918,
+        "ci_low": -0.34373753344019253,
+        "ci_high": -0.2916096774654256,
+        "n_windows": 576
+      },
+      "per_seed_delta_memorization_gap": [
+        -0.446003794670105,
+        -0.40223169326782227,
+        -0.5392853021621704
+      ]
+    },
+    {
+      "treatment": "ar_thin",
+      "reference": "ar",
+      "question": "does simply seeing each token fewer times help?",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "per_seed_delta_heldout_ce": [
+        -0.9529910087585449,
+        -0.9179854393005371,
+        -1.0415358543395996
+      ],
+      "mean_delta_heldout_ce": -0.9708374341328939,
+      "sign_agreement": "3/3 favour ar_thin",
+      "all_seeds_favour_treatment": true,
+      "material_by_margin": true,
+      "window_level_bootstrap": {
+        "note": "window-level variance ONLY -- not a substitute for seed/data-order variance; the primary test is the sign test",
+        "mean_delta": -0.9708378323250346,
+        "ci_low": -0.9978327950669659,
+        "ci_high": -0.9444066968229082,
+        "n_windows": 576
+      },
+      "per_seed_delta_memorization_gap": [
+        -1.5503877401351929,
+        -1.5034563541412354,
+        -1.663504958152771
+      ]
+    },
+    {
+      "treatment": "ar_noise",
+      "reference": "ar",
+      "question": "does the cheap regulariser alone help?",
+      "seeds": [
+        1,
+        2,
+        3
+      ],
+      "per_seed_delta_heldout_ce": [
+        -2.7913193702697754,
+        -2.7917189598083496,
+        -2.862689971923828
+      ],
+      "mean_delta_heldout_ce": -2.8152427673339844,
+      "sign_agreement": "3/3 favour ar_noise",
+      "all_seeds_favour_treatment": true,
+      "material_by_margin": true,
+      "window_level_bootstrap": {
+        "note": "window-level variance ONLY -- not a substitute for seed/data-order variance; the primary test is the sign test",
+        "mean_delta": -2.815242961876922,
+        "ci_low": -2.85116719495919,
+        "ci_high": -2.7811630185693503,
+        "n_windows": 576
+      },
+      "per_seed_delta_memorization_gap": [
+        -4.252395272254944,
+        -4.227535963058472,
+        -4.338022351264954
+      ]
+    }
+  ]
+}

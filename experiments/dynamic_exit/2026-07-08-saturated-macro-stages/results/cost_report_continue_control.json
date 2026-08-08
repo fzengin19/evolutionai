@@ -1,0 +1,26 @@
+{
+  "continue_control": {
+    "params_total": 57364307,
+    "added_params": 0,
+    "steps_timed": 30,
+    "warmup_steps_used": 10,
+    "closing_loss": 3.4618,
+    "train_step_time_s": 0.6348,
+    "train_tokens_per_sec": 51623,
+    "train_peak_vram_mb": 4757,
+    "adapter": {
+      "arm": "continue_control",
+      "parent_path": "/home/cachyos/projects/evolutionai/runs/base/main/checkpoints/ckpt_step_0000157204.pt",
+      "parent_sha256": "eeb58ff2308d1691ca36ef8f852764581b9926b3d891afd75b707f88dea6f4f6",
+      "parent_step": 157204,
+      "migration_id": null,
+      "optimizer_param_count": 57364307
+    },
+    "prefill_batch": {
+      "batch_size": 32,
+      "seq_len": 256,
+      "n_batches": 20
+    },
+    "forward_soft_s": 0.0211
+  }
+}

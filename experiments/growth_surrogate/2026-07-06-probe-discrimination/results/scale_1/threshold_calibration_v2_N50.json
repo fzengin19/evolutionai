@@ -1,0 +1,19 @@
+{
+  "version": "scale_1-calibration-ckpt_step_0000007914-N50",
+  "gate_delta_eps": 0.0007180061031337113,
+  "diverge_margin": 0.05,
+  "spike_bound": 2.9270189768262495e-05,
+  "dead_grad_floor": 7.584672673887448e-08,
+  "slope_min_effect": 0.001,
+  "calibration": {
+    "schema_version": "scale_threshold_calibration_v2",
+    "qualified": true,
+    "scale": 1,
+    "scale_path_id": "scale_1",
+    "base_checkpoint": "runs/base/scale_1/checkpoints/ckpt_step_0000007914.pt",
+    "base_ckpt_sha256": "0c5ae279244f14d15e8d467e3bd071495b290caef833f4f4c4fbe88a1230256a",
+    "N": 50,
+    "telemetry_path": "/home/cachyos/projects/evolutionai/experiments/growth_surrogate/2026-07-06-probe-discrimination/results/scale_1/threshold_calibration_v2_N50.jsonl",
+    "telemetry_sha256": "65bb745b384c5b3a86392bf62088a532d338dab4ebe1ad64a317451b01cb3d1d"
+  }
+}

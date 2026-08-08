@@ -1,0 +1,108 @@
+{
+  "arm": "forced_ramp",
+  "seed_idx": 0,
+  "history": [
+    {
+      "step": 157204,
+      "rel_tokens": 0,
+      "val_loss": 3.254915088415146,
+      "hard_subset_val_loss": 3.3715152204036714,
+      "wall_s": 6.2,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "forced_ramp",
+          "alpha": 0.0,
+          "total_passes_computed": 2
+        },
+        "stage_b": {
+          "path": "forced_ramp",
+          "alpha": 0.0,
+          "total_passes_computed": 2
+        }
+      },
+      "hard_metrics": null
+    },
+    {
+      "step": 157357,
+      "rel_tokens": 5013504,
+      "val_loss": 3.402009665966034,
+      "hard_subset_val_loss": 3.5352802217006682,
+      "wall_s": 155.3,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "forced_ramp",
+          "alpha": 0.3059999942779541,
+          "total_passes_computed": 2
+        },
+        "stage_b": {
+          "path": "forced_ramp",
+          "alpha": 0.3059999942779541,
+          "total_passes_computed": 2
+        }
+      },
+      "hard_metrics": null
+    },
+    {
+      "step": 157510,
+      "rel_tokens": 10027008,
+      "val_loss": 4.033213710784912,
+      "hard_subset_val_loss": 4.233027893304825,
+      "wall_s": 282.7,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "forced_ramp",
+          "alpha": 0.6119999885559082,
+          "total_passes_computed": 2
+        },
+        "stage_b": {
+          "path": "forced_ramp",
+          "alpha": 0.6119999885559082,
+          "total_passes_computed": 2
+        }
+      },
+      "hard_metrics": null
+    },
+    {
+      "step": 157663,
+      "rel_tokens": 15040512,
+      "val_loss": 5.102294456958771,
+      "hard_subset_val_loss": 5.365471768379211,
+      "wall_s": 411.3,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "forced_ramp",
+          "alpha": 0.9179999828338623,
+          "total_passes_computed": 2
+        },
+        "stage_b": {
+          "path": "forced_ramp",
+          "alpha": 0.9179999828338623,
+          "total_passes_computed": 2
+        }
+      },
+      "hard_metrics": null
+    },
+    {
+      "step": 157816,
+      "rel_tokens": 20054016,
+      "val_loss": 5.38611934185028,
+      "hard_subset_val_loss": 5.662045443058014,
+      "wall_s": 546.9,
+      "soft_stage_stats": {
+        "stage_a": {
+          "path": "forced_ramp",
+          "alpha": 1.0,
+          "total_passes_computed": 2
+        },
+        "stage_b": {
+          "path": "forced_ramp",
+          "alpha": 1.0,
+          "total_passes_computed": 2
+        }
+      },
+      "hard_metrics": null
+    }
+  ],
+  "gate_difficulty_correlation": null,
+  "wall_s_total": 547.9
+}

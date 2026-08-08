@@ -1,0 +1,3 @@
+*.jsonl
+!scale_*/threshold_calibration_v2_N*.jsonl
+dryrun_verdict.md
