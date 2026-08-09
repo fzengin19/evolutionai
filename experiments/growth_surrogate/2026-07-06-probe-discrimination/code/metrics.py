@@ -271,21 +271,49 @@ def objective_broken(tel: dict, thr: RuleThresholds) -> tuple[bool, dict, str]:
 
     # Frozen-base growth: ONLY the island trains, so there is no sibling
     # trainable block to compare against -- base_grad_rms is ~0 by construction.
-    # A dead island (detached / gate stuck) shows island grad-rms at the floor;
-    # over a SHORT probe a healthy island has grad well above it.
+    # A dead island (detached / gate stuck / zero-step OOM) shows island grad-rms
+    # at the floor; over a SHORT probe a healthy island has grad well above it.
+    # Two independent layers, both required:
     raw_isl = tel.get("island_grad_rms_series")
     isl = _finite(raw_isl)
-    if raw_isl:  # the probe recorded a series (i.e. training ran)
-        # An EXPLODED gradient (non-finite rms) is DIVERGENCE, not death: _finite
-        # drops the non-finite values so `isl` looks empty, but an empty-because-
-        # exploded series must NOT read as dead_gradient (that flag means "no
-        # gradient reached the island", the OPPOSITE of an explosion).
-        if _has_nonfinite(raw_isl):
-            pass
-        # dead == no gradient reached the island at all (all None -> empty), OR
-        # the finite grad sits at/below the floor.
-        elif not isl or median(isl) <= thr.dead_grad_floor:
-            flags["dead_gradient"] = True
+
+    # (2a) Direct, most-reliable signal: SPEC §2a requires the comparison to
+    # work for BOTH `steps_run` (live_probe.py:411 -- the live-tournament
+    # convention) AND `steps_completed` (surrogate probe.py:267,331 -- the
+    # per-call probe in growth_surrogate/, the path that originally triggered
+    # G5). Both fields carry the same meaning here -- actually-completed
+    # probe steps -- and a probe that did not run them is dead regardless
+    # of which field the caller chose to record. live_probe.py:411 sets
+    # `steps_run = steps_completed` directly, so on the live path the two
+    # fields are not independent; the precedence rule below is purely a
+    # convention (live_probe is the primary writer) and matters only when
+    # the two diverge. We prefer `steps_run` when both are present and fall
+    # back to `steps_completed` so the surrogate path is NOT a single-layer
+    # defense -- only 2b would catch a zero-step probe there, defeating the
+    # SPEC's defense-in-depth guarantee. Older / non-probe callers (~15 sites
+    # -- accept_*.py, post_integration_runner.py, calibrate_scaled_thresholds.
+    # py, ...) may populate neither; the existing row.get(field, default)
+    # tolerance keeps them untouched, and (2b) catches the empty-series case.
+    steps = tel.get("steps")
+    steps_actual = tel.get("steps_run")
+    if steps_actual is None:
+        steps_actual = tel.get("steps_completed")
+    if steps is not None and steps_actual is not None and steps_actual < steps:
+        flags["dead_gradient"] = True
+    # (2b) Series-only signal: a dead island is one where NO gradient reached
+    # it. The previous outer `if raw_isl:` gate silently skipped the
+    # empty-series case (e.g. a zero-step probe that records []) -- that gate
+    # also let real partial probes leak through. `_has_nonfinite(raw_isl)` is
+    # the EXPLODED-gradient exception: an Inf/NaN-only series is DIVERGENCE,
+    # not death -- the meaning of dead_gradient is "no gradient reached the
+    # island", the OPPOSITE of an explosion. On an empty series
+    # `_has_nonfinite([])` is False (no exception to mask), so the empty case
+    # correctly falls through to `not isl` below and the original intent
+    # (`elif not isl`) finally runs.
+    elif _has_nonfinite(raw_isl):
+        pass
+    elif not isl or median(isl) <= thr.dead_grad_floor:
+        flags["dead_gradient"] = True
 
     fired = [k for k, v in flags.items() if v]
     return (len(fired) > 0), flags, ("+".join(fired) if fired else "clean")
