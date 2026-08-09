@@ -3155,7 +3155,7 @@ def test_r12_real_base_phase_writes_checkpoint_via_injected_spec(
     # now be sitting at it, not at window 0.
     restored_sampler = restore_train_corpus.get_sampler_state()
     checkpoint_sampler = torch.load(
-        closing_dst, map_location="cpu", weights_only=False
+        closing_dst, map_location="cpu", weights_only=True
     ).get("extra", {}).get("sampler_state")
     assert checkpoint_sampler is not None, (
         "R12: the base phase must record its sampler position "

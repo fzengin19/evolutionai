@@ -35,11 +35,16 @@ def frozen_param_ids(net: nn.Module, n: int) -> set[int]:
     """Return ``id(p)`` for every parameter in the frozen prefix.
 
     Frozen prefix = ``net.blocks[0 : len(net.blocks) - n]`` (empty when
-    ``len(net.blocks) <= n``). ``n`` is the window size; ``n >= 1``.
+    ``len(net.blocks) <= n``), PLUS the prefix's cross-connections
+    (``net.cross_connections[0 : len(net.blocks) - n]``) -- the frozen
+    base is not just the blocks, it is everything upstream of the
+    trainable island, cross-connections included. ``n`` is the window
+    size; ``n >= 1``.
 
-    The prefix helper only identifies block parameters. The caller may also
-    freeze the top-level embedding/tail through ``include_top_level=False``
-    in :func:`apply_trainable_window` for a frozen-base experiment.
+    The prefix helper only identifies block + cross-connection parameters.
+    The caller may also freeze the top-level embedding/tail through
+    ``include_top_level=False`` in :func:`apply_trainable_window` for a
+    frozen-base experiment.
     """
     n_blocks = len(net.blocks)
     if n < 1:
@@ -49,6 +54,10 @@ def frozen_param_ids(net: nn.Module, n: int) -> set[int]:
     for blk in net.blocks[:frozen_count]:
         for p in blk.parameters():
             ids.add(id(p))
+    if hasattr(net, "cross_connections") and net.cross_connections:
+        for cross in net.cross_connections[:frozen_count]:
+            for p in cross.parameters():
+                ids.add(id(p))
     return ids
 
 

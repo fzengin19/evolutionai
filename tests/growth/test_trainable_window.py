@@ -383,6 +383,20 @@ def test_trainable_partition_n2_after_two_commits() -> None:
     for blk in net.blocks[frozen_count:]:
         for p in blk.parameters():
             assert p.requires_grad, "trainable tail block params must have requires_grad=True"
+    # Frozen prefix cross-connections -> requires_grad=False (Finding F)
+    for cross in net.cross_connections[:frozen_count]:
+        for p in cross.parameters():
+            assert not p.requires_grad, (
+                "frozen prefix cross-connection params must have "
+                "requires_grad=False (Finding F)"
+            )
+    # Trainable tail cross-connections -> requires_grad=True
+    for cross in net.cross_connections[frozen_count:]:
+        for p in cross.parameters():
+            assert p.requires_grad, (
+                "trainable tail cross-connection params must have "
+                "requires_grad=True"
+            )
     # Embed / final_norm / lm_head stay trainable
     for p in net.embed.parameters():
         assert p.requires_grad
@@ -542,6 +556,20 @@ def test_frozen_blocks_drop_optimizer_state_and_param_groups() -> None:
     # Every frozen param has its state entry removed (if any existed).
     for p in optim.state.keys():
         assert id(p) not in frozen_ids
+
+    # Independent of frozen_ids: directly collect prefix cross-connection
+    # param ids and check them against optim state (Finding F -- frozen_ids
+    # itself was the buggy source of truth before this fix).
+    prefix_cross_ids = {
+        id(p)
+        for cross in net.cross_connections[:frozen_count]
+        for p in cross.parameters()
+    }
+    for group in optim.param_groups:
+        for p in group["params"]:
+            assert id(p) not in prefix_cross_ids
+    for p in optim.state.keys():
+        assert id(p) not in prefix_cross_ids
 
     # A fresh fwd/bwd/step leaves the frozen params untouched.
     tokens2 = torch.randint(0, _TEST_VOCAB, (2, _TEST_MAX_SEQ_LEN))

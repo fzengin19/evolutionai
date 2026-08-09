@@ -3368,8 +3368,9 @@ class KosuADriver:
         # Cross-check log ahead of checkpoint: if the run state is
         # at event_index == n_done - 1, the run is consistent; if
         # the run state is at n_done - 2 and the log has n_done
-        # entries, the log is ahead by one and we discard the
-        # trailing entry (RUN_SPEC.md §4.3 crash-window).
+        # entries, the log is ahead by one -- resolve via
+        # _resolve_resume_crash_window (hard-stop if the trailing
+        # entry is committed, discard otherwise; RUN_SPEC.md §4.3).
         run_state = load_run_state(self.run_dir, self.spec)
         if run_state is not None:
             ckpt_event = int(run_state.get("event_index", -1))
@@ -3523,7 +3524,7 @@ class KosuADriver:
         n_done = self._event_log_size()
         if self._growth_health_failed():
             hold_reason = (
-                "two consecutive validation windows had non-positive loss drop"
+                "two consecutive validation windows had non-positive or non-finite loss drop"
             )
             # Publish the diagnostic before attempting the checkpoint. If the
             # checkpoint filesystem is unavailable, the operator still gets
