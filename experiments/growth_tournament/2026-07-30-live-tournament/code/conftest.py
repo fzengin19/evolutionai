@@ -18,7 +18,11 @@ def _isolate_torch_rng_between_tests():
     process-global RNG. Resetting it for every test keeps the public topology
     test independent of that earlier consumption.
     """
-    import torch
+    try:
+        import torch
+    except ImportError:
+        yield
+        return
 
     torch.manual_seed(0)
     if torch.cuda.is_available():
@@ -83,7 +87,10 @@ def _reclaim_vram_between_tests():
     yield
     import gc
 
-    import torch
+    try:
+        import torch
+    except ImportError:
+        return
 
     gc.collect()
     if torch.cuda.is_available():

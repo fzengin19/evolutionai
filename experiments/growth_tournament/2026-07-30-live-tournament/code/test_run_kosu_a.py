@@ -1823,6 +1823,7 @@ def test_frozen_base_spy_on_real_train_loop(tmp_path: Path) -> None:
 
     class _SpyGC:
         _trainable_window_blocks = 1
+        _trainable_top_level = True
 
     spy_loop = _SpyTrainLoop()
     session = type(
@@ -1873,6 +1874,25 @@ def test_frozen_base_spy_on_real_train_loop(tmp_path: Path) -> None:
         f"R-FROZEN-BASE-SPY: a single flipped prefix param must trip "
         f"the assert with the expected message; got {exc.value!r}"
     )
+
+    import torch.nn as nn
+
+    violated_param.requires_grad_(False)
+    net.cross_connections[0].register_parameter(
+        "_r6_test_probe", nn.Parameter(torch.zeros(1))
+    )
+    net.cross_connections[0]._r6_test_probe.requires_grad_(True)
+    with pytest.raises(AssertionError) as exc:
+        driver._assert_frozen_base(net)
+    assert "cross_connections[0]" in str(exc.value)
+
+    net.cross_connections[0]._r6_test_probe.requires_grad_(False)
+    _SpyGC._trainable_top_level = False
+    apply_trainable_window(net, optim, n=1, include_top_level=False)
+    next(net.embed.parameters()).requires_grad_(True)
+    with pytest.raises(AssertionError) as exc:
+        driver._assert_frozen_base(net)
+    assert "embed" in str(exc.value)
 
 
 # ===========================================================================
@@ -5515,3 +5535,46 @@ def test_run_spec_documents_gpu_validation_status() -> None:
         "HOTFIX-DOC-RUN-SPEC: the exact five-sentence GPU validation text "
         "must appear identically in both the table row and the section."
     )
+
+
+def test_resume_crash_window_committed_trailing_hard_stops(tmp_path: Path) -> None:
+    driver = KosuADriver(
+        run_dir=tmp_path,
+        spec=TINY_SPEC,
+        device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    records = [{"outcome": "rolled_back"}, {"outcome": "committed"}]
+
+    n_done, stop = driver._resolve_resume_crash_window(records, 2, 0)
+
+    assert n_done == 2
+    assert stop is not None and stop["status"] == "inconsistent_state"
+    assert "refusing to silently re-decide" in stop["reason"]
+
+
+def test_resume_crash_window_rolled_back_trailing_discards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    driver = KosuADriver(
+        run_dir=tmp_path,
+        spec=TINY_SPEC,
+        device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    records = [{"outcome": "committed"}, {"outcome": "rolled_back"}]
+    discarded: list[int] = []
+    monkeypatch.setattr(
+        driver,
+        "_discard_trailing_log_entry",
+        lambda _records, index: discarded.append(index),
+    )
+
+    n_done, stop = driver._resolve_resume_crash_window(records, 2, 0)
+
+    assert n_done == 1
+    assert stop is None
+    assert discarded == [1]
+

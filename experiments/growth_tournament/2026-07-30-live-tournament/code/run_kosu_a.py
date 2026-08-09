@@ -2913,7 +2913,9 @@ class KosuADriver:
         write happens AFTER the decision, so the record and checkpoint are
         aligned for both outcomes. A rollback snapshot is the restored
         pre-grow state, which lets resume keep the event as data without
-        replaying its winner as a dock.
+        replaying its winner as a dock. If publication fails after a committed
+        record is written, the resume crash-window check hard-stops rather than
+        silently discarding and re-deciding that committed event.
         """
         from evolutionai.model.catalog import compute_catalog_hash
 
@@ -2965,7 +2967,7 @@ class KosuADriver:
         import torch as _torch
 
         payload = _torch.load(
-            base_ckpt, map_location="cpu", weights_only=False, mmap=True
+            base_ckpt, map_location="cpu", weights_only=True, mmap=True
         )
         stream = (payload.get("extra") or {}).get("val_stream")
         return dict(stream) if stream else None
@@ -3007,7 +3009,7 @@ class KosuADriver:
         # here and say what actually happened.
         import torch as _torch
 
-        payload = _torch.load(base_ckpt, map_location="cpu", weights_only=False)
+        payload = _torch.load(base_ckpt, map_location="cpu", weights_only=True)
         saved_groups = payload.get("optim_state", {}).get("param_groups")
         if saved_groups is not None:
             live_groups = session.optimizer.param_groups
@@ -3375,9 +3377,11 @@ class KosuADriver:
                 # consistent: log matches checkpoint.
                 pass
             elif ckpt_event == n_done - 2 and n_done > 0:
-                # log ahead by one: drop the trailing entry.
-                self._discard_trailing_log_entry(records, n_done - 1)
-                n_done = n_done - 1
+                n_done, crash_stop = self._resolve_resume_crash_window(
+                    records, n_done, ckpt_event
+                )
+                if crash_stop is not None:
+                    return crash_stop
             elif ckpt_event < n_done - 2:
                 return self._stop(
                     "inconsistent_state",
@@ -3890,6 +3894,23 @@ class KosuADriver:
                 "ceiling/hold checkpoint could not be persisted"
             ) from exc
 
+    def _resolve_resume_crash_window(
+        self, records: list[dict], n_done: int, ckpt_event: int
+    ) -> tuple[int, dict | None]:
+        """Resolve a log that is exactly one event ahead of its checkpoint."""
+        trailing_outcome = str(records[n_done - 1].get("outcome", ""))
+        if trailing_outcome == "committed":
+            return n_done, self._stop(
+                "inconsistent_state",
+                f"event log's trailing entry (event {n_done - 1}) is "
+                f"'committed' but its checkpoint was never published "
+                f"(checkpoint is one behind at event_index={ckpt_event}) "
+                f"-- refusing to silently re-decide a committed growth "
+                f"event on resume (RUN_SPEC.md §4.3).",
+            )
+        self._discard_trailing_log_entry(records, n_done - 1)
+        return n_done - 1, None
+
     def _stop(self, status: str, reason: str) -> dict:
         record = {
             "status": str(status),
@@ -4188,24 +4209,50 @@ class KosuADriver:
         n_blocks = len(net.blocks)
         if n_blocks <= n:
             return  # pre-first-commit
-        # Check that the prefix is frozen.
-        for i in range(n_blocks - n):
-            block = net.blocks[i]
-            for p in block.parameters():
+        frozen_count = n_blocks - n
+        for i in range(frozen_count):
+            for p in net.blocks[i].parameters():
                 if p.requires_grad:
                     raise AssertionError(
                         f"frozen-base discipline violated: block {i} has "
                         f"a parameter with requires_grad=True (R6)."
                     )
-        # Check that the train loop's island start is set.
+        if hasattr(net, "cross_connections") and net.cross_connections:
+            for i in range(frozen_count):
+                for p in net.cross_connections[i].parameters():
+                    if p.requires_grad:
+                        raise AssertionError(
+                            "frozen-base discipline violated: "
+                            f"cross_connections[{i}] has a parameter with "
+                            "requires_grad=True (R6)."
+                        )
+        top_level_trainable = bool(
+            getattr(controller, "_trainable_top_level", True)
+        )
+        for name in ("embed", "final_norm", "lm_head"):
+            module = getattr(net, name, None)
+            if module is None:
+                continue
+            for p in module.parameters():
+                if top_level_trainable and not p.requires_grad:
+                    raise AssertionError(
+                        f"frozen-base discipline violated: {name} should be "
+                        "trainable (include_top_level policy) but "
+                        "requires_grad=False (R6)."
+                    )
+                if not top_level_trainable and p.requires_grad:
+                    raise AssertionError(
+                        f"frozen-base discipline violated: {name} should be "
+                        "frozen (include_top_level=False policy) but "
+                        "requires_grad=True (R6)."
+                    )
         loop = self._session.train_loop
         if hasattr(loop, "_island_start_idx"):
             actual = int(getattr(loop, "_island_start_idx", -1))
-            expected = n_blocks - n
-            if actual != expected:
+            if actual != frozen_count:
                 raise AssertionError(
                     f"frozen-base discipline violated: train loop "
-                    f"island_start_idx={actual}, expected {expected} (R6)."
+                    f"island_start_idx={actual}, expected {frozen_count} (R6)."
                 )
 
 

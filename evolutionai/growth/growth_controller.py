@@ -106,6 +106,7 @@ from evolutionai.growth.lego_recipe import AlternatingLegoRecipe
 from evolutionai.growth.saturation_detector import (
     SlopeSaturationDetector,
 )
+from evolutionai.growth.regression_check import is_val_regression
 from evolutionai.growth.trainable_window import apply_trainable_window
 from evolutionai.model.lego.block import LegoBlockImpl
 from evolutionai.model.lego.spec import build_lego_spec
@@ -619,10 +620,7 @@ class GrowthControllerImpl(GrowthController):
                     threshold = float(pre_val) * float(self._config.val_regression_eps) + float(
                         self._config.regression_margin
                     )
-                    if (
-                        post_val == post_val  # finite
-                        and post_val > threshold
-                    ):
+                    if is_val_regression(post_val, threshold):
                         self._state_store.restore(
                             self._net,
                             optim,

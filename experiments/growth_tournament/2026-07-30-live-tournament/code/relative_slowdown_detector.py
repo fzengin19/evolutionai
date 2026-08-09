@@ -292,7 +292,7 @@ class RelativeSlowdownDetector(SaturationDetector):
             return
         current = sum(drops[-self._smoothing :]) / self._smoothing
         if not math.isfinite(current):
-            self._nonpositive_streak = 0
+            self._nonpositive_streak += 1
         elif current <= 0.0:
             self._nonpositive_streak += 1
         else:
@@ -331,7 +331,7 @@ class RelativeSlowdownDetector(SaturationDetector):
         # Python, so ordinary comparisons alone could let a NaN ratio reach
         # the fire branch.
         if not math.isfinite(reference) or not math.isfinite(current):
-            self._nonpositive_streak = 0
+            self._nonpositive_streak += 1
             self._record(
                 False,
                 "non-finite loss signal; growth refused",
@@ -356,7 +356,7 @@ class RelativeSlowdownDetector(SaturationDetector):
 
         ratio = current / reference
         if not math.isfinite(ratio):
-            self._nonpositive_streak = 0
+            self._nonpositive_streak += 1
             self._record(
                 False,
                 "non-finite loss ratio; growth refused",

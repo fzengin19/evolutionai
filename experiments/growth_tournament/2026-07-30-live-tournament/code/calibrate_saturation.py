@@ -150,7 +150,7 @@ def build_net_from_checkpoint(ckpt_path: Path) -> tuple[Any, Any]:
     from evolutionai.orchestration.wiring import build_base_network
 
     payload = torch.load(
-        ckpt_path, map_location="cpu", weights_only=False, mmap=True
+        ckpt_path, map_location="cpu", weights_only=True, mmap=True
     )
     run_spec = dict(payload["extra"]["run_spec"])
     run_spec["base_blocks"] = tuple(run_spec["base_blocks"])
