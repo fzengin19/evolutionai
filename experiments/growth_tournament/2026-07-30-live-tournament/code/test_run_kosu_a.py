@@ -5578,3 +5578,84 @@ def test_resume_crash_window_rolled_back_trailing_discards(
     assert stop is None
     assert discarded == [1]
 
+
+# ===========================================================================
+# R-NO-GROWTH-CONTROL: ``NoGrowthKosuADriver`` drives the REAL training
+# loop, with growth structurally disabled via ``NeverGrowSaturationDetector``,
+# and exits at the round ceiling with ZERO commits / rollbacks / events.
+#
+# Behavioural rewrite: drive ``NoGrowthKosuADriver.run()`` end to end on
+# the same tiny CPU spec the rest of this file uses, with the standard
+# ``base_runner=lambda: None, restore_base=lambda _session: None`` seam
+# (the default ``base_runner`` calls the GPU-required ``_run_base_phase``,
+# which would never reach the growth phase on this CPU seam).
+#
+# Must fail when:
+#   1. ``_build_growth_session`` is NOT overridden in the subclass (the
+#      detector fires and the run reports a non-zero ``commits`` count,
+#      OR the run completes with the wrong stop status);
+#   2. The override rebuilds the RoundLogger wrapper but does NOT also
+#      re-point ``self._trigger`` / ``self._round_logger`` -- the test
+#      asserts ``is`` identity on both (sketches #2 and #3);
+#   3. The override is constructed with ``strict_io=True`` -- the first
+#      ``should_grow`` raises ``RuntimeError`` from RoundLogger because
+#      ``NeverGrowSaturationDetector`` exposes no telemetry source, and
+#      the test dies before reaching any assertion;
+#   4. ``growth_events`` / ``max_rounds_cap`` are NOT pinned together --
+#      ``max_rounds_cap=4`` is the round ceiling the run actually hits
+#      (``growth_events=4`` is never reached because the detector never
+#      fires), so a different ratio could land on a different ceiling
+#      branch and the ``status == 'round_ceiling'`` assertion would fail.
+# ===========================================================================
+def test_no_growth_control_driver_never_commits(tmp_path: Path) -> None:
+    """R-NO-GROWTH-CONTROL -- the no-growth control subclass drives
+    the REAL training loop end-to-end, refuses to commit ANY growth
+    event, and exits cleanly at the round ceiling.
+
+    ``growth_events`` only needs to be > 0 for the round-ceiling stop
+    path to fire (see ``run_kosu_a.py``'s ceiling check: it compares
+    ``n_done < target_events``); growth never actually reaches it
+    here since the detector never fires, so any positive value works
+    identically. ``max_rounds_cap`` is the value that actually bounds
+    the loop -- keeping both small and named consistently (4) avoids
+    an unexplained asymmetry between a value that matters and one
+    that doesn't.
+    """
+    from run_kosu_a_control import NoGrowthKosuADriver
+
+    spec = dataclasses.replace(
+        TINY_SPEC, growth_events=4, max_rounds_cap=4, total_ceiling_seconds=120.0,
+    )
+    driver = NoGrowthKosuADriver(
+        run_dir=tmp_path,
+        spec=spec,
+        device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    record = driver.run()
+    # ``round_ceiling`` is the ONLY correct exit here: growth_events=4
+    # is never reached (0 events land), max_rounds_cap=4 is exhausted
+    # first, and ``_run_impl`` returns exactly ``status="round_ceiling"``
+    # for that case (see ``run_kosu_a.py`` around the
+    # ``target_events`` / ``n_done < target_events`` check). Any other
+    # accepted status would mean the detector fired, the ceiling logic
+    # took a different branch, or the test never actually drove a real
+    # round -- all of which this test exists to rule out.
+    assert record["status"] == "round_ceiling"
+    assert record["commits"] == 0
+    assert record["rollbacks"] == 0
+    assert record["event_records"] == 0
+    # Directly verify the re-pointing invariant from the class
+    # docstring: the controller's active detector and the driver's
+    # own trigger/round-logger references must be the SAME object.
+    # A no-growth run never reaches the one call site
+    # (``_current_trigger()``) that would otherwise expose a stale
+    # ``self._trigger`` at runtime, so this assertion is the only
+    # thing in the suite that catches a regression back to
+    # swapping ``gc._detector`` alone without re-pointing the other
+    # two attributes.
+    active_detector = driver._session.growth_controller._detector
+    assert driver._trigger is active_detector
+    assert driver._round_logger is active_detector
+

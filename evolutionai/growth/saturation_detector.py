@@ -53,6 +53,19 @@ class StepBudgetSaturationDetector(SaturationDetector):
         return len(history) >= self._every_n_steps
 
 
+class NeverGrowSaturationDetector(SaturationDetector):
+    """Never fires, regardless of history.
+
+    The mirror case of ``StepBudgetSaturationDetector``: useful to
+    injected wherever a caller needs to run the real training loop
+    with growth structurally impossible (e.g. a no-growth control
+    run proving the driver holds/stops safely with zero commits).
+    """
+
+    def should_grow(self, *, history: Sequence[float]) -> bool:
+        return False
+
+
 class SlopeSaturationDetector(SaturationDetector):
     """Phase 10b real (val-loss-plateau) SaturationDetector.
 

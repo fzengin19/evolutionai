@@ -19,6 +19,7 @@ from __future__ import annotations
 import pytest
 
 from evolutionai.growth.saturation_detector import (
+    NeverGrowSaturationDetector,
     SlopeSaturationDetector,
 )
 
@@ -107,3 +108,20 @@ def test_validates_constructor_knobs() -> None:
         SlopeSaturationDetector(slope_threshold=-0.1)
     with pytest.raises(ValueError):
         SlopeSaturationDetector(min_history=0)
+
+
+def test_never_grow_detector_always_false() -> None:
+    """The never-grow detector refuses to fire on every input shape.
+
+    Empty history, a single value, a monotonic-decreasing sequence,
+    and an all-``NaN`` sequence (the last is the exact shape that
+    WOULD fire ``SlopeSaturationDetector`` on a flat curve) -- every
+    shape returns ``False`` because this detector has no firing rule.
+    """
+    det = NeverGrowSaturationDetector()
+    assert det.should_grow(history=[]) is False
+    assert det.should_grow(history=[1.0]) is False
+    assert det.should_grow(history=[5.0, 4.0, 3.0, 2.0, 1.0, 1.0, 1.0]) is False
+    # Flat history is exactly the pattern that WOULD fire
+    # SlopeSaturationDetector -- confirm this detector still refuses.
+    assert det.should_grow(history=[float("nan")] * 10) is False
