@@ -1,8 +1,8 @@
 {
-  "created_unix": 1782992217,
+  "created_unix": 1786364006,
   "files": {
     "dev_bin": {
-      "digest": "77370cbe6618e54fc484c2968919e924d61d8a463109a64910ce42a8dbe033fc",
+      "digest": "bb735fe93e29017629232d7f3f5575473e3838f6dc3a14d324370c39eb449157",
       "path": "dev.bin",
       "scheme": "sha256",
       "size": 40000000
@@ -14,7 +14,7 @@
       "size": 441906
     },
     "train_bin": {
-      "digest": "7af134e752510636924ff29c519c14a2ca7e7f72c21c10abe76ca8047454953e",
+      "digest": "98b88a36d7ef08b0c855979c9cf8f7c490fef587d9dd85b0fdb30f9527d5aa0f",
       "path": "data.bin",
       "scheme": "chunked-sha256",
       "size": 39960000000
@@ -23,12 +23,7 @@
   "meta": {
     "dev_tokens": 20000000,
     "eos_id": 2,
-    "full_sha256_cross_checked": {
-      "data.bin": "2aa1ca47d966ac3406ac4938646177664c41865af236f0f107eebfc8607e9c18",
-      "dev.bin": "77370cbe6618e54fc484c2968919e924d61d8a463109a64910ce42a8dbe033fc",
-      "verified_at": "2026-07-02"
-    },
-    "note": "base run corpus: NEW project tokenizer (SP-Unigram, vocab 26112, byte-fallback)",
+    "note": "base run corpus: NEW project tokenizer (SP-Unigram, vocab 26112, byte-fallback) (regenerated 2026-08-10, fresh HF stream pull)",
     "preflight": {
       "lossless_decode_samples": 3,
       "max_token_data": 26111,
