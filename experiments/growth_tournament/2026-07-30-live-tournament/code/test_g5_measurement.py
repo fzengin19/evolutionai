@@ -233,6 +233,255 @@ def test_gate_closed_keeps_health_telemetry_current() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Gate diagnostics (Faz 6): the trigger publishes a per-round snapshot of WHY
+# the newest gate is still closed. Observation only -- the admission decision
+# must be bit-identical with and without it.
+# ---------------------------------------------------------------------------
+def _gate_script(states: list[bool]):
+    """A gate_open_fn replaying ``states`` then holding the last value."""
+    calls = {"i": 0}
+
+    def _open() -> bool:
+        idx = calls["i"]
+        calls["i"] = idx + 1
+        return states[idx] if idx < len(states) else states[-1]
+
+    return _open
+
+
+def _run_gate_rounds(trigger, histories: list[list[float]]) -> list[bool]:
+    trigger.note_growth_event(history_length=1)
+    return [trigger.should_grow(history=h) for h in histories]
+
+
+# A saturating val curve: one big drop, then drops that halve. Feeding it
+# one point per round is what lets a CONFIRMED gate actually fire, so the
+# parity check below compares a decision list containing both verdicts.
+_SATURATING_VAL_CURVE = [
+    3.0, 2.0, 1.5, 1.25, 1.125, 1.0625, 1.03125, 1.015625, 1.007812,
+    1.003906, 1.001953, 1.000976, 1.000488, 1.000244,
+]
+
+
+def test_gate_diagnostics_do_not_change_the_admission_decision() -> None:
+    """Diagnostics-blind parity: the snapshot never moves the verdict.
+
+    The SAME scripted gate/history drives two triggers -- one with
+    ``gate_diagnostics_fn``, one without. Decisions, gate_ready and the
+    streak must match round for round. The injected payload claims the
+    gate is open from round 1, so a leak would confirm admission three
+    rounds early and fire three rounds early.
+
+    Mutation to make this test FAIL: let the diagnostics result feed the
+    decision, e.g. ``gate_open = bool(gate_diagnostics["open"])`` after
+    the diagnostics block in ``GateAwareNaturalTrigger.should_grow``.
+    """
+    states = [False, False, False] + [True] * 9
+    histories = [_SATURATING_VAL_CURVE[: 4 + r] for r in range(10)]
+
+    plain_natural = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2,
+    )
+    plain = GateAwareNaturalTrigger(
+        plain_natural,
+        gate_open_fn=_gate_script(states),
+        clock=lambda: 0.0,
+    )
+    observed_natural = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2,
+    )
+    observed = GateAwareNaturalTrigger(
+        observed_natural,
+        gate_open_fn=_gate_script(states),
+        clock=lambda: 0.0,
+        # A payload that would flip the verdict if it were ever consulted.
+        gate_diagnostics_fn=lambda: {"open": True, "reason": "evaluated"},
+    )
+    plain_decisions = _run_gate_rounds(plain, histories)
+    observed_decisions = _run_gate_rounds(observed, histories)
+    # Guard against a vacuous pass: the scenario must reach BOTH verdicts.
+    assert True in plain_decisions and False in plain_decisions
+    assert plain_decisions == observed_decisions, (
+        f"diagnostics changed the decision: plain={plain_decisions} "
+        f"observed={observed_decisions}"
+    )
+    assert plain.gate_ready == observed.gate_ready
+    assert plain.gate_open_streak == observed.gate_open_streak
+    assert plain.last_trigger == observed.last_trigger
+    # Every published field except the new one is untouched as well.
+    plain_latest = plain_natural.latest
+    observed_latest = observed_natural.latest
+    assert plain_latest.get("gate_diagnostics") is None
+    assert {k: v for k, v in observed_latest.items() if k != "gate_diagnostics"} == {
+        k: v for k, v in plain_latest.items() if k != "gate_diagnostics"
+    }
+
+
+
+def test_gate_diagnostics_are_published_while_blocked_and_when_ready() -> None:
+    """The snapshot reaches ``latest`` on BOTH gate verdict paths.
+
+    Mutation to make this test FAIL: drop the
+    ``gate_diagnostics=gate_diagnostics`` argument from either
+    ``record_gate_blocked`` or ``record_gate_ready``.
+    """
+    snapshot = {"open": False, "reason": "evaluated", "step": 0}
+    natural = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2,
+    )
+    trigger = GateAwareNaturalTrigger(
+        natural,
+        gate_open_fn=_gate_script([False, True, True, True]),
+        clock=lambda: 0.0,
+        gate_diagnostics_fn=lambda: dict(snapshot),
+    )
+    trigger.note_growth_event(history_length=1)
+    history = [3.0, 2.0, 1.0, 0.99, 0.98]
+    # Round 1: gate closed -> record_gate_blocked path.
+    assert trigger.should_grow(history=history) is False
+    assert trigger.gate_ready is False
+    assert natural.latest["gate_diagnostics"] == snapshot
+    # Rounds 2-4: gate open long enough to confirm -> record_gate_ready path.
+    snapshot["step"] = 42
+    snapshot["open"] = True
+    for _ in range(3):
+        trigger.should_grow(history=history)
+    assert trigger.gate_ready is True
+    assert natural.latest["gate_ready"] is True
+    assert natural.latest["gate_diagnostics"] == {
+        "open": True, "reason": "evaluated", "step": 42,
+    }
+
+
+def test_failing_gate_diagnostics_are_captured_not_raised() -> None:
+    """A broken diagnostics source is reported, never fatal to the decision.
+
+    Mutation to make this test FAIL: remove the ``try/except`` around
+    ``self._gate_diagnostics_fn()`` (the exception escapes ``should_grow``).
+    """
+    def _boom() -> dict:
+        raise RuntimeError("probe exploded")
+
+    natural = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2,
+    )
+    trigger = GateAwareNaturalTrigger(
+        natural,
+        gate_open_fn=lambda: False,
+        clock=lambda: 0.0,
+        gate_diagnostics_fn=_boom,
+    )
+    trigger.note_growth_event(history_length=1)
+    history = [3.0, 2.0, 1.0, 0.99, 0.98]
+    assert trigger.should_grow(history=history) is False
+    # The gate verdict itself is the real one, not an error state.
+    assert trigger.gate_ready is False
+    assert trigger.gate_open_streak == 0
+    assert natural.latest["reason"] == "newest Lego gate is not terminally open"
+    assert natural.latest["gate_diagnostics"] == {
+        "error": "RuntimeError('probe exploded')"
+    }
+
+
+def test_gate_diagnostics_cannot_overwrite_the_verdict_keys() -> None:
+    """A diagnostics payload reusing verdict key names stays quarantined.
+
+    ``record_gate_blocked``/``record_gate_ready`` store the payload under
+    ONE nested key. A flattened ``**gate_diagnostics`` merge would let the
+    snapshot below rewrite the published verdict; this test is the proof
+    that it cannot.
+
+    Mutation to make this test FAIL: replace
+    ``latest["gate_diagnostics"] = gate_diagnostics`` with
+    ``latest.update(gate_diagnostics or {})`` in ``record_gate_blocked``.
+    """
+    hijack = {"gate_ready": "hijacked", "reason": "hijacked"}
+    natural = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2,
+    )
+    trigger = GateAwareNaturalTrigger(
+        natural,
+        gate_open_fn=lambda: False,
+        clock=lambda: 0.0,
+        gate_diagnostics_fn=lambda: dict(hijack),
+    )
+    trigger.note_growth_event(history_length=1)
+    assert trigger.should_grow(history=[3.0, 2.0, 1.0, 0.99, 0.98]) is False
+    latest = natural.latest
+    assert latest["gate_ready"] is False
+    assert latest["reason"] == "newest Lego gate is not terminally open"
+    assert latest["gate_diagnostics"]["gate_ready"] == "hijacked"
+    assert latest["gate_diagnostics"]["reason"] == "hijacked"
+
+
+def test_round_log_row_carries_the_gate_diagnostics_object(
+    tmp_path: Path,
+) -> None:
+    """The per-round JSONL row is where the snapshot is actually read.
+
+    Mutation to make this test FAIL: delete the ``"gate_diagnostics"``
+    pull from ``RoundLogger.should_grow``'s row dict (the key vanishes),
+    or pull ``latest.get("gate_ready")`` into it (the value diverges).
+    """
+    natural = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2,
+    )
+    trigger = GateAwareNaturalTrigger(
+        natural,
+        gate_open_fn=lambda: False,
+        clock=lambda: 0.0,
+        gate_diagnostics_fn=lambda: {
+            "open": False,
+            "reason": "evaluated",
+            "raw_value": 1e-4,
+            "step": 0,
+            "m_norm": 0.0,
+            "v_norm": None,
+        },
+    )
+    wrapper = RoundLogger(trigger, run_dir=tmp_path)
+    wrapper.note_growth_event(history_length=1)
+    wrapper.should_grow(history=[3.0, 2.0, 1.0, 0.99, 0.98])
+    rows = _read_round_log(tmp_path)
+    assert len(rows) == 1
+    assert rows[0]["gate_diagnostics"] == {
+        "open": False,
+        "reason": "evaluated",
+        "raw_value": 1e-4,
+        "step": 0.0,
+        "m_norm": 0.0,
+        "v_norm": None,
+    }
+
+
+def test_round_log_row_gate_diagnostics_defaults_to_null(
+    tmp_path: Path,
+) -> None:
+    """Without a diagnostics source the column is null, like every other
+    optional field.
+
+    Mutation to make this test FAIL: default the pull to ``{}`` instead of
+    ``None`` in ``RoundLogger.should_grow``'s row dict.
+    """
+    natural = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2,
+    )
+    trigger = GateAwareNaturalTrigger(
+        natural,
+        gate_open_fn=lambda: False,
+        clock=lambda: 0.0,
+    )
+    wrapper = RoundLogger(trigger, run_dir=tmp_path)
+    wrapper.note_growth_event(history_length=1)
+    wrapper.should_grow(history=[3.0, 2.0, 1.0, 0.99, 0.98])
+    rows = _read_round_log(tmp_path)
+    assert len(rows) == 1
+    assert "gate_diagnostics" in rows[0]
+    assert rows[0]["gate_diagnostics"] is None
+
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 def _make_natural_trigger(
@@ -1668,6 +1917,11 @@ def test_t12_engine_unchanged() -> None:
         "evolutionai/growth/growth_controller.py",
         "evolutionai/orchestration/state_machine.py",
         "evolutionai/orchestration/wiring.py",
+        # SPEC_faz6_gate_diagnostic_telemetry.md §3.1: a deliberate, one
+        # method addition (`_SFNorMuonImpl.param_diagnostics`) reusing the
+        # existing state_metrics() cadence/host-sync contract -- not an
+        # accidental widening of the engine surface.
+        "evolutionai/training/optimizer/sf_normuon.py",
     }
     changed = [
         line for line in diff_proc.stdout.splitlines()

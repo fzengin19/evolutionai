@@ -1,12 +1,18 @@
-"""SFNorMuon.state_metrics() tests (base plan F0-5).
+"""SFNorMuon.state_metrics() / param_diagnostics() tests (base plan F0-5).
 
 No separate EMA shadow exists (sf_normuon's ``x`` IS the running
 average); the saturation rule reads ``||x - z|| / ||x||`` through this
 API on the telemetry cadence. The metrics must be finite, zero before
 any state exists, and computed with one aggregated host sync.
+
+``param_diagnostics()`` is the per-parameter counterpart added for the
+Faz 6 gate telemetry: ``state_metrics()`` is a global aggregate and
+cannot answer "has THIS gate parameter ever been stepped".
 """
 
 from __future__ import annotations
+
+import math
 
 import pytest
 import torch
@@ -130,3 +136,108 @@ def test_single_host_sync_per_call() -> None:
         torch.Tensor.tolist = original_tolist
         torch.Tensor.item = original_item
     assert calls["n"] == 1, calls["n"]
+
+
+# ---------------------------------------------------------------------------
+# param_diagnostics(): the per-parameter read behind the gate telemetry.
+# ---------------------------------------------------------------------------
+class _GateNet(torch.nn.Module):
+    """A 1-D gate parameter shaped exactly like a docked Lego's mask."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.linear = torch.nn.Linear(32, 8, bias=False)
+        self.gate = torch.nn.Parameter(
+            torch.full((1,), 1e-4, dtype=torch.float32)
+        )
+
+    def forward(self, x):  # noqa: D102 -- test fixture
+        return self.linear(x) * self.gate
+
+
+def _gate_step(net: _GateNet, opt, device: torch.device) -> None:
+    opt.zero_grad(set_to_none=True)
+    opt.eval_point()
+    net(torch.randn(4, 32, device=device)).pow(2).mean().backward()
+    opt.step()
+    opt.train_point()
+
+
+@pytest.mark.unit
+def test_param_diagnostics_before_any_step_reports_step_zero() -> None:
+    """A tracked-but-unstepped parameter has no moments yet.
+
+    ``eval_point()`` touches ``self.state[p]`` (a defaultdict) and so
+    materialises an EMPTY entry before the first ``step()``; the reported
+    snapshot must be the untouched one either way.
+    """
+    device = _require_gpu()
+    net = _GateNet().to(device)
+    opt = SFNorMuonFactory().build(net, lr=0.02, new_params=None, weight_decay=0.0)
+    fresh = opt.param_diagnostics(net.gate)
+    assert fresh == {
+        "step": 0, "m_norm": None, "v_norm": None, "x_norm": None,
+        "z_norm": None,
+    }
+    # Whatever the real pre-step state is, the answer does not change.
+    opt.eval_point()
+    assert opt.param_diagnostics(net.gate) == fresh
+
+
+@pytest.mark.unit
+def test_param_diagnostics_on_untracked_parameter_does_not_raise() -> None:
+    """The gate can legitimately be inspected before it joins an optimizer.
+
+    ``state_metrics()["params_tracked"]`` only counts parameters with an
+    ``x``/``z`` entry, which sf_normuon only materialises on their FIRST
+    real ``step()`` (see ``test_metrics_before_any_step_are_zero``) --
+    stepping ``net``'s own two parameters here establishes that non-zero
+    baseline, so the assertion below actually proves the untracked probe
+    added nothing, rather than trivially matching an unstepped 0.0.
+    """
+    device = _require_gpu()
+    net = _GateNet().to(device)
+    opt = SFNorMuonFactory().build(net, lr=0.02, new_params=None, weight_decay=0.0)
+    _gate_step(net, opt, device)
+    stranger = torch.nn.Parameter(torch.ones(1, device=device))
+    assert opt.param_diagnostics(stranger) == {
+        "step": 0, "m_norm": None, "v_norm": None, "x_norm": None,
+        "z_norm": None,
+    }
+    # Reading an untracked parameter must not register it either.
+    assert stranger not in opt.state
+    assert opt.state_metrics()["params_tracked"] == 2.0
+
+
+@pytest.mark.unit
+def test_param_diagnostics_counts_steps_and_reports_finite_norms() -> None:
+    """After N real steps the gate's own entry proves it was updated."""
+    device = _require_gpu()
+    torch.manual_seed(7)
+    net = _GateNet().to(device)
+    opt = SFNorMuonFactory().build(net, lr=0.02, new_params=None, weight_decay=0.0)
+    for _ in range(4):
+        _gate_step(net, opt, device)
+    diagnostics = opt.param_diagnostics(net.gate)
+    assert diagnostics["step"] == 4
+    for key in ("m_norm", "v_norm", "x_norm", "z_norm"):
+        value = diagnostics[key]
+        assert isinstance(value, float), key
+        assert math.isfinite(value), (key, value)
+        assert value > 0.0, (key, value)
+
+
+@pytest.mark.unit
+def test_param_diagnostics_does_not_perturb_state_metrics() -> None:
+    """The per-parameter read is observation-only (regression guard)."""
+    device = _require_gpu()
+    torch.manual_seed(8)
+    net = _GateNet().to(device)
+    opt = SFNorMuonFactory().build(net, lr=0.02, new_params=None, weight_decay=0.0)
+    for _ in range(3):
+        _gate_step(net, opt, device)
+    before = opt.state_metrics()
+    opt.param_diagnostics(net.gate)
+    opt.param_diagnostics(net.linear.weight)
+    assert opt.state_metrics() == before
+

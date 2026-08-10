@@ -5777,3 +5777,438 @@ def test_no_growth_control_driver_never_commits(tmp_path: Path) -> None:
     assert driver._trigger is active_detector
     assert driver._round_logger is active_detector
 
+
+
+# ===========================================================================
+# R-GATE-DIAGNOSTICS: ``_newest_lego_gates_open()`` is now a wrapper over
+# ``_newest_lego_gate_snapshot()``. The predicate's bool must be unchanged
+# for EVERY branch (observability-only refactor), and the snapshot must
+# name the branch that produced it.
+# ===========================================================================
+class _FakeGate:
+    """Duck-typed stand-in for a docked block's gate surface.
+
+    The driver reaches the gate through ``getattr`` only
+    (``_learnable_gate`` / ``gate_raw_value`` / ``gate_effective_value``
+    / ``mask``), so this fixture can also misbehave -- raise from the
+    accessor, report a non-finite scalar -- which is how the guard
+    branches a real ``MaskWrapper`` cannot reach get covered.
+    """
+
+    def __init__(
+        self,
+        *,
+        value: float = 1.0,
+        learnable: bool = True,
+        with_accessors: bool = True,
+        raises: bool = False,
+        mask=None,
+    ) -> None:
+        self._learnable_gate = bool(learnable)
+        self._value = float(value)
+        self._raises = bool(raises)
+        self.mask = mask
+        if with_accessors:
+            self.gate_raw_value = self._raw
+            self.gate_effective_value = self._effective
+
+    def _raw(self) -> float:
+        if self._raises:
+            raise RuntimeError("gate accessor exploded")
+        return self._value
+
+    def _effective(self) -> float:
+        return float(min(1.0, max(0.0, self._raw())))
+
+
+def _gate_driver(tmp_path: Path) -> KosuADriver:
+    return KosuADriver(
+        run_dir=tmp_path, spec=TINY_SPEC, device="cpu",
+        base_runner=lambda: None, restore_base=lambda _session: None,
+    )
+
+
+def _gate_holder(value: float):
+    """A tiny module owning a (1,)-shaped gate, like a docked Lego."""
+    import torch
+
+    class _Holder(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.mask = torch.nn.Parameter(
+                torch.full((1,), float(value), dtype=torch.float32)
+            )
+
+    return _Holder()
+
+
+def _build_gate_branch(case: str, tmp_path: Path) -> KosuADriver:
+    """Construct the driver state that lands in branch ``case``."""
+    import torch
+
+    from evolutionai.training.optimizer.sf_normuon import SFNorMuonFactory
+
+    driver = _gate_driver(tmp_path)
+    if case == "no_net":
+        driver._session = SimpleNamespace(net=None, optimizer=None)
+        return driver
+    if case == "no_blocks":
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[]), optimizer=None,
+        )
+        return driver
+    if case == "not_learnable_gate":
+        module = _FakeGate(learnable=False, mask=torch.zeros(1))
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[module]), optimizer=None,
+        )
+        return driver
+    if case == "missing_accessors":
+        module = _FakeGate(with_accessors=False, mask=torch.zeros(1))
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[module]), optimizer=None,
+        )
+        return driver
+    if case == "value_extraction_error":
+        module = _FakeGate(raises=True, mask=torch.zeros(1))
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[module]), optimizer=None,
+        )
+        driver._newest_gate_param_id = int(id(module.mask))
+        driver._newest_gate_initial_value = 0.0
+        return driver
+    if case == "nonfinite_value":
+        # +Inf clamps to a perfectly valid-looking 1.0 effective value;
+        # only the RAW check keeps it out of the open branch.
+        module = _FakeGate(value=float("inf"), mask=torch.zeros(1))
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[module]), optimizer=None,
+        )
+        driver._newest_gate_param_id = int(id(module.mask))
+        driver._newest_gate_initial_value = 0.0
+        return driver
+    if case == "different_gate_param":
+        module = _FakeGate(value=1.0, mask=torch.zeros(1))
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[module]), optimizer=None,
+        )
+        # A baseline captured against some OTHER parameter object.
+        driver._newest_gate_param_id = int(id(torch.zeros(1)))
+        driver._newest_gate_initial_value = 0.0
+        return driver
+    if case == "no_baseline":
+        module = _FakeGate(value=1.0, mask=torch.zeros(1))
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[module]), optimizer=None,
+        )
+        driver._newest_gate_param_id = int(id(module.mask))
+        driver._newest_gate_initial_value = None
+        return driver
+    if case == "evaluated_closed":
+        # The RUN_A_SPEC incident, reproduced: the gate sits at its dock
+        # value, its gradient is exactly zero and the optimizer has never
+        # stepped it -- so its state entry does not exist yet.
+        holder = _gate_holder(1e-4)
+        optimizer = SFNorMuonFactory().build(
+            holder, lr=0.02, new_params=None, weight_decay=0.0,
+        )
+        holder.mask.grad = torch.zeros_like(holder.mask)
+        module = _FakeGate(value=1e-4, mask=holder.mask)
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[module]), optimizer=optimizer,
+        )
+        driver._newest_gate_param_id = int(id(holder.mask))
+        driver._newest_gate_initial_value = 1e-4
+        return driver
+    if case == "evaluated_open":
+        holder = _gate_holder(1.0)
+        optimizer = SFNorMuonFactory().build(
+            holder, lr=0.02, new_params=None, weight_decay=0.0,
+        )
+        holder.mask.grad = torch.ones_like(holder.mask)
+        optimizer.step()  # one real update -> a populated state entry
+        module = _FakeGate(value=1.0, mask=holder.mask)
+        driver._session = SimpleNamespace(
+            net=SimpleNamespace(blocks=[module]), optimizer=optimizer,
+        )
+        driver._newest_gate_param_id = int(id(holder.mask))
+        driver._newest_gate_initial_value = 0.0
+        return driver
+    raise AssertionError(f"unknown gate branch case: {case!r}")
+
+
+# (case, the bool the PRE-REFACTOR predicate returned -- every early
+# return in the historical function was a literal ``return False``, and
+# the final branch was the composite terminal condition).
+_GATE_BRANCH_EXPECTATIONS = (
+    ("no_net", False, "no_net"),
+    ("no_blocks", False, "no_blocks"),
+    ("not_learnable_gate", False, "not_learnable_gate"),
+    ("missing_accessors", False, "missing_accessors"),
+    ("value_extraction_error", False, "value_extraction_error"),
+    ("nonfinite_value", False, "nonfinite_value"),
+    ("different_gate_param", False, "different_gate_param"),
+    ("no_baseline", False, "no_baseline"),
+    ("evaluated_closed", False, "evaluated"),
+    ("evaluated_open", True, "evaluated"),
+)
+
+
+@pytest.mark.parametrize(
+    "case,expected_open", [(c, o) for c, o, _ in _GATE_BRANCH_EXPECTATIONS],
+)
+def test_gate_predicate_bool_is_unchanged_for_every_branch(
+    case: str, expected_open: bool, tmp_path: Path,
+) -> None:
+    """R-GATE-DIAGNOSTICS -- the admission decision did not move.
+
+    This is the hard non-regression gate for the "observability-only"
+    constraint: all ten fixtures (nine guard branches plus the open
+    case) must return exactly what the pre-refactor predicate returned.
+
+    Mutation to make this test FAIL: change any guard in
+    ``_newest_lego_gate_snapshot`` (e.g. drop the ``raw_value`` half of
+    the finiteness check, so ``nonfinite_value`` reports True), or make
+    the wrapper return something other than the snapshot's ``open``.
+    """
+    driver = _build_gate_branch(case, tmp_path)
+    assert driver._newest_lego_gates_open() is expected_open
+
+
+@pytest.mark.parametrize(
+    "case,expected_open,expected_reason", _GATE_BRANCH_EXPECTATIONS,
+)
+def test_gate_diagnostics_report_the_branch_that_refused(
+    case: str, expected_open: bool, expected_reason: str, tmp_path: Path,
+) -> None:
+    """Every branch names itself, so a closed gate is diagnosable.
+
+    Mutation to make this test FAIL: return the same ``reason`` tag from
+    two different guards (e.g. label ``no_blocks`` as ``no_net``).
+    """
+    driver = _build_gate_branch(case, tmp_path)
+    snapshot = driver._newest_lego_gate_diagnostics()
+    assert snapshot["reason"] == expected_reason
+    assert snapshot["open"] is expected_open
+    # The schema is total: every key is present on every branch.
+    assert set(snapshot) == {
+        "open", "reason", "raw_value", "value", "moved", "seen_gradient",
+        "in_optimizer", "seen_optimizer_state", "step", "m_norm", "v_norm",
+        "x_norm", "z_norm",
+    }
+    if case in {
+        "no_net", "no_blocks", "not_learnable_gate", "missing_accessors",
+        "value_extraction_error",
+    }:
+        # Nothing was measurable: no value was ever computed.
+        assert snapshot["raw_value"] is None
+        assert snapshot["value"] is None
+        assert snapshot["moved"] is False
+        assert snapshot["seen_gradient"] is False
+        assert snapshot["in_optimizer"] is False
+        assert snapshot["seen_optimizer_state"] is False
+        assert snapshot["step"] is None
+
+
+def test_gate_diagnostics_expose_the_nonfinite_scalar_verbatim(
+    tmp_path: Path,
+) -> None:
+    """The +Inf that the clamp hides is what the row must show.
+
+    Mutation to make this test FAIL: store the CLAMPED value in
+    ``raw_value`` (the row would read 1.0 and the incident would be
+    invisible again).
+    """
+    driver = _build_gate_branch("nonfinite_value", tmp_path)
+    snapshot = driver._newest_lego_gate_diagnostics()
+    assert snapshot["raw_value"] == float("inf")
+    # The effective accessor clamps the same +Inf to a plausible 1.0 --
+    # exactly the disguise the raw check exists to strip.
+    assert snapshot["value"] == 1.0
+    assert snapshot["open"] is False
+
+
+def test_gate_diagnostics_show_an_unstepped_gate_as_step_zero(
+    tmp_path: Path,
+) -> None:
+    """The RUN_A_SPEC question, answerable from one round_log row.
+
+    ``step == 0`` with no optimizer state entry is direct evidence that
+    no optimizer update ever touched the gate.
+
+    Mutation to make this test FAIL: pass a DIFFERENT parameter to
+    ``param_diagnostics`` in ``_newest_lego_gate_snapshot`` (e.g. the
+    first param of the first group), which would report someone else's
+    step count for the gate.
+    """
+    driver = _build_gate_branch("evaluated_closed", tmp_path)
+    snapshot = driver._newest_lego_gate_diagnostics()
+    assert snapshot["reason"] == "evaluated"
+    assert snapshot["open"] is False
+    assert snapshot["value"] == pytest.approx(1e-4)
+    assert snapshot["moved"] is False
+    assert snapshot["seen_gradient"] is False
+    assert snapshot["in_optimizer"] is True
+    assert snapshot["seen_optimizer_state"] is False
+    assert snapshot["step"] == 0
+    assert snapshot["m_norm"] is None
+    assert snapshot["v_norm"] is None
+
+
+def test_gate_diagnostics_show_a_stepped_gate_with_finite_norms(
+    tmp_path: Path,
+) -> None:
+    """A gate the optimizer HAS updated reports its own moments.
+
+    Mutation to make this test FAIL: return the blank
+    (all-``None``/``step=0``) dict unconditionally from
+    ``param_diagnostics``.
+    """
+    driver = _build_gate_branch("evaluated_open", tmp_path)
+    snapshot = driver._newest_lego_gate_diagnostics()
+    assert snapshot["open"] is True
+    assert snapshot["step"] == 1
+    for key in ("m_norm", "v_norm", "x_norm", "z_norm"):
+        assert isinstance(snapshot[key], float), key
+        assert math.isfinite(snapshot[key]), (key, snapshot[key])
+    assert snapshot["m_norm"] > 0.0
+
+
+def test_gate_diagnostics_survive_an_optimizer_without_the_api(
+    tmp_path: Path,
+) -> None:
+    """A non-sf_normuon optimizer degrades to unknown, never to a crash.
+
+    Mutation to make this test FAIL: drop the ``try/except`` around the
+    ``param_diagnostics`` call (an AttributeError escapes and takes the
+    admission decision down with it).
+    """
+    import torch
+
+    driver = _build_gate_branch("evaluated_open", tmp_path)
+    module = driver._session.net.blocks[-1]
+    plain = torch.optim.SGD([module.mask], lr=0.0)
+    plain.state[module.mask]["dummy"] = 1  # a non-empty state entry
+    driver._session = SimpleNamespace(
+        net=driver._session.net, optimizer=plain,
+    )
+    snapshot = driver._newest_lego_gate_diagnostics()
+    assert snapshot["reason"] == "evaluated"
+    assert snapshot["in_optimizer"] is True
+    assert snapshot["seen_optimizer_state"] is True
+    # No param_diagnostics on a plain SGD -> the fields stay unknown.
+    assert snapshot["step"] is None
+    assert snapshot["m_norm"] is None
+    # ...and the decision itself is untouched by the missing telemetry.
+    assert driver._newest_lego_gates_open() is True
+
+
+def test_gate_diagnostics_survive_a_checkpoint_resume(tmp_path: Path) -> None:
+    """A resumed optimizer still reports the gate's real step count.
+
+    Mirrors the real checkpoint path: ``state_dict()`` from the live
+    optimizer, ``load_state_dict()`` into a FRESH one built over a fresh
+    module, then read the gate through the driver's snapshot.
+
+    Mutation to make this test FAIL: read ``self.state.get(p, {})`` with
+    a fresh dict default that ignores the loaded entry, or return
+    ``step`` as a constant 0.
+    """
+    import torch
+
+    from evolutionai.training.optimizer.sf_normuon import SFNorMuonFactory
+
+    holder = _gate_holder(1e-4)
+    optimizer = SFNorMuonFactory().build(
+        holder, lr=0.02, new_params=None, weight_decay=0.0,
+    )
+    for _ in range(3):
+        holder.mask.grad = torch.full_like(holder.mask, 0.5)
+        optimizer.step()
+    before = optimizer.param_diagnostics(holder.mask)
+    assert before["step"] == 3
+    saved = optimizer.state_dict()
+
+    resumed_holder = _gate_holder(1e-4)
+    resumed = SFNorMuonFactory().build(
+        resumed_holder, lr=0.02, new_params=None, weight_decay=0.0,
+    )
+    resumed.load_state_dict(saved)
+    after = resumed.param_diagnostics(resumed_holder.mask)
+    assert after["step"] == before["step"] == 3
+    for key in ("m_norm", "v_norm", "x_norm", "z_norm"):
+        assert after[key] == pytest.approx(before[key]), key
+        assert after[key] > 0.0, key
+
+    # And through the driver's snapshot, as a resumed round would read it.
+    driver = _gate_driver(tmp_path)
+    module = _FakeGate(value=1e-4, mask=resumed_holder.mask)
+    driver._session = SimpleNamespace(
+        net=SimpleNamespace(blocks=[module]), optimizer=resumed,
+    )
+    driver._newest_gate_param_id = int(id(resumed_holder.mask))
+    driver._newest_gate_initial_value = 1e-4
+    snapshot = driver._newest_lego_gate_diagnostics()
+    assert snapshot["step"] == 3
+    assert snapshot["m_norm"] == pytest.approx(before["m_norm"])
+    assert snapshot["seen_optimizer_state"] is True
+
+
+def test_driver_gate_snapshot_reaches_the_round_log_row(
+    tmp_path: Path,
+) -> None:
+    """End of the pipe: the driver's snapshot lands in ``round_log.jsonl``.
+
+    Wires the driver's REAL bound callables into the REAL
+    ``GateAwareNaturalTrigger`` + ``RoundLogger`` (the same pair the
+    production construction site builds) and reads the row back off
+    disk. A snapshot nothing logs is not telemetry.
+
+    Mutation to make this test FAIL: return a bare ``bool`` from
+    ``_newest_lego_gate_diagnostics`` instead of the snapshot dict, or
+    drop the ``gate_diagnostics`` pull from ``RoundLogger``'s row.
+    """
+    from relative_slowdown_detector import (
+        GateAwareNaturalTrigger,
+        RelativeSlowdownDetector,
+    )
+    from round_logger import RoundLogger
+
+    driver = _build_gate_branch("evaluated_closed", tmp_path)
+    natural = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2,
+    )
+    trigger = GateAwareNaturalTrigger(
+        natural,
+        gate_open_fn=driver._newest_lego_gates_open,
+        clock=lambda: 0.0,
+        gate_confirmation_windows=3,
+        gate_diagnostics_fn=driver._newest_lego_gate_diagnostics,
+    )
+    run_dir = tmp_path / "round_log_run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    logger = RoundLogger(trigger, run_dir=run_dir)
+    logger.note_growth_event(history_length=1)
+    assert logger.should_grow(history=[3.0, 2.0, 1.0, 0.99, 0.98]) is False
+
+    rows = [
+        json.loads(line)
+        for line in (run_dir / "round_log.jsonl").read_text(
+            encoding="utf-8"
+        ).splitlines()
+        if line.strip()
+    ]
+    assert len(rows) == 1
+    diagnostics = rows[0]["gate_diagnostics"]
+    # The row answers the RUN_A_SPEC question without an external tool:
+    # the gate is at its dock value and the optimizer never stepped it.
+    assert diagnostics["reason"] == "evaluated"
+    assert diagnostics["open"] is False
+    assert diagnostics["value"] == pytest.approx(1e-4)
+    assert diagnostics["step"] == 0
+    assert diagnostics["seen_gradient"] is False
+    assert diagnostics["seen_optimizer_state"] is False
+    # The verdict keys are the detector's own, not the payload's.
+    assert rows[0]["gate_ready"] is False
+    assert rows[0]["reason"] == "newest Lego gate is not terminally open"
+

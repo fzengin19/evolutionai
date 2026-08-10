@@ -249,6 +249,7 @@ class RelativeSlowdownDetector(SaturationDetector):
         gate_open_streak: int | None = None,
         gate_confirmation_windows: int | None = None,
         reason: str = "newest Lego gate is not terminally open",
+        gate_diagnostics: dict[str, Any] | None = None,
     ) -> None:
         """Publish a refusal without pretending loss saturation fired."""
         latest = dict(self._latest)
@@ -263,6 +264,10 @@ class RelativeSlowdownDetector(SaturationDetector):
         latest["reason"] = str(reason)
         latest["gate_open_streak"] = gate_open_streak
         latest["gate_confirmation_windows"] = gate_confirmation_windows
+        # ONE nested key, never a ``**gate_diagnostics`` merge: a payload
+        # reusing "gate_ready"/"reason"/... must not clobber the verdict
+        # keys computed above.
+        latest["gate_diagnostics"] = gate_diagnostics
         self._latest = latest
 
     def record_gate_ready(
@@ -270,12 +275,14 @@ class RelativeSlowdownDetector(SaturationDetector):
         *,
         gate_open_streak: int,
         gate_confirmation_windows: int,
+        gate_diagnostics: dict[str, Any] | None = None,
     ) -> None:
         """Attach the confirmed terminal-gate evidence to the verdict."""
         latest = dict(self._latest)
         latest["gate_ready"] = True
         latest["gate_open_streak"] = int(gate_open_streak)
         latest["gate_confirmation_windows"] = int(gate_confirmation_windows)
+        latest["gate_diagnostics"] = gate_diagnostics
         self._latest = latest
 
     def observe_health(self, *, history: Sequence[float]) -> None:
@@ -441,6 +448,10 @@ class RelativeSlowdownDetector(SaturationDetector):
             "gate_confirmation_windows": prior.get(
                 "gate_confirmation_windows"
             ),
+            # Same carry-forward as the three keys above: the gate keys are
+            # published by record_gate_blocked/record_gate_ready, and a
+            # saturation verdict in the SAME round must not erase them.
+            "gate_diagnostics": prior.get("gate_diagnostics"),
         }
 
 
@@ -524,6 +535,7 @@ class GateAwareNaturalTrigger(SaturationDetector):
         gate_open_fn: Callable[[], bool],
         clock: Callable[[], float],
         gate_confirmation_windows: int = DEFAULT_GATE_CONFIRMATION_WINDOWS,
+        gate_diagnostics_fn: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         if int(gate_confirmation_windows) < 1:
             raise ValueError(
@@ -539,6 +551,10 @@ class GateAwareNaturalTrigger(SaturationDetector):
         self._last_trigger: str | None = None
         self._gate_ready = True
         self._gate_open_streak = self._gate_confirmation_windows
+        # Observation-only telemetry source. ``None`` (the default) keeps
+        # every existing caller byte-for-byte: no diagnostics are read and
+        # ``gate_diagnostics`` is published as ``None``.
+        self._gate_diagnostics_fn = gate_diagnostics_fn
 
     @property
     def natural(self) -> RelativeSlowdownDetector:
@@ -576,6 +592,15 @@ class GateAwareNaturalTrigger(SaturationDetector):
             except Exception as exc:
                 gate_open = False
                 self._gate_error = repr(exc)
+            # Observation only, exactly like ``observe_health()`` below:
+            # the snapshot is published alongside the verdict and can
+            # never influence ``gate_open``, the streak, or the decision.
+            gate_diagnostics: dict[str, Any] | None = None
+            if self._gate_diagnostics_fn is not None:
+                try:
+                    gate_diagnostics = dict(self._gate_diagnostics_fn())
+                except Exception as exc:  # noqa: BLE001 -- diagnostics must never abort the decision path
+                    gate_diagnostics = {"error": repr(exc)}
             if gate_open:
                 self._gate_open_streak += 1
             else:
@@ -599,6 +624,7 @@ class GateAwareNaturalTrigger(SaturationDetector):
                         self._gate_confirmation_windows
                     ),
                     reason=reason,
+                    gate_diagnostics=gate_diagnostics,
                 )
                 self._last_trigger = None
                 return False
@@ -611,6 +637,7 @@ class GateAwareNaturalTrigger(SaturationDetector):
             self._natural.record_gate_ready(
                 gate_open_streak=int(self._gate_open_streak),
                 gate_confirmation_windows=int(self._gate_confirmation_windows),
+                gate_diagnostics=gate_diagnostics,
             )
         natural_decision = self._natural.should_grow(history=history)
         self._last_trigger = "natural" if natural_decision else None

@@ -1925,48 +1925,78 @@ class KosuADriver:
 
             shutil.copyfile(closing_src, closing_dst)
 
-    def _newest_lego_gates_open(self) -> bool:
-        """Return true only when the newest learnable MSG gate is proven open.
+    def _newest_lego_gate_snapshot(self) -> dict[str, Any]:
+        """Evidence snapshot behind the newest-gate admission predicate.
 
-        The initial Lego-composed base has no newly-added candidate, so the
-        first saturation decision is allowed. After a commit the
-        ``GateAwareNaturalTrigger`` calls this predicate before it can admit
-        another Lego. A missing gate is treated as not proven, never as open.
-        In addition to the terminal value, this requires evidence that the
-        gate moved from its dock value, received a finite live gradient, and
-        belongs to an optimizer state entry. This prevents a clamp or a
-        detached parameter from masquerading as a trained gate.
+        ``_newest_lego_gates_open()`` is a one-line wrapper over this
+        helper's ``open`` field: the guards, their order, and the final
+        composite condition are UNCHANGED. Every early return of the
+        historical predicate now also names itself through ``reason`` and
+        reports whatever evidence it had already gathered, so a gate that
+        refuses to open is diagnosable from ``round_log.jsonl`` alone --
+        no external process inspector required.
+
+        The sticky evidence flags this maintains (``_newest_gate_moved``
+        and friends) are monotone latches, so the per-round diagnostics
+        read that follows ``gate_open_fn()`` re-latches exactly the same
+        values: calling this twice in a round is identical to calling it
+        once. Only ``_capture_newest_gate_baseline()`` resets them.
         """
+        snapshot: dict[str, Any] = {
+            "open": False,
+            "reason": "",
+            "raw_value": None,
+            "value": None,
+            "moved": False,
+            "seen_gradient": False,
+            "in_optimizer": False,
+            "seen_optimizer_state": False,
+            "step": None,
+            "m_norm": None,
+            "v_norm": None,
+            "x_norm": None,
+            "z_norm": None,
+        }
         session = self._session
         net = getattr(session, "net", None)
         if net is None:
-            return False
+            snapshot["reason"] = "no_net"
+            return snapshot
         blocks = getattr(net, "blocks", None)
         if not blocks:
-            return False
+            snapshot["reason"] = "no_blocks"
+            return snapshot
         module = blocks[-1]
         if not bool(getattr(module, "_learnable_gate", False)):
-            return False
+            snapshot["reason"] = "not_learnable_gate"
+            return snapshot
         raw_getter = getattr(module, "gate_raw_value", None)
         getter = getattr(module, "gate_effective_value", None)
         parameter = getattr(module, "mask", None)
         if not callable(raw_getter) or not callable(getter) or parameter is None:
-            return False
+            snapshot["reason"] = "missing_accessors"
+            return snapshot
         try:
             raw_value = float(raw_getter())
             value = float(getter())
         except (TypeError, ValueError, RuntimeError):
-            return False
+            snapshot["reason"] = "value_extraction_error"
+            return snapshot
+        snapshot["raw_value"] = raw_value
+        snapshot["value"] = value
         # The effective accessor clamps to [0, 1]. Check the raw scalar too,
         # otherwise +Inf could be presented as a valid terminal 1.0 gate.
         if not math.isfinite(raw_value) or not math.isfinite(value):
-            return False
+            snapshot["reason"] = "nonfinite_value"
+            return snapshot
         parameter_id = int(id(parameter))
         if self._newest_gate_param_id != parameter_id:
-            return False
+            snapshot["reason"] = "different_gate_param"
+            return snapshot
         initial = self._newest_gate_initial_value
         if initial is None:
-            return False
+            snapshot["reason"] = "no_baseline"
+            return snapshot
         if value > float(initial) + 1e-6:
             self._newest_gate_moved = True
         gradient = getattr(parameter, "grad", None)
@@ -1986,13 +2016,56 @@ class KosuADriver:
                 state_entry = None
             if isinstance(state_entry, dict) and bool(state_entry):
                 self._newest_gate_seen_optimizer_state = True
-        return bool(
+            # Per-parameter optimizer telemetry (SF outer iterate + the
+            # 1-D inner moments + the gate's own step counter). Diagnostics
+            # only: a failure here leaves the fields unknown and must never
+            # touch the admission decision below.
+            try:
+                snapshot.update(optimizer.param_diagnostics(parameter))
+            except Exception:  # noqa: BLE001 -- telemetry must not gate admission
+                pass
+        snapshot["reason"] = "evaluated"
+        snapshot["moved"] = bool(self._newest_gate_moved)
+        snapshot["seen_gradient"] = bool(self._newest_gate_seen_gradient)
+        snapshot["in_optimizer"] = bool(in_optimizer)
+        snapshot["seen_optimizer_state"] = bool(
+            self._newest_gate_seen_optimizer_state
+        )
+        snapshot["open"] = bool(
             value >= 1.0
             and self._newest_gate_moved
             and self._newest_gate_seen_gradient
             and in_optimizer
             and self._newest_gate_seen_optimizer_state
         )
+        return snapshot
+
+    def _newest_lego_gate_diagnostics(self) -> dict[str, Any]:
+        """Public read of the newest-gate evidence, for round telemetry.
+
+        Recomputed per call (no cache): the guards are attribute lookups,
+        one optimizer dict lookup and a few (1,)-tensor norms, which is
+        cheaper than the statefulness a cache would add on a per-round
+        path.
+        """
+        return self._newest_lego_gate_snapshot()
+
+    def _newest_lego_gates_open(self) -> bool:
+        """Return true only when the newest learnable MSG gate is proven open.
+
+        The initial Lego-composed base has no newly-added candidate, so the
+        first saturation decision is allowed. After a commit the
+        ``GateAwareNaturalTrigger`` calls this predicate before it can admit
+        another Lego. A missing gate is treated as not proven, never as open.
+        In addition to the terminal value, this requires evidence that the
+        gate moved from its dock value, received a finite live gradient, and
+        belongs to an optimizer state entry. This prevents a clamp or a
+        detached parameter from masquerading as a trained gate.
+
+        The evidence itself lives in ``_newest_lego_gate_snapshot()``; this
+        predicate is exactly its ``open`` field, unchanged.
+        """
+        return bool(self._newest_lego_gate_snapshot()["open"])
 
     def _capture_newest_gate_baseline(self) -> None:
         """Start a fresh evidence record after a committed Lego or resume."""
@@ -2326,6 +2399,7 @@ class KosuADriver:
                 gate_open_fn=self._newest_lego_gates_open,
                 clock=time.perf_counter,
                 gate_confirmation_windows=3,
+                gate_diagnostics_fn=self._newest_lego_gate_diagnostics,
             )
         self._trigger = trigger_detector
 

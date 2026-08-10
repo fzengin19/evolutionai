@@ -353,6 +353,9 @@ class RoundLogger(SaturationDetector):
                 if latest
                 else None
             ),
+            "gate_diagnostics": (
+                _json_safe(latest.get("gate_diagnostics")) if latest else None
+            ),
             "nonpositive_streak": (
                 _json_safe(latest.get("nonpositive_streak")) if latest else None
             ),

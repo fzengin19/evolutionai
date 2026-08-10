@@ -278,6 +278,46 @@ class _SFNorMuonImpl(Optimizer):  # noqa: N801 (private-class convention: leadin
         }
 
     @torch.no_grad()
+    def param_diagnostics(
+        self, p: torch.nn.Parameter
+    ) -> dict[str, float | int | None]:
+        """Read-only per-parameter optimizer-state snapshot for telemetry.
+
+        Unlike ``state_metrics()`` (a GLOBAL aggregate over every tracked
+        parameter), this inspects exactly ONE parameter's own state entry
+        -- for low-frequency (per-round, not per-step) diagnostic use
+        only, e.g. "has this specific gate parameter ever been touched by
+        an optimizer step". Returns a dict with ``m_norm``, ``v_norm``,
+        ``x_norm``, ``z_norm`` (float, ``None`` if the key is absent) and
+        ``step`` (int, ``0`` if the parameter has no state entry yet at
+        all). Never raises: an untracked parameter yields an
+        all-``None``/``step=0`` dict, not an exception -- the gate can
+        legitimately be inspected before its first ``optimizer.step()``.
+
+        Cadence contract: same as ``state_metrics()``. Each norm below is
+        its own host sync, so this is a round-cadence API, never per step.
+        """
+        # ``.get`` (not ``self.state[p]``) so inspecting an untracked
+        # parameter cannot insert an empty entry into the defaultdict.
+        state = self.state.get(p)
+        diagnostics: dict[str, float | int | None] = {
+            "step": 0,
+            "m_norm": None,
+            "v_norm": None,
+            "x_norm": None,
+            "z_norm": None,
+        }
+        if not state:
+            return diagnostics
+        diagnostics["step"] = int(state.get("step", 0))
+        for key in ("m", "v", "x", "z"):
+            tensor = state.get(key)
+            if tensor is None:
+                continue
+            diagnostics[f"{key}_norm"] = float(tensor.float().norm())
+        return diagnostics
+
+    @torch.no_grad()
     def step(self, closure=None):  # type: ignore[override]
         loss = None
         if closure is not None:
