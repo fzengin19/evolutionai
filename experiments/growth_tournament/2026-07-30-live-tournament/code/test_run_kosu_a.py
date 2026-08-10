@@ -5580,6 +5580,124 @@ def test_resume_crash_window_rolled_back_trailing_discards(
 
 
 # ===========================================================================
+# R-FORCED-GROWTH: ``ForcedGrowthKosuADriver`` forces a real commit on the
+# real training loop. StepBudgetSaturationDetector(every_n_steps=1),
+# wrapped in the driver-shaped ``_ForcedTrigger`` shim, forces a real
+# commit; the architecture actually grows, the driver's own
+# post-commit ``_assert_frozen_base`` check (already wired at every
+# commit) is actually INVOKED and does not raise, and the event log
+# records the forced mechanism honestly.
+#
+# Must fail when:
+#   1. ``_build_growth_session`` is NOT overridden (the natural
+#      detector never fires within a handful of TINY_SPEC rounds,
+#      ``commits`` stays 0);
+#   2. the override swaps only ``gc._detector`` and leaves
+#      ``self._trigger``/``self._round_logger`` stale -- caught by
+#      the identity assertions (mirroring the no-growth test);
+#   3. ``strict_io=True`` on a wrapper around a bare
+#      ``StepBudgetSaturationDetector`` (no ``_ForcedTrigger`` shim)
+#      -- the first ``should_grow`` call would raise;
+#   4. the ``_ForcedTrigger`` shim is dropped and
+#      ``StepBudgetSaturationDetector`` is wired in bare -- the
+#      event-record build crashes with ``AttributeError`` on
+#      ``trigger.natural.latest`` inside
+#      ``_gating_trigger_snapshot()`` (this is the CRITICAL defect
+#      this SPEC's design section documents; the test's mere
+#      successful completion of `.run()` without raising already
+#      catches a regression back to the bare-detector design, in
+#      addition to the explicit assertions below);
+#   5. regression rollback silently discards the forced commit on
+#      noisy TINY-CPU data (if the permissive
+#      ``regression_margin``/``val_regression_eps`` override is
+#      dropped from ``FORCED_GROWTH_SPEC``) -- caught by
+#      ``commits >= 1``/``rollbacks == 0``;
+#   6. the frozen-base assertion becomes a silent no-op -- caught by
+#      the explicit call-count spy below, not merely by the absence
+#      of a raised exception.
+# ===========================================================================
+def test_forced_growth_driver_commits_and_grows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-FORCED-GROWTH -- forced detector causes ONE real commit; the
+    architecture grows, the post-commit ``_assert_frozen_base`` is
+    invoked at least once, and the event log records ``trigger=\"backstop\"``.
+
+    The driver runs on the tiny CPU spec end-to-end through
+    ``.run()``. ``base_runner=lambda: None, restore_base=lambda
+    _session: None`` short-circuits the GPU-only base phase, so the
+    growth phase builds its own base via the driver's normal path
+    (which is what the no-growth control test does, identically).
+    """
+    from run_kosu_a_forced_growth import ForcedGrowthKosuADriver
+
+    call_count = {"n": 0}
+    real_assert = ForcedGrowthKosuADriver._assert_frozen_base
+
+    def _spy_assert_frozen_base(self, net):
+        call_count["n"] += 1
+        return real_assert(self, net)
+
+    monkeypatch.setattr(
+        ForcedGrowthKosuADriver, "_assert_frozen_base", _spy_assert_frozen_base,
+    )
+
+    spec = dataclasses.replace(
+        TINY_SPEC,
+        growth_events=1,
+        max_rounds_cap=6,
+        total_ceiling_seconds=120.0,
+        # Mirrors the R7 GPU-smoke mutation-target pattern (this file,
+        # ~line 722-727): permissive thresholds so a genuinely-wired
+        # commit is not discarded as a false "regression" on
+        # near-random TINY-CPU data. This SPEC is proving the DOCKING
+        # MACHINERY works, not that the regression gate's judgement is
+        # correct on noise.
+        regression_rollback_enabled=True,
+        regression_margin=1e9,
+        val_regression_eps=100.0,
+    )
+    driver = ForcedGrowthKosuADriver(
+        run_dir=tmp_path,
+        spec=spec,
+        device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    record = driver.run()
+
+    assert record["status"] == "complete"
+    assert record["commits"] == 1
+    assert record["rollbacks"] == 0
+    assert record["docked_legos"] == 1
+    assert call_count["n"] >= 1
+
+    active_detector = driver._session.growth_controller._detector
+    assert driver._trigger is active_detector
+    assert driver._round_logger is active_detector
+
+    # The architecture actually grew: block count strictly increased
+    # relative to the pre-growth base. ``base_runner=lambda: None``
+    # means the base phase never ran, so ``driver.base_spec`` (resolved
+    # inside ``_run_impl`` before the growth session is built) is the
+    # only reliable pre-growth block-count baseline.
+    assert len(driver._session.net.blocks) > int(driver.base_spec.n_layers)
+
+    # The event log honestly records a FORCED, not a natural, trigger.
+    # ``record[\"trigger\"]`` is set from ``self._trigger_provider()``
+    # (== ``_current_trigger()``) at write time (run_kosu_a.py:1024);
+    # ``_current_trigger()`` returns ``trigger.last_trigger`` when set,
+    # which ``_ForcedTrigger.last_trigger`` pins to ``"backstop"``.
+    # ``record[\"outcome\"]`` is written AFTER the commit/rollback
+    # decision, by a later in-place rewrite of the trailing log entry
+    # (run_kosu_a.py:2877), not by ``next()`` itself.
+    events = _read_event_log(tmp_path, spec)
+    assert len(events) == 1
+    assert events[0]["outcome"] == "committed"
+    assert events[0]["trigger"] == "backstop"
+
+
+# ===========================================================================
 # R-NO-GROWTH-CONTROL: ``NoGrowthKosuADriver`` drives the REAL training
 # loop, with growth structurally disabled via ``NeverGrowSaturationDetector``,
 # and exits at the round ceiling with ZERO commits / rollbacks / events.
