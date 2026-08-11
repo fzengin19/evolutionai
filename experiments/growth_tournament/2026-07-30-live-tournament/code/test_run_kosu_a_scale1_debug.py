@@ -157,6 +157,9 @@ from run_kosu_a_scale1_debug import (  # noqa: E402
 # between SCALE1_DEBUG_SPEC and RUN_A_SPEC. Computed once and
 # re-asserted by T3 (the documented-difference set) and T4 (the
 # inherited-not-overridden set).
+# ``debug_ckpt_round_interval`` was added by the Faz 6 SPEC for
+# intermediate checkpoints (default 0 on RUN_A_SPEC; 10 here so the
+# stuck-gate window is sampled every 10 rounds).
 _DOCUMENTED_OVERRIDES = frozenset({
     "base_scale",
     "base_n_legos",
@@ -167,6 +170,7 @@ _DOCUMENTED_OVERRIDES = frozenset({
     "total_ceiling_seconds",
     "train_steps_per_round",
     "max_rounds_cap",
+    "debug_ckpt_round_interval",
 })
 
 

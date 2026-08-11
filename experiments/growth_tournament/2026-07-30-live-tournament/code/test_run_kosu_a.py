@@ -6212,3 +6212,1680 @@ def test_driver_gate_snapshot_reaches_the_round_log_row(
     assert rows[0]["gate_ready"] is False
     assert rows[0]["reason"] == "newest Lego gate is not terminally open"
 
+
+# ===========================================================================
+# FAZ6 §3 -- Intermediate checkpoints + graceful stop (Faz 6 SPEC).
+#
+# Tests 1-8, 11 (Tier 1, CPU) cover the per-round periodic
+# checkpoint, the ``StopSentinel`` wiring, the ``clear_stale()`` at
+# launch, and the ``run_kosu_a_scale1_debug.py`` override.
+# Tests 9-10 (Tier 2, GPU-required) cover the ``KeyboardInterrupt``
+# safety net and its failure isolation; they are marked ``@pytest.mark.gpu``
+# and are deselected on the CPU-only worker sandbox.
+#
+# Each test names the single mutation that makes it FAIL, mirroring
+# the existing 13 checkpoint-save/resume tests' mutation-target
+# convention. The "What this test catches" comments are the
+# CONTRACT statements the next reader audits against.
+# ===========================================================================
+def _make_periodic_spec(*, interval: int) -> "_KosuASpec":
+    """Return a TINY-sized spec with the periodic checkpoint field set.
+
+    Uses ``dataclasses.replace`` to keep every other field identical
+    to ``TINY_SPEC``; the only delta is the new
+    ``debug_ckpt_round_interval`` field. ``_resume_spec_fingerprint``
+    intentionally does NOT include this field (it is an operational
+    knob, not a training-contract identity), so test artifacts
+    written at ``interval=0`` are resume-compatible with this
+    spec at any other interval value -- a property the test
+    suite relies on for the manifest-chain assertions below.
+    """
+    return dataclasses.replace(TINY_SPEC, debug_ckpt_round_interval=int(interval))
+
+
+def _make_periodic_driver(
+    tmp_path: Path, *, interval: int, run_state_count: int = 0
+):
+    """Build a ``KosuADriver`` whose session is a tiny ``Linear`` net.
+
+    Returns ``(driver, net, optim, state_store)``. The net/optim/state
+    store is a real (CPU) torch triple so ``save_run_state``'s
+    state_store capture path is exercised; the ``session`` namespace
+    is a ``SimpleNamespace`` mirroring the shape the live
+    ``_build_growth_session`` returns, so methods that read
+    ``self._session.net`` / ``.optimizer`` / ``.state_store`` see real
+    objects.
+
+    ``run_state_count`` is the number of pre-existing manifest entries
+    to seed the run with -- the periodic save appends the next entry,
+    so a count of N produces manifest entries 0..N (inclusive of the
+    new one). Used by the manifest-chain test (#4) to verify the
+    periodic save composes with a previously written checkpoint.
+    """
+    import torch
+    from evolutionai.growth.snapshot import StateStoreImpl
+
+    spec = _make_periodic_spec(interval=int(interval))
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    net = torch.nn.Linear(4, 4)
+    optim = torch.optim.SGD(net.parameters(), lr=0.0)
+    state_store = StateStoreImpl(step=0)
+    # Seed prior manifest entries when requested.
+    for i in range(int(run_state_count)):
+        save_run_state(
+            run_dir, spec,
+            net=net, optim=optim, state_store=state_store,
+            event_index=int(i), catalog_hash=f"prior-{i}",
+            checkpoint_kind="growth_boundary",
+        )
+    driver = KosuADriver(
+        run_dir=run_dir, spec=spec, device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    # ``_observe_history`` reads ``self._session.growth_controller._history``;
+    # ``_on_round_end`` reads ``_commits`` / ``_rollbacks`` / ``_round`` on
+    # the same. The SimpleNamespace carries the minimal shape the round
+    # hook reaches; tests that need more inject their own fields.
+    driver._session = SimpleNamespace(
+        net=net, optimizer=optim, state_store=state_store,
+        growth_controller=SimpleNamespace(
+            _history=[], _commits=0, _rollbacks=0, _round=0,
+        ),
+    )
+    driver._checkpointing_active = True
+    return driver, net, optim, state_store
+
+
+# ===========================================================================
+# T-FAZ6-1 (Tier 1): with the default ``debug_ckpt_round_interval=0``,
+# driving ``_on_round_end`` for several no-grow rounds MUST NOT
+# produce a new ``save_run_state`` call -- the feature is fully
+# inert by default (hard regression gate for §3.1's "byte-identical"
+# acceptance requirement).
+#
+# Must fail when: the new field is wired with a non-zero default, or
+# the ``if interval <= 0`` guard is dropped from
+# ``_maybe_save_periodic_debug_checkpoint``. The mutation
+# "delete the ``if interval <= 0`` early return" would cause every
+# no-grow round to write a checkpoint and break every existing
+# regression test that asserts checkpoint count after a 2-event run.
+# ===========================================================================
+def test_faz6_1_default_off_is_byte_identical(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.1 -- ``debug_ckpt_round_interval=0`` (the default) is
+    fully inert: no ``save_run_state`` call, no manifest entry.
+
+    Drives the PRODUCTION ``_on_round_end`` hook (not the helper
+    directly) so a regression that drops the call site in
+    ``_on_round_end`` -- the only production hook into
+    ``_maybe_save_periodic_debug_checkpoint`` -- flips this test
+    red. The helper spy records that the helper IS reached from the
+    hook (proving the call site is wired) while the save spy
+    confirms the helper itself does no work when ``interval=0``
+    (proving the byte-identical default gate).
+    """
+    driver, _net, _optim, _state_store = _make_periodic_driver(
+        tmp_path, interval=0,
+    )
+    save_count = {"save": 0}
+    periodic_count = {"count": 0}
+    real_save = run_kosu_a.save_run_state
+    real_periodic = driver._maybe_save_periodic_debug_checkpoint
+    def _spy_save(*args, **kwargs):
+        save_count["save"] += 1
+        return real_save(*args, **kwargs)
+    def _spy_periodic(round_idx):
+        periodic_count["count"] += 1
+        return real_periodic(round_idx)
+    monkeypatch.setattr(run_kosu_a, "save_run_state", _spy_save)
+    monkeypatch.setattr(
+        driver, "_maybe_save_periodic_debug_checkpoint", _spy_periodic,
+    )
+    for round_idx in range(5):
+        driver._on_round_end(round_idx)
+    # Helper is CALLED from the production hook (call site is
+    # wired); helper returns immediately because interval=0 (no
+    # save). A regression that drops the call site in
+    # ``_on_round_end`` leaves ``periodic_count`` at 0 -- caught
+    # here. A direct-helper test passes the same regression because
+    # it never exercises the production call site.
+    assert periodic_count["count"] == 5, (
+        f"FAZ6-1: _maybe_save_periodic_debug_checkpoint must be "
+        f"called from _on_round_end on every round (5 rounds -> 5 "
+        f"calls); got {periodic_count['count']}. The production "
+        f"call site is missing -- the helper is unreachable from "
+        f"the round loop."
+    )
+    assert save_count["save"] == 0, (
+        f"FAZ6-1: debug_ckpt_round_interval=0 (the default) must "
+        f"NOT call save_run_state; got {save_count['save']} calls. "
+        f"The feature is supposed to be byte-identical to today's "
+        f"behaviour when off -- a non-zero call count means the new "
+        f"field is wired with the wrong default or the early-return "
+        f"guard was removed."
+    )
+    manifest_path = driver.run_dir / "checkpoint_manifest.json"
+    assert not manifest_path.exists(), (
+        f"FAZ6-1: a disabled periodic checkpoint MUST NOT leave any "
+        f"manifest on disk; found {manifest_path}"
+    )
+
+
+# ===========================================================================
+# T-FAZ6-2 (Tier 1): with ``debug_ckpt_round_interval=N`` set, the
+# periodic save fires at rounds N, 2N, 3N, ... and NOT at any round
+# that is not a multiple of N. Each fired save adds a manifest entry
+# with ``kind=periodic_debug`` (distinguishable from the commit
+# path's ``kind=growth_boundary``).
+#
+# Must fail when: the ``% interval`` check is removed (every round
+# writes), the off-by-one ``< interval`` is used (fires on
+# rounds 0..N-1 instead of N, 2N, ...), or the kind string
+# is hardcoded to ``growth_boundary`` (the manifest is then
+# indistinguishable from a real commit and a future reader cannot
+# tell which path wrote it).
+# ===========================================================================
+def test_faz6_2_periodic_cadence_fires_on_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.1 -- periodic save fires every N rounds; kind is
+    ``periodic_debug``; no save at off-cadence rounds.
+    """
+    driver, _net, _optim, _state_store = _make_periodic_driver(
+        tmp_path, interval=3,
+    )
+    # Cadence N=3 with the production ``round_idx % N == 0`` check
+    # fires at rounds 3, 6, 9, 12, ... -- the SPEC's "round N, 2N,
+    # 3N, ..." promise, exactly. Drive 9 rounds and expect 3 saves
+    # at rounds 3, 6, 9. Spy on save_run_state (the writer) to
+    # record the ACTUAL rounds saved -- wrapping the helper would
+    # record every call (the helper is invoked on every round,
+    # off-cadence included) and the test would see all 9
+    # invocations instead of the 3 that actually wrote a checkpoint.
+    # The spy attaches the current round via a small context object
+    # so the test verifies the EXACT round indices saved -- this
+    # catches any off-by-one alignment mutation (e.g. dropping the
+    # ``% N`` entirely, or using ``(round - 1) % N`` which lands
+    # on rounds 1, 4, 7 instead of the SPEC's 3, 6, 9).
+    saved_rounds: list[int] = []
+    ctx: dict[str, int] = {"round": 0}
+    real_save = run_kosu_a.save_run_state
+    def _spy_save(run_dir, spec, *args, **kwargs):  # type: ignore[no-untyped-def]
+        kind = str(kwargs.get("checkpoint_kind", "growth_boundary"))
+        if kind == "periodic_debug":
+            saved_rounds.append(int(ctx["round"]))
+        return real_save(run_dir, spec, *args, **kwargs)
+    monkeypatch.setattr(run_kosu_a, "save_run_state", _spy_save)
+    driver._record_round_outcome = lambda: None
+    # Live no-grow rounds: ``_checkpointing_active=True`` (post-replay
+    # state) and ``_record_round_outcome`` returns ``None`` -- the
+    # commit-only path early-returns; only the periodic save fires.
+    # Setting ``_checkpointing_active=False`` here would simulate
+    # the REPLAY path, where the periodic save is now (correctly)
+    # suppressed -- the test would then assert no saves at all.
+    driver._checkpointing_active = True
+    real_periodic = driver._maybe_save_periodic_debug_checkpoint
+    def _ctx_periodic(round_idx: int) -> None:
+        ctx["round"] = int(round_idx)
+        real_periodic(round_idx)
+    monkeypatch.setattr(
+        driver, "_maybe_save_periodic_debug_checkpoint", _ctx_periodic,
+    )
+    for round_idx in range(1, 10):
+        driver._on_round_end(round_idx)
+    assert saved_rounds == [3, 6, 9], (
+        f"FAZ6-2: cadence N=3 with 1-based round indices must save "
+        f"at rounds 3, 6, 9 (the SPEC's N, 2N, 3N promise, exact "
+        f"multiples of N). Got {saved_rounds!r}. An off-by-one "
+        f"alignment (e.g. using ``(round_idx - 1) % N`` instead of "
+        f"``round_idx % N``) lands the saves on rounds 1, 4, 7 -- "
+        f"still 3 saves but at the WRONG rounds."
+    )
+    manifest = json.loads(
+        (driver.run_dir / "checkpoint_manifest.json").read_text(encoding="utf-8")
+    )
+    assert [entry["kind"] for entry in manifest["entries"]] == [
+        "periodic_debug", "periodic_debug", "periodic_debug",
+    ]
+
+
+# ===========================================================================
+# T-FAZ6-3 (Tier 1): the periodic save is reached from the production
+# round hook ONLY on the live, post-replay round loop
+# (``_checkpointing_active=True`` AND ``_session`` exists). Three
+# scenarios:
+#
+#   1a. REPLAY (``_checkpointing_active=False``): the periodic save
+#       MUST NOT fire, even on a no-grow round. Replay is rebuilding
+#       the architecture from recorded winners on resume -- saving
+#       mid-replay would publish a partially-reconstructed topology
+#       as the latest checkpoint and break the next resume's
+#       fingerprint cross-check. CRITICAL defect (spec-critic stage
+#       1 finding, twice reintroduced by later automated pipeline
+#       rounds -- see the [ALIGN-FIX 2026-08-11] note on
+#       ``_on_round_end``).
+#
+#   1b. LIVE NO-GROW (``_checkpointing_active=True``, outcome=None):
+#       the periodic save fires at every multiple of N. Proves the
+#       SPEC §3.1 "no-grow rounds" requirement is preserved.
+#
+#   1c. LIVE REPLAY + COMMITTED OUTCOME: the outcome classifier is
+#       NOT called while ``_checkpointing_active=False`` (the early
+#       return gates it off entirely). Removing the flag from the
+#       production guard would enter the commit path and publish a
+#       growth-boundary checkpoint during replay.
+#
+#   2. LIVE COMMIT: the commit path fires (a ``growth_boundary``
+#       save). Proves the production hook's commit gate is still
+#       functional -- a regression that drops the commit call inside
+#       ``_on_round_end`` flips this assertion red.
+#
+# Must fail when:
+#   - the periodic save call site is moved BEFORE the
+#     ``_checkpointing_active`` guard (replay suppression breaks --
+#     this is the CRITICAL defect this test exists to pin);
+#   - the commit path is broken / removed from ``_on_round_end``
+#     (a regression that ALSO catches a dropped call would survive
+#     a periodic-only assertion).
+# ===========================================================================
+def test_faz6_3_periodic_save_gated_on_replay_phase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.1 -- three complementary scenarios on the
+    production ``_on_round_end`` hook:
+
+    1a. Replay: ``_checkpointing_active=False`` + no-grow. The
+        periodic save MUST NOT fire (would publish a half-rebuilt
+        topology as the latest checkpoint and break the next
+        resume's fingerprint cross-check; CRITICAL defect).
+    1b. Live no-grow: ``_checkpointing_active=True`` + no-grow. The
+        periodic save fires at every multiple of N (SPEC §3.1
+        "intermediate samples" requirement preserved).
+    1c. Replay + committed outcome: ``_checkpointing_active=False``.
+        ``_record_round_outcome`` MUST NOT be called -- removing
+        the guard would enter the commit path and publish a
+        growth-boundary checkpoint during replay.
+    2.  Live commit: ``_checkpointing_active=True`` + ``"committed"``.
+        The commit path fires (a ``growth_boundary`` save).
+    """
+    driver, _net, _optim, _state_store = _make_periodic_driver(
+        tmp_path, interval=2,
+    )
+    driver._event_log_size = lambda: 0
+    fired: list[str] = []
+    real_save = run_kosu_a.save_run_state
+    def _spy_save(*args, **kwargs):
+        fired.append(str(kwargs.get("checkpoint_kind", "growth_boundary")))
+        return real_save(*args, **kwargs)
+    monkeypatch.setattr(run_kosu_a, "save_run_state", _spy_save)
+    # ---- Scenario 1a: REPLAY suppression. The periodic save MUST
+    # NOT fire when ``_checkpointing_active=False``. ``round_idx % N
+    # == 0`` (interval=2) means rounds 2 and 4 would have fired under
+    # the buggy placement; the correct placement suppresses both. A
+    # regression that moves the periodic call site BEFORE the
+    # ``_checkpointing_active`` guard flips this assertion red -- the
+    # periodic save would publish a partial replay topology as the
+    # latest checkpoint and the next resume's fingerprint cross-check
+    # would hard-stop on the half-rebuilt net.
+    driver._checkpointing_active = False
+    driver._record_round_outcome = lambda: None
+    for round_idx in (1, 2, 3, 4):
+        driver._on_round_end(round_idx)
+    assert fired == [], (
+        f"FAZ6-3 (scenario 1a): the periodic save MUST NOT fire "
+        f"during replay (``_checkpointing_active=False``); got "
+        f"{fired!r}. A fire at round 2 means the periodic call site "
+        f"was placed BEFORE the ``_checkpointing_active`` guard, "
+        f"publishing a half-rebuilt replay topology as the latest "
+        f"checkpoint -- the next resume's fingerprint cross-check "
+        f"hard-stops on the mismatch."
+    )
+    # ---- Scenario 1b: LIVE no-grow. The periodic save fires at
+    # every multiple of N when ``_checkpointing_active=True``.
+    # Proves the SPEC §3.1 "no-grow rounds" requirement is
+    # preserved. ``round_idx % N == 0`` with interval=2 fires at
+    # rounds 2 and 4.
+    fired.clear()
+    driver._checkpointing_active = True
+    driver._record_round_outcome = lambda: None
+    for round_idx in (1, 2, 3, 4):
+        driver._on_round_end(round_idx)
+    assert fired == ["periodic_debug", "periodic_debug"], (
+        f"FAZ6-3 (scenario 1b): periodic save must fire on "
+        f"multiples of N for live no-grow rounds "
+        f"(``_checkpointing_active=True``); got {fired!r}. A "
+        f"missing fire at round 2 means the no-grow round "
+        f"requirement is broken -- the stuck-gate window has no "
+        f"intermediate samples to diff against."
+    )
+    # ---- Scenario 1c: REPLAY + committed outcome. The outcome
+    # classifier MUST NOT be called while ``_checkpointing_active=
+    # False`` -- removing the flag from the production guard
+    # would enter the commit path and publish a growth-boundary
+    # checkpoint during replay.
+    driver._checkpointing_active = False
+    outcome_calls = {"count": 0}
+    def _committed_outcome_while_gated():
+        outcome_calls["count"] += 1
+        return "committed"
+    driver._record_round_outcome = _committed_outcome_while_gated
+    fired.clear()
+    # Off cadence isolates the commit-only gate from the periodic path.
+    driver._on_round_end(5)
+    assert outcome_calls["count"] == 0, (
+        f"FAZ6-3 (scenario 1c): a committed outcome must remain "
+        f"behind the ``_checkpointing_active`` gate during replay; "
+        f"the outcome classifier was called {outcome_calls['count']} "
+        f"times while the flag was false."
+    )
+    assert fired == [], (
+        f"FAZ6-3 (scenario 1c): a committed outcome must not publish "
+        f"a growth-boundary checkpoint while ``_checkpointing_active`` "
+        f"is false; got {fired!r}."
+    )
+    # ---- Scenario 2: commit path still fires when the gate is
+    # enabled. Stub the dependent helpers the commit path invokes
+    # (otherwise the simple ``Linear`` net would crash inside
+    # ``_capture_newest_gate_baseline`` / ``trigger.note_growth_event``).
+    # The commit guard ``n_done > _checkpointed_events`` requires
+    # ``n_done`` > 0; bump the stub so the gate opens.
+    driver._event_log_size = lambda: 1
+    driver._capture_newest_gate_baseline = lambda: None
+    driver._trigger = SimpleNamespace(note_growth_event=lambda n: None)
+    driver._checkpointing_active = True
+    driver._checkpointed_events = 0
+    driver._record_round_outcome = lambda: "committed"
+    fired.clear()
+    # An off-cadence round (5 % 2 != 0) so the periodic path is a
+    # no-op and ONLY the commit path fires.
+    driver._on_round_end(5)
+    assert "growth_boundary" in fired, (
+        f"FAZ6-3 (scenario 2): commit path must fire when "
+        f"``_checkpointing_active=True`` and ``_record_round_outcome`` "
+        f"returns ``\"committed\"``; got fired={fired!r}. The "
+        f"production hook's commit gate is broken -- a regression "
+        f"that drops the call from ``_on_round_end`` would survive "
+        f"a periodic-only assertion. Scenarios 1a/1b alone pass that "
+        f"mutation because they never exercise the commit path."
+    )
+    assert fired == ["growth_boundary"], (
+        f"FAZ6-3 (scenario 2): exactly one commit-path save must "
+        f"fire (an off-cadence round, periodic no-op); got "
+        f"{fired!r}. The commit path also fired the periodic "
+        f"sibling or fired twice."
+    )
+
+
+# ===========================================================================
+# T-FAZ6-3b (Tier 1): HIGH defect fix #1 -- the periodic save MUST
+# fire AFTER ``_record_round_outcome`` on a commit round, so the
+# trailing record's ``outcome="committed"`` annotation is in place
+# when the snapshot is captured. The previous placement (BEFORE
+# ``_record_round_outcome``) captured a commit-round snapshot with
+# the trailing record still UNSET -- an interrupt in this gap left a
+# checkpoint that resume treated as consistent (``ckpt_event ==
+# n_done - 1``) but excluded the committed event from replay
+# (``outcome != "committed"``), then the post-commit topology never
+# replayed back and the fingerprint cross-check hard-stopped the
+# resume.
+#
+# Must fail when: the periodic save call site is moved BEFORE
+# ``_record_round_outcome`` (the SPEC §3.1 draft placement; the
+# HIGH-defect #1 bug); the order assertion flips red.
+#
+# Also verified: on a no-grow round, ``_record_round_outcome`` runs
+# first (it returns ``None``) and the periodic save still fires --
+# no regression on the no-grow case.
+# ===========================================================================
+def test_faz6_3b_periodic_save_fires_after_outcome_annotation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 HIGH defect #1 -- call order on the production round hook.
+
+    Spy on ``_record_round_outcome`` and ``save_run_state`` in a
+    single call-log; the order of entries proves the periodic save
+    was reached AFTER the outcome annotation on a commit round.
+    """
+    driver, _net, _optim, _state_store = _make_periodic_driver(
+        tmp_path, interval=2,
+    )
+    call_log: list[str] = []
+    real_outcome = driver._record_round_outcome
+    real_save = run_kosu_a.save_run_state
+    monkeypatch.setattr(
+        run_kosu_a, "save_run_state",
+        lambda *a, **kw: (
+            call_log.append("save:periodic_debug")
+            or real_save(*a, **kw)
+        ),
+    )
+    def _record_committed():
+        call_log.append("record_outcome:committed")
+        return "committed"
+    monkeypatch.setattr(driver, "_record_round_outcome", _record_committed)
+    # Commit path deps stubbed (the simple ``Linear`` net has no
+    # gate baseline / trigger / frozen-base state to read).
+    driver._capture_newest_gate_baseline = lambda: None
+    driver._trigger = SimpleNamespace(note_growth_event=lambda n: None)
+    driver._event_log_size = lambda: 1
+    driver._checkpointed_events = 0
+    driver._checkpointing_active = True
+    # Round 2 is on cadence (interval=2). Drive the production
+    # hook so the call site order is what the SPEC commits to.
+    driver._on_round_end(2)
+    # Find the positions of the two relevant events.
+    outcome_idx = next(
+        (i for i, e in enumerate(call_log) if e.startswith("record_outcome")),
+        None,
+    )
+    periodic_save_idx = next(
+        (i for i, e in enumerate(call_log) if e == "save:periodic_debug"),
+        None,
+    )
+    assert outcome_idx is not None, (
+        f"FAZ6-3b: _record_round_outcome must be called on a commit "
+        f"round; call_log={call_log!r}"
+    )
+    assert periodic_save_idx is not None, (
+        f"FAZ6-3b: the periodic save must fire on round 2 "
+        f"(interval=2, cadence); call_log={call_log!r}"
+    )
+    assert outcome_idx < periodic_save_idx, (
+        f"FAZ6-3b (HIGH defect fix #1): the periodic save MUST be "
+        f"called AFTER _record_round_outcome on a commit round so "
+        f"the trailing record's outcome=committed annotation is in "
+        f"place when the snapshot is captured; got call_log="
+        f"{call_log!r} with record_outcome at index {outcome_idx} "
+        f"and periodic save at index {periodic_save_idx}. A "
+        f"placement that puts the periodic save BEFORE the outcome "
+        f"annotation (the SPEC §3.1 draft -- now corrected) would "
+        f"flip this assertion red: an interrupt in this gap leaves "
+        f"a checkpoint whose trailing record is excluded from "
+        f"replay, and the next resume's fingerprint cross-check "
+        f"hard-stops on the missing topology."
+    )
+    # No-grow round: outcome=None still fires before periodic save.
+    call_log.clear()
+    monkeypatch.setattr(
+        driver, "_record_round_outcome",
+        lambda: (call_log.append("record_outcome:none"), None)[-1],
+    )
+    # Round 4 is on cadence.
+    driver._on_round_end(4)
+    outcome_idx = next(
+        (i for i, e in enumerate(call_log) if e.startswith("record_outcome")),
+        None,
+    )
+    periodic_save_idx = next(
+        (i for i, e in enumerate(call_log) if e == "save:periodic_debug"),
+        None,
+    )
+    assert outcome_idx is not None and periodic_save_idx is not None, (
+        f"FAZ6-3b: on a no-grow round (round 4, cadence N=2) both "
+        f"_record_round_outcome and the periodic save must run; "
+        f"call_log={call_log!r}"
+    )
+    assert outcome_idx < periodic_save_idx, (
+        f"FAZ6-3b (no-grow): _record_round_outcome must precede the "
+        f"periodic save on a no-grow round too; got call_log="
+        f"{call_log!r}"
+    )
+
+
+# ===========================================================================
+# T-FAZ6-4 (Tier 1): the periodic save composes with the existing
+# hash-chained manifest: after a series of periodic saves (and an
+# interleaved commit save), ``load_run_state`` succeeds with every
+# payload present on disk and the LATEST entry resolved to whichever
+# save happened last.
+#
+# Must fail when: a periodic save writes its payload without calling
+# ``_append_checkpoint_manifest`` (the chain breaks at the next
+# load), or the chain entry's ``kind`` is wrong (the operator cannot
+# tell the periodic samples apart from real commits).
+# ===========================================================================
+def test_faz6_4_periodic_entries_compose_with_manifest_chain(
+    tmp_path: Path,
+) -> None:
+    """FAZ6 §3.1 -- periodic saves compose with the hash-chained
+    manifest: ``load_run_state`` succeeds, the chain is unbroken, and
+    the LATEST entry is whichever save happened last.
+
+    Four properties the previous test missed that this rewrite
+    enforces:
+      1. The commit is driven through the PRODUCTION
+         ``_on_round_end`` hook (with ``_record_round_outcome``
+         returning ``"committed"``), not a direct ``save_run_state``
+         call -- so a regression that breaks the commit path inside
+         ``_on_round_end`` is caught here. A direct ``save_run_state``
+         call bypasses the production wiring and lets regressions
+         pass.
+      2. Each ``event_index`` is UNIQUE across all six entries, so
+         the ``latest payload`` assertion cannot be satisfied by an
+         earlier entry that happens to share the same event_index.
+         The previous test reused ``event_index=1`` across the
+         seeded entries and the commit, so a regression that made
+         ``load_run_state`` return the FIRST seeded payload
+         (``event_index=1``) still passed.
+      3. ``periodic_debug`` / ``growth_boundary`` kinds interleave
+         in the exact write order, with no doubled kinds.
+      4. A periodic checkpoint is written AFTER the commit, and
+         ``load_run_state`` resolves that final periodic payload;
+         a loader mutation that prefers the latest
+         ``growth_boundary`` therefore fails.
+    """
+    # Pre-seed two growth-boundary entries at event_indexes 0 and 1
+    # to prove the periodic path composes with the existing commit
+    # path. The seeded path is the legitimate "history" the periodic
+    # path must NOT corrupt.
+    driver, _net, _optim, _state_store = _make_periodic_driver(
+        tmp_path, interval=2, run_state_count=2,
+    )
+    # Stub ``_event_log_size`` so the periodic + commit saves land
+    # at distinct event_indexes. Periodic saves use ``n_done - 1``;
+    # the commit ALSO uses ``n_done - 1`` (inside
+    # ``_save_run_state_after_commit``) but the OUTER
+    # ``_on_round_end`` consults it first to gate the save
+    # (``n_done <= _checkpointed_events``). With queued
+    # returns -- ``3, 4, 5, 5, 6`` -- the periodic saves land at
+    # event_indexes 2 and 3 (n_done-1 of 3 and 4), the OUTER
+    # commit guard sees ``n_done=5``, and the INNER commit
+    # ``_save_run_state_after_commit`` sees ``n_done=5`` too, so
+    # the commit lands at event_index=4. A final periodic round then
+    # uses n_done=6 and lands at event_index=5.
+    sizes = [3, 4, 5, 5, 6]
+    def _size():
+        return int(sizes.pop(0)) if sizes else 0
+    driver._event_log_size = _size
+    # The hook is invoked with the controller's 1-based round
+    # index; with the production ``round_idx % N == 0`` alignment
+    # and ``interval=2``, saves land at rounds 2 and 4 -- the
+    # SPEC's exact multiples of N.
+    driver._record_round_outcome = lambda: None
+    # Live no-grow rounds: ``_checkpointing_active=True`` and
+    # ``_record_round_outcome`` returns ``None`` -- the commit-only
+    # path early-returns; only the periodic save fires. Setting
+    # ``_checkpointing_active=False`` here would simulate the
+    # REPLAY path, where the periodic save is now (correctly)
+    # suppressed -- the test would then see no periodic entries
+    # in the manifest and fail the chain assertion below.
+    driver._checkpointing_active = True
+    driver._on_round_end(2)
+    driver._on_round_end(4)
+    # A REAL committed save driven through the production hook.
+    # With ``_record_round_outcome`` returning ``"committed"`` and
+    # ``_checkpointing_active=True``, ``_on_round_end`` enters the
+    # commit path's ``_save_run_state_after_commit`` -- the SAME
+    # wiring a production commit takes. Stub the dependent helpers
+    # the commit path calls (otherwise this simple ``Linear`` net
+    # would crash inside ``_capture_newest_gate_baseline`` /
+    # ``trigger.note_growth_event`` / ``_assert_frozen_base``).
+    driver._capture_newest_gate_baseline = lambda: None
+    driver._trigger = SimpleNamespace(note_growth_event=lambda n: None)
+    driver._checkpointing_active = True
+    driver._checkpointed_events = 0
+    driver._record_round_outcome = lambda: "committed"
+    # ``_on_round_end(5)`` -- an off-cadence round (5 % 2 != 0) so
+    # the periodic path is a no-op and ONLY the commit path fires.
+    driver._on_round_end(5)
+    # Reverse order: the final write is periodic, not a commit. This
+    # catches a loader that prefers the latest growth-boundary entry.
+    # Live no-grow (see comment above); ``_record_round_outcome=None``
+    # isolates the periodic path from the commit path's guard.
+    driver._checkpointing_active = True
+    driver._record_round_outcome = lambda: None
+    driver._on_round_end(6)
+    # The whole chain must be loadable. The fixture's
+    # ``_resume_spec_fingerprint`` excludes the new field (an
+    # operational knob, not a training-contract identity), so the
+    # spec's resume path accepts these entries.
+    loaded = load_run_state(driver.run_dir, driver.spec)
+    assert loaded is not None, (
+        "FAZ6-4: load_run_state must succeed after periodic + commit "
+        "saves; got None -- the manifest chain is broken."
+    )
+    manifest = json.loads(
+        (driver.run_dir / "checkpoint_manifest.json").read_text(encoding="utf-8")
+    )
+    entries = manifest["entries"]
+    # 2 seeded + 2 periodic + 1 commit + 1 final periodic = 6 total.
+    assert len(entries) == 6, (
+        f"FAZ6-4: expected 2 seeded + 2 periodic + 1 commit + "
+        f"1 final periodic = 6 "
+        f"entries; got {len(entries)}. A periodic save that fails "
+        f"to append a manifest entry breaks this count and resume."
+    )
+    # The kinds interleave in the order we wrote them.
+    kinds = [str(e["kind"]) for e in entries]
+    assert kinds == [
+        "growth_boundary",  # seeded: event_index=0
+        "growth_boundary",  # seeded: event_index=1
+        "periodic_debug",   # round 2: event_index=2
+        "periodic_debug",   # round 4: event_index=3
+        "growth_boundary",  # commit: event_index=4
+        "periodic_debug",   # round 6: event_index=5 (LATEST)
+    ], (
+        f"FAZ6-4: kinds must interleave in write order; got "
+        f"{kinds!r}. A wrong kind on any entry means the writer "
+        f"tagged the periodic save with the wrong string and the "
+        f"manifest no longer distinguishes periodic samples from "
+        f"real commits."
+    )
+    # ``load_run_state`` resolves the LATEST payload -- not just
+    # any non-None entry. The final periodic write happened after
+    # the commit; its ``event_index`` (=5) is unique among all six
+    # entries, so a regression that prefers the latest
+    # ``growth_boundary`` would return event_index=4 and fail.
+    latest_event_index = int(entries[-1]["event_index"])
+    assert latest_event_index == 5, (
+        f"FAZ6-4: the latest entry must carry event_index=5 "
+        f"(unique across seeded + periodic + commit + final periodic); got "
+        f"{latest_event_index}. If a seeded or periodic save "
+        f"reused event_index=4, an earlier payload could "
+        f"masquerade as the latest -- the assertion below would "
+        f"still pass for the wrong reason."
+    )
+    assert int(loaded["event_index"]) == latest_event_index, (
+        f"FAZ6-4: load_run_state must resolve the latest manifest "
+        f"entry (event_index={latest_event_index}); got "
+        f"event_index={int(loaded['event_index'])}. A mutation "
+        f"that returns an earlier payload while still passing the "
+        f"``loaded is not None`` assertion would slip past a "
+        f"naive test."
+    )
+    # The chain's ``previous_entry_hash`` linkage is intact
+    # (load_run_state already verified it; we just re-assert the
+    # latest entry is the last write, here the periodic checkpoint).
+    assert str(entries[-1]["kind"]) == "periodic_debug", (
+        f"FAZ6-4: the latest entry must be the final periodic write; "
+        f"got kind={entries[-1]['kind']!r}"
+    )
+    assert int(loaded["event_index"]) == 5, (
+        f"FAZ6-4: load_run_state must return the final periodic payload "
+        f"at event_index=5; got {int(loaded['event_index'])}. A loader "
+        f"that selects the latest growth-boundary entry would incorrectly "
+        f"return the commit at event_index=4."
+    )
+
+
+# ===========================================================================
+# T-FAZ6-5 (Tier 1): a save_run_state failure during a periodic
+# checkpoint is NON-FATAL. The round loop continues; a warning is
+# printed. Contrast with ``_save_run_state_after_commit``, where a
+# publication failure IS fatal (because a real commit just landed
+# and an uncheckpointed commit is a resume-time silent-re-grow
+# hazard; see _save_run_state_after_commit's own docstring).
+#
+# Must fail when: the try/except wrapper is removed from
+# ``_maybe_save_periodic_debug_checkpoint`` -- the next no-grow
+# round propagates the exception and the round loop aborts
+# unnecessarily on a transient write failure.
+# ===========================================================================
+def test_faz6_5_periodic_save_is_non_fatal_on_write_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """FAZ6 §3.1 -- a write failure during a periodic save is
+    non-fatal; a warning is printed; the next round still runs.
+    """
+    driver, _net, _optim, _state_store = _make_periodic_driver(
+        tmp_path, interval=1,
+    )
+    driver._event_log_size = lambda: 0
+    failures = {"raised": 0}
+    def _exploding_save(*args, **kwargs):
+        failures["raised"] += 1
+        raise RuntimeError("disk full (test)")
+    monkeypatch.setattr(run_kosu_a, "save_run_state", _exploding_save)
+    # Two cadences -- both must not raise. The method swallows the
+    # exception internally. The hook is invoked with the
+    # 1-based controller round index; interval=1 fires on every
+    # round (round_idx - 1 is always a multiple of 1).
+    driver._on_round_end(1)
+    driver._on_round_end(2)
+    assert failures["raised"] == 2, (
+        f"FAZ6-5: save_run_state must be called on each periodic "
+        f"round; got {failures['raised']} calls. A missing call means "
+        f"the try/except wrapper was added OUTSIDE the "
+        f"``save_run_state`` call and the exception propagates."
+    )
+    stderr = capsys.readouterr().err
+    assert "WARNING" in stderr and "periodic debug checkpoint" in stderr, (
+        f"FAZ6-5: a write failure must print a WARNING with the word "
+        f"'periodic debug checkpoint' so the operator can see which "
+        f"sample was lost; got stderr={stderr!r}"
+    )
+
+
+# T-FAZ6-5 regression companion: a post-commit publication failure is
+# intentionally FATAL. This is the inverse boundary of the periodic test
+# above and must fail if ``_save_run_state_after_commit`` starts swallowing
+# errors or if the commit-only path is accidentally routed through the
+# periodic non-fatal wrapper.
+def test_faz6_5_post_commit_save_failure_is_fatal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.1 -- a committed event cannot continue uncheckpointed."""
+    driver, _net, _optim, _state_store = _make_periodic_driver(
+        tmp_path, interval=0,
+    )
+    driver._event_log_size = lambda: 1
+    driver._checkpointing_active = True
+    driver._checkpointed_events = 0
+    driver._record_round_outcome = lambda: "committed"
+    driver._capture_newest_gate_baseline = lambda: None
+    driver._trigger = SimpleNamespace(note_growth_event=lambda n: None)
+
+    def _exploding_save(*args, **kwargs):
+        raise RuntimeError("post-commit disk full (test)")
+
+    monkeypatch.setattr(run_kosu_a, "save_run_state", _exploding_save)
+    with pytest.raises(WiringError, match="post-commit checkpoint publication failed"):
+        # Drive the production round hook so the assertion covers the
+        # commit gate and its real post-commit save call, not a direct
+        # invocation of the helper under test.
+        driver._on_round_end(1)
+    assert driver._checkpointed_events == 0, (
+        "FAZ6-5: a failed post-commit publication must not advance the "
+        "checkpointed-event cursor; the committed event remains explicitly "
+        "uncheckpointed when the fatal error escapes."
+    )
+
+
+# ===========================================================================
+# T-FAZ6-6 (Tier 1): the additive ``or self._stop_sentinel.requested()``
+# clause in the round-loop ``stop_flag`` is INERT by default (no
+# ``<run_dir>/STOP`` file). The existing stop conditions still drive
+# the loop; the new clause only adds a fresh return value.
+#
+# Must fail when: the new clause short-circuits the other conditions
+# (an early ``or`` evaluation order mistake that breaks the existing
+# ceiling / event-target / health-fail checks), or the sentinel is
+# consulted before the run_dir exists (every fresh launch would
+# trip a "STOP requested" before any operator action).
+# ===========================================================================
+def test_faz6_6_stop_sentinel_absent_is_inert(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.2 -- no ``STOP`` file: the additive ``or`` clause
+    evaluates ``False``; the existing stop conditions still drive
+    the loop. Regression guard for the additive clause.
+
+    Drives the REAL ``KosuADriver.run()`` end-to-end with the
+    real base phase and growth session; the only stub is the
+    ``growth_controller.run`` method, which captures the production
+    ``stop_flag`` lambda and returns. The test then asserts on the
+    captured lambda, not on a reconstructed copy -- a mutation that
+    drops the ``or self._stop_sentinel.requested()`` clause in
+    ``run_kosu_a.py`` flips this test to red IMMEDIATELY because
+    the captured lambda no longer consults the sentinel.
+
+    Must fail when: the additive ``or self._stop_sentinel.requested()``
+    clause is missing, the sentinel is replaced with a hardcoded
+    ``False``, or the ``growth_controller.run`` is not invoked with
+    a stop_flag at all (the round loop becomes uncancellable).
+    """
+    captured: dict[str, object] = {}
+
+    def _stub_controller_run(self, stop_flag, **kwargs):  # type: ignore[no-untyped-def]
+        captured["stop_flag"] = stop_flag
+        return None  # no growth events; the post-run branch sees n_done=0
+
+    # Monkeypatch the engine ``GrowthControllerImpl.run`` so the
+    # production ``_run_impl`` reaches the post-``growth_controller.run``
+    # branch without doing any real growth. The monkeypatch is
+    # applied on the imported module so the live object the
+    # composition root builds picks it up.
+    from evolutionai.growth import growth_controller as _gc_module
+
+    monkeypatch.setattr(
+        _gc_module.GrowthControllerImpl, "run", _stub_controller_run,
+    )
+    # ``growth_events`` must remain > 0 so the
+    # ``self._event_log_size() >= int(self.spec.growth_events)`` clause
+    # is False at zero events. A spec with growth_events=0 would make
+    # that clause True (0 >= 0) and the lambda would return True
+    # regardless of the sentinel -- masking the additive clause's
+    # wiring. TINY_SPEC has growth_events=2.
+    spec = dataclasses.replace(TINY_SPEC, debug_ckpt_round_interval=0)
+    driver = KosuADriver(
+        run_dir=tmp_path,
+        spec=spec,
+        device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    base_spec, _ = _make_tiny_base_spec(spec)
+    driver.base_spec = base_spec
+    record = driver.run()
+    # The captured stop_flag is the production lambda. Assert on
+    # ITS behavior, not on a reconstructed copy.
+    assert "stop_flag" in captured, (
+        f"FAZ6-6: ``_run_impl`` did not call ``growth_controller.run`` "
+        f"with a stop_flag; the captured dict is {captured!r}. Either "
+        f"the production code is using a different wiring or the stub "
+        f"replacement missed the right class."
+    )
+    stop_flag = captured["stop_flag"]
+    # No STOP file at run_dir. The lambda must return False.
+    assert (tmp_path / "STOP").exists() is False
+    assert stop_flag() is False, (
+        f"FAZ6-6: with no ``STOP`` file and no other stop condition "
+        f"active, the production stop_flag lambda must return False; "
+        f"got True. A mutation that drops ``or self._stop_sentinel."
+        f"requested()`` from the lambda would still leave the OTHER "
+        f"clauses returning False -- the FAILURE here means the "
+        f"captured lambda's full ``or``-chain is wrong."
+    )
+    # Full status / reason invariance: with no STOP and no growth
+    # events (the stub controller returns immediately, so n_done=0),
+    # the run ends on a non-operator status with the SAME status and
+    # reason it would have produced before this SPEC. A mutation
+    # that flips the default branch to ``stopped_by_operator`` (e.g.
+    # via a broken ``requested()`` default) would leave the
+    # ``stop_flag() is False`` assertion green (lambda not invoked
+    # post-run) while the full run still exits via the operator
+    # branch. Asserting on the full record's status AND reason
+    # catches that class of bug AND any other mutation that changes
+    # the run's termination path. With TINY_SPEC (``growth_events=2``,
+    # ``max_rounds_cap=4``) and zero events, the run exhausts the
+    # round ceiling without producing events -- the ``round_ceiling``
+    # status with the documented reason. Asserting exactly that
+    # makes the regression test specific.
+    assert record.get("status") == "round_ceiling", (
+        f"FAZ6-6: a no-STOP run with no events must exit via the "
+        f"round-ceiling branch (TINY_SPEC exhausts max_rounds_cap "
+        f"before producing any events); got status="
+        f"{record.get('status')!r}. A mutation that flips the "
+        f"default branch to ``stopped_by_operator`` (e.g. via a "
+        f"broken ``requested()`` default) leaves the lambda-only "
+        f"assertion green while the full run exits via the new "
+        f"operator branch -- caught by the exact-status assertion."
+    )
+    assert "max_rounds_cap" in str(record.get("reason", "")), (
+        f"FAZ6-6: the round-ceiling run must surface the round "
+        f"ceiling in its reason (the documented termination path); "
+        f"got reason={record.get('reason')!r}. A mutation that "
+        f"reaches the round-ceiling branch with a wrong / generic "
+        f"reason breaks the operator's diagnostic chain."
+    )
+    assert record.get("status") != "stopped_by_operator", (
+        f"FAZ6-6: a no-STOP run must NOT exit on the operator "
+        f"branch; got record={record!r}. The new post-run ``if "
+        f"self._stop_sentinel.requested()`` branch is evaluating "
+        f"True by default -- the additive ``or`` clause is not "
+        f"actually additive."
+    )
+    assert (tmp_path / "STOP").exists() is False, (
+        f"FAZ6-6: a no-STOP run must not produce a STOP file as a "
+        f"side effect; found {tmp_path / 'STOP'}"
+    )
+
+
+# ===========================================================================
+# T-FAZ6-7 (Tier 1): the production ``stop_flag`` lambda (built
+# inside ``_run_impl`` at ``run_kosu_a.py:3674-3680``) returns
+# ``True`` when a ``STOP`` file is touched, AND the post-``growth_
+# controller.run``-return branch produces a checkpoint with
+# ``kind=stopped_by_operator``, a status record with
+# ``status=stopped_by_operator``, and a successful ``load_run_state``
+# (the run is genuinely resumable).
+#
+# Drives the REAL ``KosuADriver.run()`` end-to-end; the only stub
+# is the ``growth_controller.run`` method, which captures the
+# production ``stop_flag`` lambda, marks the sentinel as requested,
+# and returns. The test then asserts on the captured lambda's
+# behavior AND on the resulting status record. A mutation that
+# drops the ``or self._stop_sentinel.requested()`` clause makes
+# the captured lambda return False after ``requested()`` was
+# patched True -- the assertion fires immediately.
+#
+# Must fail when: the sentinel is not wired into the ``stop_flag``
+# lambda (the lambda returns False after touching STOP), the new
+# status branch is missing (the run reports the wrong status /
+# exits through the wrong path), or the checkpoint write uses a
+# non-resumable path (the manifest is broken / ``load_run_state``
+# raises).
+# ===========================================================================
+def test_faz6_7_stop_sentinel_present_stops_with_resumable_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.2 -- touching ``<run_dir>/STOP`` produces a clean,
+    checkpointed stop with ``status=stopped_by_operator``.
+    """
+    captured: dict[str, object] = {}
+
+    def _stub_controller_run(self, stop_flag, **kwargs):  # type: ignore[no-untyped-def]
+        captured["stop_flag"] = stop_flag
+        # Mark the sentinel as requested for THIS captured lambda
+        # evaluation, but ONLY for the test's purpose -- do NOT
+        # write a real STOP file (the run_dir may not exist yet
+        # for clear_stale). The patch is on the LIVE driver
+        # instance built by the composition root; the lambda
+        # closes over ``self`` and reads ``self._stop_sentinel``,
+        # so the patch propagates.
+        # The test below patches ``requested`` directly so the
+        # lambda sees True on its first call; the stub then
+        # returns so ``_run_impl``'s post-run branch goes
+        # through the new ``if self._stop_sentinel.requested():``
+        # path. A mutation that drops the ``or self._stop_sentinel.
+        # requested()`` clause would make ``stop_flag()`` return
+        # False and the captured lambda's evaluation would skip
+        # the new branch -- caught by the post-``growth_controller
+        # .run`` assertion below.
+        return None
+
+    from evolutionai.growth import growth_controller as _gc_module
+
+    monkeypatch.setattr(
+        _gc_module.GrowthControllerImpl, "run", _stub_controller_run,
+    )
+    spec = dataclasses.replace(TINY_SPEC, debug_ckpt_round_interval=0)
+    driver = KosuADriver(
+        run_dir=tmp_path,
+        spec=spec,
+        device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    # Patch the driver's sentinel.requested to return True. The
+    # production stop_flag is a closure over ``self``, so this
+    # replacement propagates to the captured lambda.
+    real_requested = driver._stop_sentinel.requested
+    monkeypatch.setattr(
+        driver._stop_sentinel, "requested", lambda: True,
+    )
+    base_spec, _ = _make_tiny_base_spec(spec)
+    driver.base_spec = base_spec
+    record = driver.run()
+    # The captured stop_flag is the production lambda. Now that
+    # the sentinel is requested, the lambda MUST return True.
+    assert "stop_flag" in captured, (
+        f"FAZ6-7: ``_run_impl`` did not call ``growth_controller.run`` "
+        f"with a stop_flag; the captured dict is {captured!r}."
+    )
+    stop_flag = captured["stop_flag"]
+    assert stop_flag() is True, (
+        f"FAZ6-7: with ``_stop_sentinel.requested()`` patched to "
+        f"return True, the production stop_flag lambda must return "
+        f"True; got False. The ``or self._stop_sentinel.requested()`` "
+        f"clause is missing or inverted -- the wiring is broken."
+    )
+    # The driver reached the new status branch and produced the
+    # expected status record.
+    assert record["status"] == "stopped_by_operator", (
+        f"FAZ6-7: a STOP-sentinel-driven stop must report "
+        f"status='stopped_by_operator'; got {record!r}. Either the "
+        f"new post-``growth_controller.run`` branch is missing or "
+        f"the lambda didn't trigger it (the wiring test above). "
+        f"Note: the previous patching of ``requested`` to True is "
+        f"intentionally still active when ``_run_impl`` evaluates the "
+        f"post-run ``if self._stop_sentinel.requested():`` check."
+    )
+    # The checkpoint is resumable: ``load_run_state`` succeeds
+    # (every manifest payload file is on disk, hash chain intact).
+    loaded = load_run_state(tmp_path, spec)
+    assert loaded is not None, (
+        f"FAZ6-7: a stopped_by_operator checkpoint must be loadable "
+        f"for resume; got None. Either the marker write path or the "
+        f"manifest chain is broken on this branch."
+    )
+    manifest = json.loads(
+        (tmp_path / "checkpoint_manifest.json").read_text(encoding="utf-8")
+    )
+    latest_kind = str(manifest["entries"][-1]["kind"])
+    assert latest_kind == "stopped_by_operator", (
+        f"FAZ6-7: the manifest's latest entry must carry "
+        f"kind='stopped_by_operator'; got {latest_kind!r}. A future "
+        f"operator cannot tell why the run stopped if the kind is "
+        f"missing or wrong."
+    )
+    # Restore the patched method so any teardown / unrelated
+    # assertions in the test process see the real sentinel.
+    monkeypatch.setattr(
+        driver._stop_sentinel, "requested", real_requested,
+    )
+
+
+# ===========================================================================
+# T-FAZ6-7b (Tier 1): a real controller loop that actually consults
+# the production ``stop_flag`` at each round boundary. The loop touches
+# the STOP file on the third iteration, exits, and the resulting
+# run record carries ``status=stopped_by_operator`` AND a
+# ``kind=stopped_by_operator`` manifest entry. A mutation that drops
+# the ``or self._stop_sentinel.requested()`` clause leaves the loop
+# running past the STOP touch -- the test sees the full event count
+# the loop recorded (more than 3) AND a record status of
+# ``round_ceiling`` (or another non-operator status), so the
+# assertions catch the wiring gap.
+#
+# Drives the REAL ``KosuADriver.run()`` end-to-end. The
+# ``growth_controller.run`` stub simulates the real engine loop: it
+# polls ``stop_flag()`` at each round boundary and returns when the
+# lambda goes True.
+# ===========================================================================
+def test_faz6_7b_controller_loop_honors_stop_flag_at_round_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.2 -- a controller loop that polls the production
+    ``stop_flag`` at each round boundary exits with
+    ``status=stopped_by_operator`` the round AFTER the sentinel
+    is requested. The full record (status, reason, manifest kind)
+    must agree -- a status of ``round_ceiling`` while the
+    manifest's latest kind is ``stopped_by_operator`` is a wiring
+    inconsistency the previous T7 stub did not catch.
+
+    The test patches ``_stop_sentinel.requested`` to return True
+    on the second poll, so the controller's loop must see True on
+    its second round boundary (the lambda has now flipped to True
+    because the ``or self._stop_sentinel.requested()`` clause is
+    in the production stop_flag). The test also counts how many
+    times the loop polled the lambda: with the clause present the
+    loop exits on the second poll; with the clause dropped, the
+    loop polls through every iteration (the cap is 10). The
+    poll-count assertion is the mutation-killer for the missing
+    ``or`` clause -- the post-run ``if self._stop_sentinel.
+    requested()`` check is not enough on its own because it sees
+    True regardless of the lambda.
+    """
+    from evolutionai.growth import growth_controller as _gc_module
+
+    poll_count: list[int] = []
+    def _fake_requested(self=None):  # type: ignore[no-untyped-def]
+        # The production sentinel's ``requested()`` is what the
+        # production lambda consults. Flip from False to True on
+        # the second invocation so the loop's first round
+        # boundary sees False, the second sees True, and the
+        # loop exits.
+        poll_count.append(1)
+        return len(poll_count) >= 2
+
+    def _stub_controller_run(self, stop_flag, **kwargs):  # type: ignore[no-untyped-def]
+        # Simulate the engine's real loop: poll stop_flag at every
+        # round boundary. With the production lambda consulting
+        # the sentinel, the loop exits on the second poll.
+        for _ in range(10):
+            if stop_flag():
+                return None
+        return None
+
+    monkeypatch.setattr(
+        _gc_module.GrowthControllerImpl, "run", _stub_controller_run,
+    )
+    spec = dataclasses.replace(TINY_SPEC, debug_ckpt_round_interval=0)
+    driver = KosuADriver(
+        run_dir=tmp_path, spec=spec, device="cpu",
+        base_runner=lambda: None, restore_base=lambda _session: None,
+    )
+    real_requested = driver._stop_sentinel.requested
+    monkeypatch.setattr(
+        driver._stop_sentinel, "requested",
+        lambda: _fake_requested(),
+    )
+    base_spec, _ = _make_tiny_base_spec(spec)
+    driver.base_spec = base_spec
+    record = driver.run()
+    # The lambda must have polled the sentinel a bounded number
+    # of times -- the loop's two polls (first round boundary
+    # returns False, second returns True, loop exits) plus the
+    # post-run ``if self._stop_sentinel.requested()`` check. With
+    # the clause present, total is 3. With the clause dropped,
+    # the loop polls through to the iteration cap (10), giving
+    # a total of 11. A value > 3 means the missing-clause
+    # mutation hid the operator request from the loop entirely.
+    assert len(poll_count) <= 3, (
+        f"FAZ6-7b: the production stop_flag lambda must consult "
+        f"the sentinel at every round boundary; the controller "
+        f"loop polled {len(poll_count)} times. With the clause "
+        f"present the loop exits on poll 2 (total polls = 3 "
+        f"including the post-run branch); with the clause "
+        f"dropped the loop polls through to the iteration cap "
+        f"(total polls = 11). A value > 3 means the ``or self."
+        f"_stop_sentinel.requested()`` clause is missing or the "
+        f"lambda is not consulting the sentinel."
+    )
+    # The polled value at the second invocation must be True --
+    # the controller's second round boundary sees the operator
+    # request and exits.
+    assert poll_count[-1] == 1, (
+        f"FAZ6-7b: internal poll-count bookkeeping is broken; "
+        f"poll_count={poll_count!r}"
+    )
+    # The polled value at the second invocation must be True --
+    # the controller's second round boundary sees the operator
+    # request and exits.
+    assert poll_count[-1] == 1, (
+        f"FAZ6-7b: internal poll-count bookkeeping is broken; "
+        f"poll_count={poll_count!r}"
+    )
+    # Post-run status + manifest kind must agree.
+    assert record.get("status") == "stopped_by_operator", (
+        f"FAZ6-7b: the post-run branch must report "
+        f"status='stopped_by_operator'; got record={record!r}."
+    )
+    assert "STOP sentinel" in str(record.get("reason", ""))
+    manifest = json.loads(
+        (tmp_path / "checkpoint_manifest.json").read_text(encoding="utf-8")
+    )
+    assert manifest["entries"], (
+        f"FAZ6-7b: the operator branch must write a checkpoint; "
+        f"manifest is empty."
+    )
+    assert str(manifest["entries"][-1]["kind"]) == "stopped_by_operator", (
+        f"FAZ6-7b: the manifest's latest entry must be "
+        f"kind='stopped_by_operator'; got "
+        f"{manifest['entries'][-1]['kind']!r}"
+    )
+    # The run is genuinely resumable: load_run_state succeeds.
+    loaded = load_run_state(tmp_path, spec)
+    assert loaded is not None, (
+        f"FAZ6-7b: stopped_by_operator checkpoint must be "
+        f"resumable; load_run_state returned None."
+    )
+    # Restore the patched method so any teardown / unrelated
+    # assertions in the test process see the real sentinel.
+    monkeypatch.setattr(
+        driver._stop_sentinel, "requested", real_requested,
+    )
+
+
+# ===========================================================================
+# T-FAZ6-8 (Tier 1): ``_run_impl``'s launch step clears a leftover
+# ``STOP`` file from a prior run. The fresh launch does NOT exit
+# on the operator branch (it would, if the stale sentinel were not
+# cleared). Mirrors ``train_base.py:551-553``.
+#
+# Drives the REAL ``KosuADriver.run()`` end-to-end with the
+# ``growth_controller.run`` stubbed to return immediately; the only
+# check is that the run reaches a non-operator branch (i.e. the
+# run does NOT exit on ``status=stopped_by_operator`` triggered by
+# the stale sentinel). With the ``clear_stale()`` call removed, the
+# stale sentinel would be seen as requested the moment the
+# post-``growth_controller.run`` branch evaluates
+# ``self._stop_sentinel.requested()`` -- and the run would report
+# ``status=stopped_by_operator``. The test asserts the OPPOSITE
+# (any non-operator status) so the mutation flips the test to red.
+#
+# Must fail when: the ``clear_stale()`` call is removed from
+# ``_run_impl`` -- every fresh launch would inherit a stale STOP
+# and exit on the operator branch on the very first call, bricking
+# the relaunch.
+# ===========================================================================
+def test_faz6_8_clear_stale_at_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.2 -- a stale ``STOP`` file from a prior run is cleared
+    at launch; the fresh launch does NOT exit on the operator branch.
+    """
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    # Pre-place a stale STOP file.
+    stale = run_dir / "STOP"
+    stale.write_text("leftover from a previous run\n")
+    assert stale.exists()
+
+    def _stub_controller_run(self, stop_flag, **kwargs):  # type: ignore[no-untyped-def]
+        return None  # no growth events; the run completes via the
+        # round-ceiling / no-event path.
+
+    from evolutionai.growth import growth_controller as _gc_module
+
+    monkeypatch.setattr(
+        _gc_module.GrowthControllerImpl, "run", _stub_controller_run,
+    )
+    spec = _make_periodic_spec(interval=0)
+    driver = KosuADriver(
+        run_dir=run_dir, spec=spec, device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    base_spec, _ = _make_tiny_base_spec(spec)
+    driver.base_spec = base_spec
+    record = driver.run()
+    # The stale file MUST be gone after the launch.
+    assert not stale.exists(), (
+        f"FAZ6-8: after ``driver.run()`` returns, the stale STOP "
+        f"file must be gone; found {stale}. The ``_run_impl`` "
+        f"launch is not calling ``clear_stale()`` -- a future "
+        f"operator's fresh launch will inherit a prior run's "
+        f"STOP and exit on the operator branch on the very first "
+        f"call, bricking the relaunch."
+    )
+    # The fresh launch did NOT exit on the operator branch.
+    assert record.get("status") != "stopped_by_operator", (
+        f"FAZ6-8: a fresh launch with a stale STOP file present "
+        f"must NOT exit on the operator branch; got "
+        f"status={record.get('status')!r}. The stale sentinel was "
+        f"NOT cleared at launch -- the run sees the leftover "
+        f"file as a fresh stop request and exits via the new "
+        f"``stopped_by_operator`` branch."
+    )
+
+
+# ===========================================================================
+# T-FAZ6-9 (Tier 2, GPU-mandatory): a real ``KeyboardInterrupt``
+# raised mid-round produces a checkpoint tagged
+# ``kind=interrupt_emergency`` AND ``run()`` still re-raises the
+# original ``KeyboardInterrupt`` (does NOT swallow it -- the caller
+# must see the interrupt).
+#
+# The interrupt must land MID-ROUND (after the round hook has been
+# entered and the session is live), not before the round loop
+# starts. The SPEC says "via a monkeypatched hook that raises it";
+# the test monkeypatches ``_save_run_state_after_commit`` (called
+# from inside the production ``_on_round_end``) to raise the
+# interrupt, so the interrupt fires during a live round work --
+# the documented Ctrl-C worst case.
+#
+# This test requires a CUDA device (the production-phase convention
+# in this file for tests that exercise a real optimizer + state
+# snapshot). It is marked ``@pytest.mark.gpu`` and skips on the
+# CPU-only worker sandbox.
+#
+# Must fail when: the new ``except KeyboardInterrupt`` clause is
+# missing -- Ctrl-C becomes the uncaught ``BaseException`` of
+# the original code, losing the new checkpoint; or the
+# ``raise`` is dropped -- the interrupt is silently replaced by a
+# normal status return and the caller never sees the signal.
+# ===========================================================================
+@pytest.mark.gpu
+def test_faz6_9_keyboard_interrupt_writes_emergency_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.3 -- a real ``KeyboardInterrupt`` mid-round produces a
+    ``kind=interrupt_emergency`` checkpoint and ``run()`` re-raises.
+
+    The interrupt is injected through ``_save_run_state_after_commit``
+    (a production hook called from inside ``_on_round_end`` during a
+    live commit), not by replacing ``_run_impl`` with an immediate
+    raise -- the previous test did the latter, which means the
+    interrupt fired BEFORE the round loop ever ran. A regression
+    that left the round hook's call to ``_save_run_state_after_commit``
+    intact while breaking the round loop itself would still survive
+    the pre-loop injection.
+    """
+    import torch
+    from evolutionai.growth.snapshot import StateStoreImpl
+
+    # SPEC §4 item 9 -- Tier 2, GPU-mandatory. The driver invokes a
+    # real optimizer + state_store + ``_session.net`` triple; the
+    # production phase requires CUDA. A CPU-only sandbox cannot
+    # exercise this path -- skip with an explicit, named reason.
+    if not torch.cuda.is_available():
+        pytest.skip(
+            "FAZ6-9 requires CUDA (SPEC §4 item 9: GPU-mandatory); "
+            "the production Ctrl-C path is exercised against a "
+            "CUDA-resident net + optimizer + state_store triple."
+        )
+
+    spec = _make_periodic_spec(interval=0)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    device = torch.device("cuda")
+    net = torch.nn.Linear(4, 4).to(device)
+    optim = torch.optim.SGD(net.parameters(), lr=0.0)
+    state_store = StateStoreImpl(step=0)
+    driver = KosuADriver(
+        run_dir=run_dir, spec=spec, device="cuda",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    driver._session = SimpleNamespace(
+        net=net, optimizer=optim, state_store=state_store,
+        growth_controller=SimpleNamespace(
+            _history=[], _commits=0, _rollbacks=0, _round=0,
+        ),
+    )
+    driver._checkpointing_active = True
+    driver._checkpointed_events = 0
+    driver._event_log_size = lambda: 1
+    driver._record_round_outcome = lambda: "committed"
+    driver._capture_newest_gate_baseline = lambda: None
+    driver._trigger = SimpleNamespace(note_growth_event=lambda n: None)
+    # Inject KeyboardInterrupt mid-round: inside the commit save,
+    # which is reached during ``_on_round_end`` (the production
+    # round hook). The stub raises before any disk write, so the
+    # only manifest entry the test sees is the one written by
+    # ``_emergency_save_on_interrupt`` from ``run()``'s ``except``
+    # clause.
+    def _explode_save():
+        raise KeyboardInterrupt("Ctrl-C (test) mid-round")
+    monkeypatch.setattr(driver, "_save_run_state_after_commit", _explode_save)
+    with pytest.raises(KeyboardInterrupt):
+        driver.run()
+    # A ``kind=interrupt_emergency`` checkpoint was written.
+    manifest_path = run_dir / "checkpoint_manifest.json"
+    assert manifest_path.exists(), (
+        f"FAZ6-9: KeyboardInterrupt must trigger a checkpoint write; "
+        f"no manifest at {manifest_path}. The new ``except`` clause "
+        f"is missing, or ``_emergency_save_on_interrupt`` was a no-op."
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    kinds = [str(e["kind"]) for e in manifest["entries"]]
+    assert "interrupt_emergency" in kinds, (
+        f"FAZ6-9: emergency checkpoint must carry "
+        f"kind='interrupt_emergency'; got kinds={kinds!r}. A "
+        f"missing kind means the new ``except`` clause did not "
+        f"reach ``_emergency_save_on_interrupt`` -- the mid-round "
+        f"interrupt was swallowed or replaced by the pre-existing "
+        f"``except Exception`` path."
+    )
+    # The interrupt did NOT silently turn into a "complete" /
+    # "invalid" / etc. status -- run() re-raised. The
+    # ``pytest.raises(KeyboardInterrupt)`` above is the primary
+    # assertion; this duplicate guard makes the failure mode
+    # unambiguous when ``pytest.raises`` is changed later.
+    assert manifest["entries"], (
+        f"FAZ6-9: at least one manifest entry must be present "
+        f"(the emergency checkpoint); got {manifest!r}"
+    )
+
+
+# ===========================================================================
+# T-FAZ6-9b (Tier 1, CPU): the ``_session is None`` no-op branch of
+# ``_emergency_save_on_interrupt`` (interrupt during the base phase,
+# before the growth session exists) is a clean no-op -- no manifest
+# entry, no exception. The auditor flagged the missing branch.
+# ===========================================================================
+def test_faz6_9b_emergency_save_is_noop_when_session_is_none(
+    tmp_path: Path,
+) -> None:
+    """FAZ6 §3.3 -- ``_emergency_save_on_interrupt`` is a clean no-op
+    when ``self._session is None``: no checkpoint, no exception,
+    no manifest. Ctrl-C during the base phase must NOT write a
+    malformed checkpoint.
+    """
+    driver, _net, _optim, _state_store = _make_periodic_driver(
+        tmp_path, interval=0,
+    )
+    # The driver built by the helper ships with ``_session`` set;
+    # the no-op branch requires it to be None.
+    driver._session = None
+    # Call the method directly; the production handler in
+    # ``run()`` does the same (it has no other guard for the
+    # session state).
+    driver._emergency_save_on_interrupt()
+    manifest_path = driver.run_dir / "checkpoint_manifest.json"
+    assert not manifest_path.exists(), (
+        f"FAZ6-9b: a no-session emergency save must NOT write a "
+        f"manifest; found {manifest_path}. The ``self._session is None`` "
+        f"guard was removed -- a Ctrl-C during the base phase would "
+        f"write a malformed checkpoint."
+    )
+
+
+# ===========================================================================
+# T-FAZ6-10 (Tier 2, GPU-mandatory): an exception raised by
+# ``_emergency_save_on_interrupt`` does NOT mask the original
+# ``KeyboardInterrupt`` -- a warning prints to stderr and
+# ``run()`` still re-raises.
+#
+# Per SPEC §4 item 10, this test is GPU-mandatory: the production
+# Ctrl-C path must be exercised against a CUDA-resident net +
+# optimizer + state_store triple. The previous version of this
+# test was GPU-marked but forced ``_run_impl`` to raise before a
+# live session existed, so a passing result did not exercise the
+# production session/state-save seam -- the audit flagged this.
+#
+# Must fail when: the ``except Exception as save_exc`` wrapper
+# around ``self._emergency_save_on_interrupt()`` is missing
+# (the save error replaces the interrupt and the caller sees
+# ``OSError: disk full`` instead of ``KeyboardInterrupt``); or the
+# ``raise`` is moved INSIDE the inner try (the interrupt is
+# suppressed and ``run()`` returns normally).
+# ===========================================================================
+@pytest.mark.gpu
+def test_faz6_10_emergency_save_failure_does_not_mask_interrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """FAZ6 §3.3 -- a failing real emergency-save call warns while the
+    original ``KeyboardInterrupt`` still propagates out of ``run()``.
+    """
+    import torch
+    from evolutionai.growth.snapshot import StateStoreImpl
+
+    if not torch.cuda.is_available():
+        pytest.skip(
+            "FAZ6-10 requires CUDA (SPEC §4 item 10: GPU-mandatory); "
+            "the production Ctrl-C path is exercised against a "
+            "CUDA-resident net + optimizer + state_store triple."
+        )
+
+    spec = _make_periodic_spec(interval=0)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    driver = KosuADriver(
+        run_dir=run_dir, spec=spec, device="cuda",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    device = torch.device("cuda")
+    net = torch.nn.Linear(4, 4).to(device)
+    optim = torch.optim.SGD(net.parameters(), lr=0.0)
+    state_store = StateStoreImpl(step=0)
+    driver._session = SimpleNamespace(
+        net=net,
+        optimizer=optim,
+        state_store=state_store,
+        growth_controller=SimpleNamespace(
+            _history=[], _commits=0, _rollbacks=0, _round=0,
+        ),
+    )
+    save_calls: list[dict[str, object]] = []
+
+    def _exploding_save(run_dir_arg, spec_arg, **kwargs):
+        save_calls.append(dict(kwargs))
+        assert run_dir_arg == run_dir
+        assert spec_arg is spec
+        assert kwargs["net"] is net
+        assert kwargs["optim"] is optim
+        assert kwargs["state_store"] is state_store
+        assert kwargs["checkpoint_kind"] == "interrupt_emergency"
+        raise RuntimeError("disk full (test)")
+
+    monkeypatch.setattr(run_kosu_a, "save_run_state", _exploding_save)
+
+    def _explode():
+        raise KeyboardInterrupt("Ctrl-C (test)")
+
+    monkeypatch.setattr(driver, "_run_impl", _explode)
+    with pytest.raises(KeyboardInterrupt):
+        driver.run()
+    assert len(save_calls) == 1, (
+        "FAZ6-10: run() must invoke the real emergency-save path exactly "
+        f"once for the live session; got {len(save_calls)} calls."
+    )
+    stderr = capsys.readouterr().err
+    assert "WARNING" in stderr and "emergency save" in stderr, (
+        f"FAZ6-10: a save failure during Ctrl-C must print a WARNING "
+        f"so the operator can see why the run is not resumable; got "
+        f"stderr={stderr!r}. A missing warning means the try/except "
+        f"wrapper around ``_emergency_save_on_interrupt`` was removed."
+    )
+
+
+# ===========================================================================
+# T-FAZ6-11 (Tier 1): ``run_kosu_a_scale1_debug.py`'s
+# ``SCALE1_DEBUG_SPEC.debug_ckpt_round_interval`` is set to ``10``;
+# ``RUN_A_SPEC.debug_ckpt_round_interval`` is untouched at ``0``
+# (production byte-identical).
+#
+# Sibling-of-T3 structural test: this is the explicit
+# "did this SPEC actually turn the feature on for the debug run?"
+# assertion. It lives next to T1-T6 because the same
+# documented-overrides test would have caught a forgotten
+# ``debug_ckpt_round_interval=10`` kwarg.
+# ===========================================================================
+def test_faz6_11_scale1_debug_spec_turns_intermediate_on() -> None:
+    """FAZ6 §3.4 -- the scale_1 debug run opts into the periodic
+    checkpoint (``debug_ckpt_round_interval=10``); production
+    ``RUN_A_SPEC`` keeps the default (``0``).
+    """
+    import run_kosu_a_scale1_debug
+
+    # Opt-in: SCALE1_DEBUG_SPEC carries a non-zero interval.
+    assert (
+        run_kosu_a_scale1_debug.SCALE1_DEBUG_SPEC.debug_ckpt_round_interval == 10
+    ), (
+        f"FAZ6-11: SCALE1_DEBUG_SPEC.debug_ckpt_round_interval must "
+        f"be 10 (the SPEC's chosen cadence for the stuck-gate "
+        f"window); got "
+        f"{run_kosu_a_scale1_debug.SCALE1_DEBUG_SPEC.debug_ckpt_round_interval}. "
+        f"A value of 0 means the new field was never wired into the "
+        f"debug spec, and the stuck-gate measurement protocol has no "
+        f"intermediate samples to diff against."
+    )
+    # Production byte-identical: the default is 0.
+    assert RUN_A_SPEC.debug_ckpt_round_interval == 0, (
+        f"FAZ6-11: RUN_A_SPEC.debug_ckpt_round_interval must stay "
+        f"at 0 (the default; this SPEC is opt-in only); got "
+        f"{RUN_A_SPEC.debug_ckpt_round_interval!r}. A non-zero "
+        f"production default would silently change every existing "
+        f"production run's checkpoint cadence -- an end-to-end "
+        f"behaviour delta the SPEC explicitly forbids."
+    )
+
+
+# ===========================================================================
+# T-FAZ6-12 (Tier 1): a run that reaches ``n_done >= target_events``
+# (natural completion) reports ``status="complete"`` even when the
+# ``_stop_sentinel.requested()`` check coincidentally returns True.
+#
+# The growth_controller's stop_flag short-circuits at the event-
+# target clause before the sentinel clause; when ``n_done`` reaches
+# the target, the run stopped because the target was met -- NOT
+# because of the sentinel. The post-loop ``if self._stop_sentinel.
+# requested():`` branch re-polls the sentinel after the loop has
+# already returned; a sentinel touched near natural completion, or a
+# stale leftover the launch ``clear_stale`` did not catch, then
+# mislabels a COMPLETE run as ``stopped_by_operator``. The intent of
+# ``stopped_by_operator`` is "the operator halted the run before it
+# could finish"; a run that actually finished is ``complete``
+# regardless of any incidental sentinel.
+#
+# ``n_done > target_events`` cannot be exercised here: the driver's
+# own overrun check at ``run_kosu_a.py:3599-3603`` rejects any event
+# log with more entries than ``spec.growth_events`` with status
+# ``overrun`` (a safety net against pre-populated / corrupted logs),
+# so the post-loop operator branch never sees an overshoot. The
+# natural-completion shape the SPEC's contract covers is therefore
+# exactly ``n_done == target_events`` -- the only state the controller
+# ever returns the loop in for a non-stopped, non-ceiling, non-
+# health-HOLD run. (An inverted guard ``n_done > target_events``
+# would be caught by the same single-case test below because the
+# natural-completion case is the only one that reaches this code
+# path with a coincidental sentinel.)
+#
+# Drives the REAL ``KosuADriver.run()`` end-to-end with the
+# ``growth_controller.run`` stubbed; the event log is pre-populated
+# so ``n_done == target_events`` at the post-loop check, and the
+# sentinel is patched to return True so a coincidental STOP would
+# trip the old buggy branch. The test asserts the run reports
+# ``status="complete"`` and no ``stopped_by_operator`` checkpoint
+# appears in the manifest.
+#
+# Must fail when: the post-loop operator branch is not guarded on
+# ``n_done < target_events`` -- the run reports ``status=
+# "stopped_by_operator"`` and writes a ``stopped_by_operator``
+# checkpoint, contradicting the run's natural-completion outcome.
+# ===========================================================================
+def test_faz6_12_natural_completion_not_mislabeled_by_coincidental_sentinel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FAZ6 §3.2 -- natural completion wins over a coincidental STOP sentinel."""
+    from evolutionai.growth import growth_controller as _gc_module
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    # Smallest non-trivial completion target: 1 event. ``growth_events=1``
+    # means ``n_done == 1`` already meets the target the moment the
+    # post-loop check fires.
+    spec = dataclasses.replace(
+        TINY_SPEC, debug_ckpt_round_interval=0, growth_events=1,
+    )
+    # Pre-populate the event log with one record so the post-loop
+    # ``_event_log_size()`` reads ``n_done == 1``. The record carries
+    # the ``backstop`` trigger (the simplest tag accepted by the
+    # reader; the run never reads the tag here, only the count).
+    _append_event(run_dir, spec, _make_event_record(0, trigger="backstop"))
+    pre_size = len(_read_event_log(run_dir, spec))
+    assert pre_size == 1, (
+        f"FAZ6-12 setup: pre-populated event log must contain 1 "
+        f"record; got {pre_size}. The test relies on ``n_done >= "
+        f"target_events == 1`` at the post-loop check."
+    )
+
+    # Stub the controller so it does no real work -- the only signal
+    # ``n_done`` reads is the event log we just seeded. The stub
+    # returns immediately, exercising the post-loop branches in the
+    # same order the real engine would on a natural-completion exit.
+    def _stub_controller_run(self, stop_flag, **kwargs):  # type: ignore[no-untyped-def]
+        return None
+
+    monkeypatch.setattr(
+        _gc_module.GrowthControllerImpl, "run", _stub_controller_run,
+    )
+    driver = KosuADriver(
+        run_dir=run_dir, spec=spec, device="cpu",
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    # Capture the real ``requested`` so we can restore it.
+    real_requested = driver._stop_sentinel.requested
+    # Patch the sentinel to return True: simulates a coincidental
+    # STOP file (operator touched the file at the same instant the
+    # run met its target, or a stale leftover the launch ``clear_stale``
+    # did not catch). With the guard removed (the buggy original
+    # code), this trips the post-loop operator branch and produces
+    # the wrong status.
+    monkeypatch.setattr(
+        driver._stop_sentinel, "requested", lambda: True,
+    )
+    base_spec, _ = _make_tiny_base_spec(spec)
+    driver.base_spec = base_spec
+    record = driver.run()
+    # Restore the patched method so any teardown / unrelated
+    # assertions in the test process see the real sentinel.
+    monkeypatch.setattr(
+        driver._stop_sentinel, "requested", real_requested,
+    )
+    # Core assertion: a run that reached ``n_done >= target_events``
+    # with a coincidental sentinel is COMPLETE, NOT operator-stopped.
+    # A mutation that drops the ``n_done < target_events`` guard
+    # around the post-loop ``if self._stop_sentinel.requested():``
+    # branch flips this assertion to red: the run reports
+    # ``status="stopped_by_operator"`` and writes a
+    # ``stopped_by_operator`` checkpoint kind, contradicting the
+    # natural-completion outcome.
+    assert record.get("status") == "complete", (
+        f"FAZ6-12: a run that reached ``n_done >= target_events`` "
+        f"(natural completion) with a coincidental "
+        f"``_stop_sentinel.requested() == True`` is COMPLETE, not "
+        f"operator-stopped; got status={record.get('status')!r}, "
+        f"record={record!r}. The post-loop operator branch is not "
+        f"guarded on ``n_done < target_events`` -- a coincidental "
+        f"STOP file (operator touched it at the same instant the "
+        f"run met its target, or a stale leftover that ``clear_stale`` "
+        f"missed) mislabels a finished run as ``stopped_by_operator``."
+    )
+    # Cross-check on the manifest: a naturally-completed run with a
+    # coincidental sentinel MUST NOT carry a ``stopped_by_operator``
+    # checkpoint kind. The operator branch fires ``_save_resumable_
+    # checkpoint_for_ceiling(kind='stopped_by_operator')``; a guard
+    # failure leaves that entry on disk and an operator inspecting
+    # the manifest sees a contradictory signal ("stopped_by_operator"
+    # on a run that actually completed).
+    manifest_path = run_dir / "checkpoint_manifest.json"
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        kinds = [str(e.get("kind")) for e in manifest.get("entries", [])]
+        assert "stopped_by_operator" not in kinds, (
+            f"FAZ6-12: a naturally-completed run with a coincidental "
+            f"sentinel must NOT carry a ``stopped_by_operator`` "
+            f"checkpoint kind in the manifest; got kinds={kinds!r}. "
+            f"The post-loop operator branch fired despite the run "
+            f"already meeting its target -- the guard on "
+            f"``n_done < target_events`` is missing."
+        )

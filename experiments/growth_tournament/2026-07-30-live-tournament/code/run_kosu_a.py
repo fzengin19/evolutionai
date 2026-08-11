@@ -208,6 +208,19 @@ class _KosuASpec:
     event_log_name: str = "event_log.jsonl"
     run_state_name: str = "run_state.pt"
     base_ckpt_name: str = "base_closing.pt"
+    # ---- intermediate debug checkpointing (round-loop, opt-in) ----
+    # 0 (default) disables periodic mid-round checkpointing entirely --
+    # byte-identical to today's behavior. N > 0 saves a resumable
+    # checkpoint every N rounds via _on_round_end, REGARDLESS of outcome
+    # (no-grow rounds included), reusing save_run_state's exact writer.
+    # Deliberately NOT a rotation/keep_last pair -- see the SPEC's §2 for
+    # why periodic-checkpoint deletion is unsafe under the current
+    # hash-chained manifest. Pick N so the expected checkpoint COUNT for
+    # a bounded debug run stays small; a scale_1 checkpoint (net + SF-
+    # NorMuon optimizer state: m/v/x/z per tracked param) is roughly
+    # 150-200 MB, so N=10 over a ~200-round stuck-gate window is ~20
+    # checkpoints, ~3-4 GB -- acceptable for a background debug run.
+    debug_ckpt_round_interval: int = 0
 
     # ---- eval cadence (controller side) ----
     # `[G4-FIX 2026-08-02]` This was 1: the controller trained ONE
@@ -1721,6 +1734,18 @@ class KosuADriver:
     ) -> None:
         self.run_dir = Path(run_dir)
         self.spec = spec
+        # Graceful-stop channel (faz11-12 plan D-B, reused): the same
+        # ``<run_dir>/STOP`` sentinel ``train_base.py`` and ``grow.py``
+        # honour. ``_run_impl`` clears a stale file at launch and the
+        # round-loop ``stop_flag`` consults ``.requested()``; the new
+        # ``stopped_by_operator`` exit branch writes a resumable
+        # checkpoint with kind="stopped_by_operator". This is the
+        # DOCUMENTED stop path for this driver; ``Ctrl-C`` is only a
+        # best-effort safety net (see ``run()``'s ``except
+        # KeyboardInterrupt`` handler and ``_emergency_save_on_interrupt``).
+        from evolutionai.runtime.stop_sentinel import StopSentinel
+
+        self._stop_sentinel = StopSentinel(self.run_dir)
         # The non-gating observed predicate; injected for tests.
         # ``None`` builds the default for the spec.
         self._observed = observed_predicate or ObservedPredicate(
@@ -2793,11 +2818,49 @@ class KosuADriver:
         3. **Observed-predicate refresh (§4.2).** The predicate's
            verdict is updated so the NEXT event's ``trigger`` tag
            reflects the latest controller history.
+
+        4. **Intermediate debug checkpointing (§3.1, opt-in).** When
+           ``spec.debug_ckpt_round_interval`` is non-zero, a
+           ``periodic_debug``-kind snapshot fires every N rounds via
+           the SAME ``save_run_state`` writer used for commit /
+           ceiling saves. It is independent of the round's OUTCOME
+           (fires on no-grow rounds too -- that is the entire point,
+           per SPEC §3.1), but it is NOT independent of the replay
+           flag: it only runs once ``_checkpointing_active`` is
+           ``True`` (live round loop), exactly like the commit-only
+           path below it. [ALIGN-FIX 2026-08-11] A later pipeline
+           round moved this call BEFORE the ``_checkpointing_active``
+           guard, reintroducing the exact CRITICAL defect the SPEC's
+           first spec-critic pass caught (writing a checkpoint of a
+           partially-reconstructed replay topology into the manifest,
+           corrupting the next resume's fingerprint cross-check).
+           Restored to the SPEC-mandated placement: after the guard,
+           before outcome-gating.
         """
         self._observe_history()
         if not self._checkpointing_active or self._session is None:
+            # The base phase has no growth session to snapshot, and a
+            # replay round (rebuilding the architecture from recorded
+            # winners on resume) must NEVER be checkpointed -- neither
+            # the commit-only path below NOR the periodic debug path
+            # can run against a partially-reconstructed net/optimizer.
             return
+        # Outcome annotation runs FIRST (HIGH defect #1 fix): on a
+        # commit round it mutates the trailing event-log record with
+        # outcome="committed" BEFORE the periodic save below captures
+        # a snapshot. The opposite order leaves a window where an
+        # interrupt strands a checkpoint whose trailing record is
+        # still unset -- resume's replay excludes that event, and the
+        # next fingerprint cross-check hard-stops on the topology
+        # mismatch. This holds for no-grow rounds too (outcome=None
+        # still resolves first, harmlessly).
         outcome = self._record_round_outcome()
+        # Fires on EVERY live round regardless of outcome (no-grow
+        # rounds included -- SPEC §3.1's entire point), but only
+        # reaches here once the guard above has already proven this
+        # is a live, non-replay round with a real session, and only
+        # after the outcome annotation above has landed.
+        self._maybe_save_periodic_debug_checkpoint(_round_idx)
         if outcome is None:
             return
         # `[G4 2026-08-02]` A COMMIT starts a new segment: the fresh
@@ -3016,6 +3079,77 @@ class KosuADriver:
                 "stopped before another growth decision"
             ) from exc
         self._assert_frozen_base(self._session.net)
+
+    def _maybe_save_periodic_debug_checkpoint(self, round_idx: int) -> None:
+        """Opt-in intermediate checkpoint, independent of growth outcome.
+
+        No-op when the feature is off (default) or no session exists yet
+        (base phase). When on, fires every ``debug_ckpt_round_interval``
+        rounds via the SAME save_run_state writer _save_run_state_after_
+        commit/_save_resumable_checkpoint_for_ceiling already use, tagged
+        checkpoint_kind="periodic_debug" so it is distinguishable in the
+        manifest from growth-boundary/ceiling checkpoints. A write failure
+        here must NOT abort the run (unlike the post-commit save, which
+        intentionally is fatal) -- a debug convenience missing one sample
+        is not worth stopping an otherwise-healthy run over.
+        """
+        interval = int(self.spec.debug_ckpt_round_interval)
+        if interval <= 0 or self._session is None:
+            return
+        # ``_on_round_end`` is invoked with the controller's 1-based
+        # ``_round_idx`` (the first round of a segment is round 1 -- the
+        # per-round hook runs AFTER the round, so the index is the
+        # just-completed round). The SPEC promises a checkpoint at round
+        # N, 2N, 3N, ... -- the exact multiples of N, no off-by-one.
+        if int(round_idx) % interval != 0:
+            return
+        from evolutionai.model.catalog import compute_catalog_hash
+
+        n_done = self._event_log_size()
+        try:
+            save_run_state(
+                self.run_dir,
+                self.spec,
+                net=self._session.net,
+                optim=self._session.optimizer,
+                state_store=self._session.state_store,
+                event_index=int(n_done) - 1,
+                catalog_hash=compute_catalog_hash(),
+                checkpoint_kind="periodic_debug",
+            )
+        except Exception as exc:
+            print(
+                f"[run_kosu_a] WARNING: periodic debug checkpoint at round "
+                f"{round_idx} failed (non-fatal): {exc!r}",
+                file=sys.stderr,
+            )
+
+    def _emergency_save_on_interrupt(self) -> None:
+        """Best-effort checkpoint on Ctrl-C; no-op before a session exists.
+
+        Documented stop path is the STOP sentinel (§3.2). Ctrl-C is only
+        a safety net: it can land mid-step, so this method saves
+        whatever the session's LAST completed state is -- it does not
+        guarantee zero additional lost work, only that this interrupt
+        does not lose MORE than that. A write failure here does NOT
+        mask the original ``KeyboardInterrupt`` -- the caller in
+        ``run()`` re-raises unconditionally.
+        """
+        if self._session is None:
+            return
+        from evolutionai.model.catalog import compute_catalog_hash
+
+        n_done = self._event_log_size()
+        save_run_state(
+            self.run_dir,
+            self.spec,
+            net=self._session.net,
+            optim=self._session.optimizer,
+            state_store=self._session.state_store,
+            event_index=int(n_done) - 1,
+            catalog_hash=compute_catalog_hash(),
+            checkpoint_kind="interrupt_emergency",
+        )
 
     def _inherited_val_stream_payload(self) -> dict | None:
         """The base checkpoint's fixed-val-stream DEFINITION, if any.
@@ -3313,6 +3447,23 @@ class KosuADriver:
         self._write_run_status("running", "none")
         try:
             return self._run_impl()
+        except KeyboardInterrupt:
+            # Safety net only -- the documented way to stop this driver
+            # gracefully is the STOP sentinel file (§3.2), which produces a
+            # correctly-labeled "stopped_by_operator" status at a clean round
+            # boundary. Ctrl-C can land mid-step, so this handler saves
+            # whatever the session's LAST completed state is -- it does not
+            # guarantee zero additional lost work, only that this interrupt
+            # does not lose MORE than that.
+            try:
+                self._emergency_save_on_interrupt()
+            except Exception as save_exc:
+                print(
+                    f"[run_kosu_a] WARNING: emergency save on KeyboardInterrupt "
+                    f"failed: {save_exc!r}",
+                    file=sys.stderr,
+                )
+            raise
         except (
             InsufficientTrainingStepsError,
             WiringError,
@@ -3399,6 +3550,17 @@ class KosuADriver:
         """
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.results_dir.mkdir(parents=True, exist_ok=True)
+        # Clear a leftover ``STOP`` from a prior run before the round
+        # loop starts; mirrors ``train_base.py:551-553`` and
+        # ``scripts/grow.py:1466-1472`` so a stale sentinel cannot
+        # brick a fresh relaunch. ``clear_stale()`` resets the latch
+        # so this instance is reusable for the current run.
+        if self._stop_sentinel.clear_stale():
+            print(
+                f"[run_kosu_a] stale STOP sentinel cleared at "
+                f"{self._stop_sentinel.path}",
+                file=sys.stderr,
+            )
         self._started_at = time.perf_counter()
         self._checkpointing_active = False
         self._checkpointed_events = 0
@@ -3593,9 +3755,33 @@ class KosuADriver:
                 self.spec.total_ceiling_seconds,
             )
             or self._event_log_size() >= int(self.spec.growth_events)
-            or self._growth_health_failed(),
+            or self._growth_health_failed()
+            or self._stop_sentinel.requested(),
         )
         n_done = self._event_log_size()
+        target_events = int(self.spec.growth_events)
+        # ``n_done >= target_events`` is the definitive natural-
+        # completion signal: the growth_controller's stop_flag short-
+        # circuits at the event-target check before any later clause
+        # can fire, so when the event count reaches the target, the
+        # run stopped because the target was met -- NOT because of a
+        # ceiling, health HOLD, or operator stop landing in the same
+        # instant. Guarding the operator branch on ``n_done <
+        # target_events`` keeps a coincidental STOP sentinel near
+        # natural completion (e.g. an operator touching the file at
+        # the moment the run was about to finish, or a leftover from a
+        # previous run that the launch ``clear_stale`` did not see)
+        # from mislabeling a COMPLETE run as ``stopped_by_operator``.
+        # The intent of ``stopped_by_operator`` is "the operator halted
+        # the run before it could finish"; a run that actually finished
+        # is complete regardless of any incidental sentinel.
+        # [ALIGN-FIX] Health HOLD checked BEFORE the operator-stop branch
+        # below -- the code previously checked them in the opposite order
+        # from what the operator-stop branch's own comment documented (a
+        # HOLD is the more urgent/diagnostic signal). Reordered so the
+        # code matches the documented intent: a round that is BOTH
+        # health-failed AND has a STOP sentinel present reports "hold",
+        # not "stopped_by_operator".
         if self._growth_health_failed():
             hold_reason = (
                 "two consecutive validation windows had non-positive or non-finite loss drop"
@@ -3616,6 +3802,25 @@ class KosuADriver:
                 status="hold",
                 reason=hold_reason,
                 events=n_done,
+                base_status=base_status,
+            )
+        if (n_done < target_events
+                and self._stop_sentinel.requested()):
+            # Operator-requested graceful stop. Checked AFTER the health
+            # HOLD above and BEFORE the ceiling fallbacks below (an
+            # operator stop is not a ceiling). The checkpoint uses the
+            # SAME ``_save_resumable_checkpoint_for_ceiling`` helper the
+            # other stop paths use -- only the ``kind`` tag is new -- so
+            # the run is genuinely resumable via the existing manifest
+            # path, no new checkpoint mechanism.
+            self._save_resumable_checkpoint_for_ceiling(
+                event_index=int(n_done) - 1,
+                kind="stopped_by_operator",
+            )
+            return self._build_status(
+                status="stopped_by_operator",
+                reason="graceful stop requested via STOP sentinel file",
+                events=int(n_done),
                 base_status=base_status,
             )
         # Determine which (if any) ceiling stopped the controller.
@@ -3829,6 +4034,7 @@ class KosuADriver:
             "base_ceiling": "stopped",
             "inconsistent_state": "failed",
             "overrun": "failed",
+            "stopped_by_operator": "stopped",
         }.get(str(status), "held")
         self._write_run_status(state, str(status) if reason else "none")
         return record
@@ -4375,7 +4581,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(record, sort_keys=True))
     return 0 if record.get("status") in (
         "complete", "hold", "stopped", "base_ceiling", "event_ceiling", "total_ceiling",
-        "round_ceiling",
+        "round_ceiling", "stopped_by_operator",
     ) else 1
 
 

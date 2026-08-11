@@ -64,6 +64,13 @@ commit restarts the base phase from scratch on the next launch. This
 is an existing constraint of the whole system (not introduced by this
 SPEC) and is acceptable for a background debug run.
 
+Intermediate checkpoints + graceful stop: the per-round opt-in
+checkpoint (``debug_ckpt_round_interval=10``) lands a resumable
+snapshot every 10 rounds so the stuck-gate window can be diffed
+post-hoc; touch ``<run_dir>/STOP`` for a clean, checkpointed stop
+(``_stop_sentinel``); ``Ctrl-C`` is now a best-effort safety net, not
+the documented stop path.
+
 Usage: python run_kosu_a_scale1_debug.py --run-dir <dir>
 """
 from __future__ import annotations
@@ -95,6 +102,15 @@ SCALE1_DEBUG_SPEC = dataclasses.replace(
     total_ceiling_seconds=16 * 3600.0,
     train_steps_per_round=50,
     max_rounds_cap=20_000,
+    # Per-round intermediate checkpoints (Faz 6 SPEC §3.1). Default
+    # on RUN_A_SPEC is 0 (disabled). 10 here is sized so the
+    # stuck-gate window of ~200 rounds produces ~20 checkpoints
+    # (~3-4 GB) -- enough to diff against, not enough to fill the
+    # disk. The first growth event still gets its own
+    # ``growth_boundary`` checkpoint via the existing
+    # ``_save_run_state_after_commit`` path; this opt-in only adds
+    # in-between snapshots.
+    debug_ckpt_round_interval=10,
 )
 
 
