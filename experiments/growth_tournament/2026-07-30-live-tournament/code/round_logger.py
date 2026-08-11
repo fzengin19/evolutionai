@@ -200,11 +200,24 @@ class RoundLogger(SaturationDetector):
 
     @property
     def natural(self) -> Any:
-        return self._wrapped.natural  # type: ignore[attr-defined]
+        # The production wrapped trigger is a GateAwareNaturalTrigger
+        # (with ``.natural``) or a NaturalOrBackstopTrigger (also with
+        # ``.natural``). A bare ``RelativeSlowdownDetector`` -- arm C's
+        # gateless detector via ``wrap_natural_detector=lambda natural:
+        # natural`` -- has no ``.natural`` attribute; return ``self``
+        # so the snapshotters can still read ``.latest`` from the inner
+        # detector via ``wrapper_obj.natural.latest`` (the fallback
+        # path in ``should_grow`` already uses ``wrapper.latest``
+        # when the wrapped object has no ``.natural``).
+        value = getattr(self._wrapped, "natural", None)
+        return value if value is not None else self._wrapped
 
     @property
     def last_trigger(self) -> str | None:
-        return self._wrapped.last_trigger  # type: ignore[attr-defined]
+        # The outer production trigger exposes ``last_trigger`` to
+        # distinguish natural-vs-backstop. A bare RelativeSlowdownDetector
+        # has no such label (it has no backstop); return ``None``.
+        return getattr(self._wrapped, "last_trigger", None)
 
     @property
     def gate_ready(self) -> bool | None:
@@ -213,7 +226,15 @@ class RoundLogger(SaturationDetector):
         return None if value is None else bool(value)
 
     def elapsed(self) -> float:
-        return float(self._wrapped.elapsed())  # type: ignore[attr-defined]
+        # The outer trigger is the canonical source of wall-clock
+        # elapsed time. A bare RelativeSlowdownDetector (arm C's
+        # identity wrap) has no clock; return 0.0 in that case so the
+        # ``seconds_since_segment_start`` telemetry field is a valid
+        # number rather than a crash.
+        elapsed_fn = getattr(self._wrapped, "elapsed", None)
+        if elapsed_fn is None:
+            return 0.0
+        return float(elapsed_fn())
 
     # -- SaturationDetector contract --
 

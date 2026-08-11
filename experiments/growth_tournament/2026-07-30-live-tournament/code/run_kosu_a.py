@@ -1733,6 +1733,7 @@ class KosuADriver:
         probe_corpus_factory: Callable[[Any], Any] | None = None,
         batch_plan_apply_fn: Callable[..., Any] | None = None,
         masked_block_factory: Callable[..., MaskedBlock] | None = None,
+        wrap_natural_detector: Callable[[RelativeSlowdownDetector], Any] | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.spec = spec
@@ -1745,6 +1746,19 @@ class KosuADriver:
         # its gradient-scaling role on the docked block changes the
         # stuck-gate trajectory) inject a ``MaskedBlock`` subclass here.
         self._masked_block_factory = masked_block_factory
+        # DI seam for the natural-detector WRAPPER (the trigger the
+        # growth session actually consults to decide admission). The
+        # production wrap is ``GateAwareNaturalTrigger`` (a gate-Open
+        # barrier that prevents admitting a docked block whose
+        # learnable gate has not crossed a confirmation threshold);
+        # gateless experiments (e.g. the ``growth_selection`` arm-C
+        # sibling) pass an identity wrap
+        # (``lambda natural: natural``) to use the underlying
+        # ``RelativeSlowdownDetector`` directly, since their block has
+        # no scalar gate to confirm open. ``None`` (every existing
+        # caller, including arms A and B) keeps the production wrap
+        # byte-identical to today -- this is purely an additive seam.
+        self._wrap_natural_detector = wrap_natural_detector
         # Graceful-stop channel (faz11-12 plan D-B, reused): the same
         # ``<run_dir>/STOP`` sentinel ``train_base.py`` and ``grow.py``
         # honour. ``_run_impl`` clears a stale file at launch and the
@@ -2430,13 +2444,23 @@ class KosuADriver:
                 clock=time.perf_counter,
             )
         else:
-            trigger_detector = GateAwareNaturalTrigger(
-                natural_detector,
-                gate_open_fn=self._newest_lego_gates_open,
-                clock=time.perf_counter,
-                gate_confirmation_windows=3,
-                gate_diagnostics_fn=self._newest_lego_gate_diagnostics,
-            )
+            # Gateless experiments (e.g. growth_selection arm C) inject
+            # ``wrap_natural_detector`` to skip the ``GateAwareNaturalTrigger``
+            # barrier entirely (their block carries no scalar gate, so the
+            # gate-open barrier would deadlock the run, per
+            # ``SPEC_gateless_residual_growth_block.md`` §1's verified
+            # finding). ``None`` (every other caller, including arms A
+            # and B) preserves the production wrap byte-for-byte.
+            if self._wrap_natural_detector is not None:
+                trigger_detector = self._wrap_natural_detector(natural_detector)
+            else:
+                trigger_detector = GateAwareNaturalTrigger(
+                    natural_detector,
+                    gate_open_fn=self._newest_lego_gates_open,
+                    clock=time.perf_counter,
+                    gate_confirmation_windows=3,
+                    gate_diagnostics_fn=self._newest_lego_gate_diagnostics,
+                )
         self._trigger = trigger_detector
 
         # ---- the wiring: build_graph. We pass ``recipe=None`` and

@@ -90,6 +90,18 @@ def trainable_param_ids(
             if island is not None:
                 for p in island:
                     ids.add(id(p))
+        # Wrapper-level extension: a ``MaskedBlock`` subclass may
+        # carry its own trainable parameters (e.g. the arm-C
+        # ``GatelessResidualMaskedBlock``'s `residual_proj` Linear,
+        # which lives on the wrapper, not on ``new``). Yield them
+        # via a ``trainable_island`` attribute on the wrapper
+        # itself -- the additive seam is opt-in (default MaskedBlock
+        # has no such attribute, so every existing caller's
+        # behaviour is unchanged).
+        wrapper_island = getattr(blk, "trainable_island", None)
+        if wrapper_island is not None:
+            for p in wrapper_island:
+                ids.add(id(p))
         gate = getattr(blk, "mask", None)
         if isinstance(gate, nn.Parameter):
             ids.add(id(gate))

@@ -63,7 +63,7 @@ from pathlib import Path
 # experiment folder -- reused, not duplicated (its RUN_A_SPEC-derived
 # SCALE1_DEBUG_SPEC is the exact comparison baseline this arm needs).
 _GROWTH_TOURNAMENT_CODE_DIR = (
-    Path(__file__).resolve().parents[2]
+    Path(__file__).resolve().parents[3]
     / "growth_tournament" / "2026-07-30-live-tournament" / "code"
 )
 if str(_GROWTH_TOURNAMENT_CODE_DIR) not in sys.path:

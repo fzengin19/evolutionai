@@ -1922,6 +1922,13 @@ def test_t12_engine_unchanged() -> None:
         # existing state_metrics() cadence/host-sync contract -- not an
         # accidental widening of the engine surface.
         "evolutionai/training/optimizer/sf_normuon.py",
+        # SPEC_gateless_residual_growth_block.md §3.1: a deliberate,
+        # generic extension to `trainable_param_ids` so a wrapper
+        # subclass's OWN `trainable_island` property (not just
+        # `new.trainable_island`) can opt its own parameters into the
+        # trainable set -- reusable by any future wrapper with this
+        # shape, not experiment-specific branching.
+        "evolutionai/growth/trainable_window.py",
     }
     changed = [
         line for line in diff_proc.stdout.splitlines()
@@ -2162,3 +2169,49 @@ def test_t15_run_g5_return_matches_file_and_tuples_become_lists(
             f"T15: persisted {key!r} must be a list; got "
             f"{type(parsed[key]).__name__}"
         )
+
+
+# ===========================================================================
+# T16: RoundLogger survives a bare RelativeSlowdownDetector (FIX 1).
+# ===========================================================================
+def test_t16_round_logger_handles_bare_detector_via_identity_wrap(
+    tmp_path: Path,
+) -> None:
+    """RoundLogger tolerates a bare ``RelativeSlowdownDetector`` wrap.
+
+    Arm-C's ``wrap_natural_detector=lambda natural: natural`` seam
+    passes the bare detector straight through. The RoundLogger
+    wrapper must NOT raise ``AttributeError`` on ``.natural``,
+    ``.last_trigger``, or ``.elapsed`` -- a production failure was
+    triggering ``_gating_trigger_snapshot`` to crash at the first
+    growth event because the bare detector has none of those
+    attributes.
+
+    Mutation to make this test FAIL: revert the
+    ``getattr(...)``-with-default fix in ``RoundLogger.natural`` /
+    ``.last_trigger`` / ``.elapsed`` to the original direct
+    attribute access. The first call to any of the three properties
+    raises ``AttributeError`` and the test fails.
+    """
+    inner = RelativeSlowdownDetector(
+        grad_cv_fn=lambda: 0.1,
+        grad_live_fn=lambda: 2,
+    )
+    wrapper = RoundLogger(inner, run_dir=tmp_path, strict_io=True)
+
+    # The three properties must all return without raising.
+    assert wrapper.natural is inner
+    assert wrapper.last_trigger is None
+    assert isinstance(wrapper.elapsed(), float)
+    # The wrapper's ``should_grow`` delegation must still work too.
+    assert wrapper.should_grow(history=[3.0, 2.0]) is False
+    # And the snapshotters the driver relies on at event time must
+    # also work without crashing against a bare detector.
+    snapshot = {
+        "natural_latest": dict(wrapper.natural.latest),
+        "last_trigger": wrapper.last_trigger,
+        "elapsed": float(wrapper.elapsed()),
+    }
+    assert snapshot["natural_latest"]["fired"] is False
+    assert snapshot["last_trigger"] is None
+    assert snapshot["elapsed"] == 0.0
