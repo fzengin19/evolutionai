@@ -196,6 +196,7 @@ class GrowthControllerImpl(GrowthController):
         optimizer: Any | None = None,
         batch_plan_fn: Callable[[Any], Any] | None = None,
         on_round_end: Callable[[int], None] | None = None,
+        masked_block_factory: Callable[..., MaskedBlock] | None = None,
     ) -> None:
         self._net = net
         self._train_loop = train_loop
@@ -261,6 +262,29 @@ class GrowthControllerImpl(GrowthController):
         # OUTSIDE the round's try/except: a persistence failure must
         # crash the run loudly, never be swallowed into a rollback.
         self._on_round_end = on_round_end
+        # DI seam for the docked block's wrapper class -- production
+        # always passes ``None``, which resolves to the real
+        # ``MaskedBlock`` (this line's fallback IS the production
+        # behaviour, not a stub). Experiments that need to vary the
+        # wrapper's gradient / blend semantics -- e.g. testing the
+        # stuck-gate hypothesis by decoupling the gate's output-blend
+        # role from its gradient-scaling role on the ``new`` branch --
+        # inject a ``MaskedBlock`` subclass here. Never by
+        # monkey-patching ``evolutionai.model.wrappers.base.MaskedBlock``
+        # itself: the seam keeps the experiment code in
+        # ``experiments/`` per §3.9-A without touching the production
+        # class. The factory's return value must be an instance of the
+        # CONCRETE ``MaskedBlock`` class specifically, not merely its
+        # ``MaskWrapper`` base -- production code checks
+        # ``isinstance(blk, MaskedBlock)`` in several places
+        # (``network.py``'s ``set_mask``/``step_mask``/axis-tagging
+        # sweeps, ``record.py``'s axis reader), which a
+        # ``MaskWrapper``-only sibling would silently fail. A subclass
+        # of ``MaskedBlock`` satisfies every one of these via normal
+        # ``isinstance`` subclass semantics. The ``Callable[...,
+        # MaskedBlock]`` type hint is the only static protection --
+        # do not weaken it.
+        self._masked_block_factory = masked_block_factory or MaskedBlock
         # 10b signal-source fix: the controller feeds the
         # detector's ``history`` from ``Evaluator.evaluate(...)``,
         # NOT from the trainer's ``run_segment.closing_loss``
@@ -888,7 +912,7 @@ class GrowthControllerImpl(GrowthController):
         # companion cross keeps the plain mask=1.0 buffer. Its base is
         # always the no-op ``none`` cross; its new branch is config-driven
         # and identity-safe at init for the shipped trainable cross kinds.
-        wrapped = MaskedBlock(
+        wrapped = self._masked_block_factory(
             base=IdentityBlock(dim=int(self._net.dim)),
             new=new_block,
             learnable_gate=True,

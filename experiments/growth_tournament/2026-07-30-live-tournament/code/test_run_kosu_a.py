@@ -7889,3 +7889,76 @@ def test_faz6_12_natural_completion_not_mislabeled_by_coincidental_sentinel(
             f"already meeting its target -- the guard on "
             f"``n_done < target_events`` is missing."
         )
+
+
+# ===========================================================================
+# T-FAZ6-13 (Tier 1): ``KosuADriver`` accepts and stores the
+# ``masked_block_factory`` DI seam (SPEC_growth_controller_masked_
+# block_factory_seam.md §3.5, experiments/growth_selection/
+# 2026-08-11-decoupled-gate-gradient/). Construction-only -- the seam
+# reaching a real docked block through ``build_graph`` is already
+# covered by tests/unit/orchestration/test_build_graph_masked_block_
+# factory.py; this test only pins the FINAL hop (driver constructor ->
+# instance attribute -> the exact kwarg name ``build_graph`` is called
+# with), so a regression that drops or renames the constructor param
+# or the forwarded kwarg is caught without a full growth run.
+# ===========================================================================
+def test_faz6_13_masked_block_factory_seam_stored_and_threaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """§3.5: the driver stores the injected factory verbatim, and
+    passes it to ``build_graph`` under the exact kwarg name the wiring
+    layer expects."""
+    sentinel = object()
+    driver = KosuADriver(
+        run_dir=tmp_path, spec=TINY_SPEC, device="cpu",
+        masked_block_factory=sentinel,  # type: ignore[arg-type]
+    )
+    assert driver._masked_block_factory is sentinel, (
+        "KosuADriver must store the injected masked_block_factory "
+        "verbatim on self._masked_block_factory"
+    )
+
+    # Default (omitted) must resolve to None, not a hard-coded
+    # fallback -- the REAL fallback lives inside GrowthControllerImpl
+    # (SPEC §3.1), not in this driver.
+    default_driver = KosuADriver(run_dir=tmp_path, spec=TINY_SPEC, device="cpu")
+    assert default_driver._masked_block_factory is None, (
+        "KosuADriver's own default must be None (pass-through); the "
+        "production MaskedBlock fallback belongs to GrowthControllerImpl, "
+        "not to this driver -- duplicating it here would risk the two "
+        "resolutions drifting apart."
+    )
+
+    # The forwarded kwarg name at the build_graph(...) call site must
+    # be exactly "masked_block_factory" -- spy on the imported
+    # build_graph symbol and assert the kwarg is present with the
+    # right key, without needing a full session build.
+    captured_kwargs: dict = {}
+
+    def _fake_build_graph(*args, **kwargs):
+        captured_kwargs.update(kwargs)
+        raise WiringError("test stops here, before any real session build")
+
+    # ``_build_growth_session`` does ``from evolutionai.orchestration.
+    # wiring import build_graph`` LOCALLY, at call time -- patching the
+    # module attribute (not a ``run_kosu_a``-level name, which does not
+    # exist until that local import runs) is what actually intercepts it.
+    import evolutionai.orchestration.wiring as _wiring_module
+
+    monkeypatch.setattr(_wiring_module, "build_graph", _fake_build_graph)
+    driver2 = KosuADriver(
+        run_dir=tmp_path / "d2", spec=TINY_SPEC, device="cpu",
+        masked_block_factory=sentinel,  # type: ignore[arg-type]
+        base_runner=lambda: None,
+        restore_base=lambda _session: None,
+    )
+    driver2.base_spec = _make_tiny_base_spec(TINY_SPEC)[0]
+    with pytest.raises(WiringError, match="test stops here"):
+        driver2._build_growth_session(replay_specs=None)
+    assert captured_kwargs.get("masked_block_factory") is sentinel, (
+        f"KosuADriver._build_growth_session must forward "
+        f"masked_block_factory=self._masked_block_factory to "
+        f"build_graph(...) under that exact kwarg name; got kwargs="
+        f"{sorted(captured_kwargs.keys())!r}"
+    )

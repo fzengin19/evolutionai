@@ -77,6 +77,7 @@ from evolutionai.growth.saturation_detector import (
 )
 from evolutionai.growth.snapshot import StateStoreImpl
 from evolutionai.model.network import MindNetwork
+from evolutionai.model.wrappers.masked_block import MaskedBlock
 from evolutionai.mutation.integration.layerscale_dock import (
     LayerScaleDockIntegration,
 )
@@ -268,8 +269,18 @@ def build_graph(
     recipe: LegoRecipe | None = None,
     net: MindNetwork | None = None,
     evaluator: Evaluator | None = None,
+    masked_block_factory: Callable[..., MaskedBlock] | None = None,
 ) -> RunSession:
     """11a composition root: wire the full object graph.
+
+    ``masked_block_factory``: DI seam for the docked block's wrapper
+    class. ``None`` (the default) resolves, inside
+    ``GrowthControllerImpl``, to the real ``MaskedBlock`` -- behaviour-
+    preserving, same shape as the ``detector``/``recipe`` seams above.
+    Injected verbatim into ``build_growth_controller`` so an experiment
+    harness can swap the docked block's gradient/blend semantics
+    IN-PROCESS without polluting the engine with experiment-control
+    logic (same doctrine as the ``detector`` seam documented above).
 
     ``evaluator``: optional validation-loss source. ``None`` (the
     default) builds the historical ``EvalDriver`` over ``val_corpus``,
@@ -558,6 +569,7 @@ def build_graph(
         consolidation_sampler=consolidation_sampler,
         batch_plan_fn=batch_plan_fn,
         on_round_end=on_round_end,
+        masked_block_factory=masked_block_factory,
     )
 
     # ---- state machine ----
@@ -617,6 +629,7 @@ def build_growth_controller(
     optimizer: Any | None = None,
     batch_plan_fn: Callable[[Any], Any] | None = None,
     on_round_end: Callable[[int], None] | None = None,
+    masked_block_factory: Callable[..., MaskedBlock] | None = None,
 ) -> GrowthController:
     """Build the 10a/10b/10c vertical-slice ``GrowthController``.
 
@@ -711,6 +724,7 @@ def build_growth_controller(
         freeze_controller=freeze_controller,
         batch_plan_fn=batch_plan_fn,
         on_round_end=on_round_end,
+        masked_block_factory=masked_block_factory,
     )
 
 

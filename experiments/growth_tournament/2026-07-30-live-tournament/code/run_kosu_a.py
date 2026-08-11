@@ -94,6 +94,7 @@ from evolutionai.growth.snapshot import StateStoreImpl  # noqa: E402
 from evolutionai.growth.trainable_window import (  # noqa: E402
     apply_trainable_window,
 )
+from evolutionai.model.wrappers.masked_block import MaskedBlock  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -1731,9 +1732,19 @@ class KosuADriver:
         corpus_factory: Callable[[Any], tuple[Any, Any]] | None = None,
         probe_corpus_factory: Callable[[Any], Any] | None = None,
         batch_plan_apply_fn: Callable[..., Any] | None = None,
+        masked_block_factory: Callable[..., MaskedBlock] | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.spec = spec
+        # DI seam for the docked block's wrapper class -- threaded
+        # verbatim into ``build_graph`` (below). ``None`` (production)
+        # resolves inside ``GrowthControllerImpl`` to the real
+        # ``MaskedBlock``, byte-identical to today. Experiments (e.g.
+        # this folder's sibling ``growth_selection`` experiment,
+        # testing whether decoupling the gate's output-blend role from
+        # its gradient-scaling role on the docked block changes the
+        # stuck-gate trajectory) inject a ``MaskedBlock`` subclass here.
+        self._masked_block_factory = masked_block_factory
         # Graceful-stop channel (faz11-12 plan D-B, reused): the same
         # ``<run_dir>/STOP`` sentinel ``train_base.py`` and ``grow.py``
         # honour. ``_run_impl`` clears a stale file at launch and the
@@ -2534,6 +2545,7 @@ class KosuADriver:
             # engine's default evaluator re-samples 4 windows on every
             # call.
             evaluator=evaluator,
+            masked_block_factory=self._masked_block_factory,
         )
         # Production wiring: the round logger is part of the real driver,
         # not a G5-only monkeypatch. It is decision-transparent, but strict
