@@ -495,10 +495,18 @@ def _ratio_trajectory(val_losses: list[float], *, smoothing: int) -> list[float 
     """Recompute the ``RelativeSlowdownDetector`` ratio trajectory
     offline from the logged ``val_loss`` series.
 
-    The detector's own formula: ``mean(last smoothing drops) /
-    mean(first smoothing drops)``, evaluated at every step. This
-    is the SEQUENCE of ratios, one per ``val_loss`` entry from
-    the point at which ``2*smoothing`` drops exist.
+    The detector's own formula (`[BUGFIX 2026-08-12]`, mirrors
+    ``relative_slowdown_detector.RelativeSlowdownDetector.should_grow``):
+    ``mean(last smoothing drops) / peak-so-far(mean(last smoothing
+    drops))``, evaluated at every step. This is the SEQUENCE of ratios,
+    one per ``val_loss`` entry from the point at which ``2*smoothing``
+    drops exist. The reference is peak-TRACKED across the sequence, not
+    a frozen average of the first ``smoothing`` drops -- see the live
+    detector's ``should_grow`` docstring for why a frozen opening
+    reference deadlocks on a delayed-onset (e.g. zero-init gateless
+    growth) segment. This offline recomputation must stay bit-for-bit
+    consistent with the live detector's formula (enforced by
+    ``test_t9_offline_ratio_recomputation_reproduces_detector_at_smoothing_2``).
     """
     if smoothing < 1:
         return []
@@ -507,16 +515,32 @@ def _ratio_trajectory(val_losses: list[float], *, smoothing: int) -> list[float 
         for i in range(1, len(val_losses))
     ]
     out: list[float | None] = []
+    peak: float | None = None
     for i in range(len(drops)):
         available = drops[: i + 1]
         if len(available) < 2 * smoothing:
             out.append(None)
             continue
-        opening = available[:smoothing]
         recent = available[-smoothing:]
-        reference = sum(opening) / len(opening)
         current = sum(recent) / len(recent)
-        if reference <= 0.0:
+        # Must match the live detector's seeding exactly (see
+        # ``RelativeSlowdownDetector.should_grow``): on the FIRST
+        # evaluation, seed the peak from ``max(opening window, current
+        # window)`` -- not from ``current`` alone -- since a
+        # fast-decaying series' opening rate is the true peak even
+        # though it is never revisited as ``current`` again. Every
+        # later iteration only ever compares against the running max.
+        if peak is None:
+            opening = available[:smoothing]
+            opening_mean = sum(opening) / len(opening)
+            if math.isfinite(current):
+                peak = max(opening_mean, current) if math.isfinite(opening_mean) else current
+            elif math.isfinite(opening_mean):
+                peak = opening_mean
+        elif math.isfinite(current):
+            peak = max(peak, current)
+        reference = peak
+        if reference is None or reference <= 0.0:
             out.append(None)
         else:
             out.append(current / reference)

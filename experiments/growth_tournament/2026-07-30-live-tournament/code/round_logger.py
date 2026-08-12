@@ -50,7 +50,7 @@ def _latest_telemetry(detector: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 _REASON_CODE_TABLE: tuple[tuple[str, str], ...] = (
     ("only ", "insufficient_drops"),       # :236
-    ("segment opened without improvement", "reference_not_positive"),  # :254
+    ("no positive drop seen yet this segment", "reference_not_positive"),  # :254 `[BUGFIX 2026-08-12]` reworded, see relative_slowdown_detector.py
     ("non-finite loss signal", "nonfinite_loss_signal"),
     ("non-finite loss ratio", "nonfinite_loss_signal"),
     ("still improving:", "still_improving"),  # :268

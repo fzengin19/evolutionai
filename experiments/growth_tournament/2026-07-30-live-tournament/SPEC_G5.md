@@ -137,7 +137,7 @@ safeguard is a test, not a hope:
 | code | stable prefix of `reason` | branch |
 |---|---|---|
 | `insufficient_drops` | `only ` | `:236` |
-| `reference_not_positive` | `segment opened without improvement` | `:254` |
+| `reference_not_positive` | `no positive drop seen yet this segment` | `:254` (`[BUGFIX 2026-08-12]` reworded -- reference is now peak-tracked across the segment, not a frozen opening-window average; see `relative_slowdown_detector.py`'s `should_grow` docstring) |
 | `nonfinite_loss_signal` | `non-finite loss signal` / `non-finite loss ratio` | invalid loss evidence |
 | `still_improving` | `still improving:` | `:268` |
 | `grad_imbalance` | `loss has flattened` | `:276` |

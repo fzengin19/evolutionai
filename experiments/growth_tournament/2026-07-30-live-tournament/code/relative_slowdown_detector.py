@@ -199,6 +199,10 @@ class RelativeSlowdownDetector(SaturationDetector):
         # not contribute to either the reference or the current drop.
         self._segment_start = 0
         self._reference_drop: float | None = None
+        # `[BUGFIX 2026-08-12]` This segment's BEST smoothed drop rate seen
+        # so far, not a frozen opening-window average. See `should_grow`'s
+        # comment for why the old fixed-opening reference deadlocks.
+        self._peak_drop: float | None = None
         self._nonpositive_streak = 0
         self._latest: dict[str, Any] = {
             "fired": False,
@@ -230,6 +234,7 @@ class RelativeSlowdownDetector(SaturationDetector):
         """
         self._segment_start = int(history_length)
         self._reference_drop = None
+        self._peak_drop = None
         self._nonpositive_streak = 0
         latest = dict(self._latest)
         latest.update(
@@ -327,17 +332,62 @@ class RelativeSlowdownDetector(SaturationDetector):
             )
             return False
 
-        opening = drops[: self._smoothing]
         recent = drops[-self._smoothing :]
-        reference = sum(opening) / len(opening)
         current = sum(recent) / len(recent)
+        # `[BUGFIX 2026-08-12]` Reference is this segment's BEST smoothed
+        # drop rate observed SO FAR, not a frozen average of the segment's
+        # first `smoothing` drops. The old fixed-opening reference silently
+        # assumed every segment opens at its fastest rate and decays from
+        # there -- true for a coupled/gated dock (the new block's output
+        # blends in immediately), but FALSE for a zero-init gateless dock
+        # (`GatelessResidualMaskedBlock`): the new capacity contributes
+        # exactly zero at the moment of docking, so the opening drops are
+        # near-zero or even negative (loss briefly worsens once the base
+        # freezes, before `residual_proj` unlocks) -- and the OLD
+        # `opening = drops[:smoothing]` reference, a fixed list slice, was
+        # captured from exactly that dip and never recomputed. Measured
+        # live on 2026-08-12's gateless arm C run: `reference_drop` was
+        # stuck at -0.000377 from round 24 through round 489 (469 rounds),
+        # so `should_grow` could never fire again -- the run hit its
+        # round ceiling with only 1 Lego ever committed, not because
+        # growth had stopped helping (val_loss kept falling the whole
+        # time) but because the admission signal was deadlocked.
+        # Peak-tracking recovers automatically once the segment's rate
+        # actually rises, and is IDENTICAL to the old behavior whenever a
+        # segment opens at its fastest rate immediately (every
+        # previously-measured gated arm's curve), since there the opening
+        # average and the running peak coincide.
+        #
+        # The peak is SEEDED (first evaluation in the segment only) from
+        # ``max(opening window, current window)`` rather than from
+        # ``current`` alone: at the very first evaluation the "opening"
+        # window (the segment's first `smoothing` drops) and the "recent"
+        # window can already be different slices of the same short drop
+        # list, and a fast-decaying segment's opening rate is the true
+        # peak even though it is never revisited as `current` again.
+        # Seeding from `current` alone would silently drop that opening
+        # peak and produce a systematically too-favorable (too close to
+        # 1.0) ratio on the very first evaluation. Every later call only
+        # ever compares against the running max, so this seed cannot
+        # reintroduce the frozen-forever bug above -- it is one initial
+        # candidate, not a permanent value.
+        if self._peak_drop is None:
+            opening = drops[: self._smoothing]
+            opening_mean = sum(opening) / len(opening)
+            candidates = [current] + ([opening_mean] if math.isfinite(opening_mean) else [])
+            self._peak_drop = max(candidates) if math.isfinite(current) else (
+                opening_mean if math.isfinite(opening_mean) else None
+            )
+        elif math.isfinite(current):
+            self._peak_drop = max(self._peak_drop, current)
+        reference = self._peak_drop
         self._reference_drop = reference
 
-        # A non-finite validation signal is missing/invalid evidence. In
-        # particular, ``nan <= 0`` and ``nan > threshold`` are both false in
-        # Python, so ordinary comparisons alone could let a NaN ratio reach
-        # the fire branch.
-        if not math.isfinite(reference) or not math.isfinite(current):
+        # A non-finite/missing validation signal is missing/invalid
+        # evidence. In particular, ``nan <= 0`` and ``nan > threshold`` are
+        # both false in Python, so ordinary comparisons alone could let a
+        # NaN (or a not-yet-seen ``None``) ratio reach the fire branch.
+        if reference is None or not math.isfinite(reference) or not math.isfinite(current):
             self._nonpositive_streak += 1
             self._record(
                 False,
@@ -350,13 +400,16 @@ class RelativeSlowdownDetector(SaturationDetector):
             return False
 
         if reference <= 0.0:
-            # The segment opened flat or rising. A ratio against a
-            # non-positive reference is meaningless -- refuse rather
-            # than produce a number that happens to pass.
+            # No positive smoothed drop has been seen in this segment YET
+            # (peak-tracked, so this keeps updating every call -- unlike
+            # the old frozen-opening reference, this is not a permanent
+            # state). A ratio against a non-positive reference is
+            # meaningless -- refuse rather than produce a number that
+            # happens to pass.
             self._record(
                 False,
-                f"segment opened without improvement (reference {reference:+.6f}); "
-                f"ratio undefined",
+                f"no positive drop seen yet this segment (best so far "
+                f"{reference:+.6f}); ratio undefined",
                 reference, current, None, None,
             )
             return False
