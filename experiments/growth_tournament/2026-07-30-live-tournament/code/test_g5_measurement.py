@@ -2215,3 +2215,62 @@ def test_t16_round_logger_handles_bare_detector_via_identity_wrap(
     assert snapshot["natural_latest"]["fired"] is False
     assert snapshot["last_trigger"] is None
     assert snapshot["elapsed"] == 0.0
+
+
+def test_shadow_metrics_fn_lands_in_row_and_never_touches_decision(tmp_path: Path) -> None:
+    """`[SHADOW 2026-08-13]` The observation-only side channel: when set,
+    its dict appears under the row's "shadow" key; when unset, the row is
+    byte-identical to before (no "shadow" key at all); and a throwing
+    shadow fn in compatibility mode records the error in-row without
+    changing the decision or dropping the row.
+
+    Mutation to make this test FAIL: merge shadow keys at top level,
+    consult the fn before the decision, or drop the row on shadow failure.
+    """
+    inner = RelativeSlowdownDetector(grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2)
+    # 1) unset -> no "shadow" key (byte-identical legacy row shape).
+    wrapper = RoundLogger(inner, run_dir=tmp_path)
+    wrapper.should_grow(history=[3.0, 2.0, 1.0, 0.9, 0.8])
+    rows = _read_round_log(tmp_path)
+    assert "shadow" not in rows[-1]
+    # 2) set -> dict lands under "shadow", decision fields unchanged.
+    calls: list[int] = []
+
+    def shadow_fn():
+        calls.append(1)
+        return {"grad_rms_per_block": [0.5], "residual_proj_norms": {"1": 4.2}}
+
+    inner2 = RelativeSlowdownDetector(grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2)
+    wrapper2 = RoundLogger(
+        inner2, run_dir=tmp_path / "b", shadow_metrics_fn=shadow_fn
+    )
+    decision = wrapper2.should_grow(history=[3.0, 2.0, 1.0, 0.9, 0.8])
+    rows2 = _read_round_log(tmp_path / "b")
+    assert rows2[-1]["shadow"] == {
+        "grad_rms_per_block": [0.5],
+        "residual_proj_norms": {"1": 4.2},
+    }
+    assert calls == [1]
+    # The decision and its fields match the shadow-less wrapper's row.
+    assert rows2[-1]["should_grow"] == decision == rows[-1]["should_grow"]
+    assert rows2[-1]["reason_code"] == rows[-1]["reason_code"]
+    # 3) throwing shadow fn (compatibility mode) -> error recorded in-row,
+    # row still written, decision fields intact.
+    def bad_fn():
+        raise ValueError("boom")
+
+    inner3 = RelativeSlowdownDetector(grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2)
+    wrapper3 = RoundLogger(
+        inner3, run_dir=tmp_path / "c", shadow_metrics_fn=bad_fn
+    )
+    wrapper3.should_grow(history=[3.0, 2.0, 1.0, 0.9, 0.8])
+    rows3 = _read_round_log(tmp_path / "c")
+    assert "boom" in rows3[-1]["shadow"]["error"]
+    assert rows3[-1]["reason_code"] == rows[-1]["reason_code"]
+    # 4) strict mode -> shadow failure stops the run.
+    inner4 = RelativeSlowdownDetector(grad_cv_fn=lambda: 0.1, grad_live_fn=lambda: 2)
+    wrapper4 = RoundLogger(
+        inner4, run_dir=tmp_path / "d", strict_io=True, shadow_metrics_fn=bad_fn
+    )
+    with pytest.raises(RuntimeError, match="shadow metrics"):
+        wrapper4.should_grow(history=[3.0, 2.0, 1.0, 0.9, 0.8])

@@ -1734,9 +1734,16 @@ class KosuADriver:
         batch_plan_apply_fn: Callable[..., Any] | None = None,
         masked_block_factory: Callable[..., MaskedBlock] | None = None,
         wrap_natural_detector: Callable[[RelativeSlowdownDetector], Any] | None = None,
+        shadow_metrics_fn: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.spec = spec
+        # `[SHADOW 2026-08-13]` Observation-only per-round side channel,
+        # threaded verbatim into ``RoundLogger`` (see its constructor
+        # docstring for the full rationale). It is consulted AFTER each
+        # round's admission decision and can never influence it. ``None``
+        # (every existing caller) is byte-identical to today.
+        self._shadow_metrics_fn = shadow_metrics_fn
         # DI seam for the docked block's wrapper class -- threaded
         # verbatim into ``build_graph`` (below). ``None`` (production)
         # resolves inside ``GrowthControllerImpl`` to the real
@@ -2581,6 +2588,7 @@ class KosuADriver:
             run_dir=self.run_dir,
             log_filename="round_log.jsonl",
             strict_io=True,
+            shadow_metrics_fn=self._shadow_metrics_fn,
         )
         session.growth_controller._detector = round_logger
         self._trigger = round_logger

@@ -123,8 +123,20 @@ class RoundLogger(SaturationDetector):
         log_filename: str = "round_log.jsonl",
         wall_clock: Callable[[], float] | None = None,
         strict_io: bool = False,
+        shadow_metrics_fn: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self._wrapped = wrapped
+        # `[SHADOW 2026-08-13]` Observation-only side channel: when set,
+        # called once per round AFTER the admission decision is made, and
+        # its dict lands in the row under the single "shadow" key. It has
+        # ZERO influence on the decision path -- the point is to collect
+        # candidate-signal telemetry (e.g. island grad RMS trends) on real
+        # runs BEFORE designing any rule around them, instead of inventing
+        # thresholds first and discovering they are noise-dominated later
+        # (the failure mode of both the 2026-08-12 ratio tuning and the
+        # earlier predictor-feasibility campaign). ``None`` (default) is
+        # byte-identical to the previous behavior.
+        self._shadow_metrics_fn = shadow_metrics_fn
         self._run_dir = Path(run_dir)
         self._log_filename = str(log_filename)
         self._path = self._run_dir / self._log_filename
@@ -388,6 +400,22 @@ class RoundLogger(SaturationDetector):
                 else None
             ),
         }
+        # `[SHADOW 2026-08-13]` Observation-only extras, AFTER the decision
+        # and AFTER every decision-relevant field above is already built --
+        # a shadow failure can therefore never corrupt the decision record.
+        # Strict mode still stops the run (an unobservable declared shadow
+        # channel is a broken observability contract, same rationale as
+        # strict_io for the row itself); compatibility mode records the
+        # failure text in-row rather than dropping the row.
+        if self._shadow_metrics_fn is not None:
+            try:
+                row["shadow"] = _json_safe(dict(self._shadow_metrics_fn()))
+            except Exception as exc:  # noqa: BLE001 -- see strict/compat split above
+                if self._strict_io:
+                    raise RuntimeError(
+                        "RoundLogger: shadow metrics extraction failed"
+                    ) from exc
+                row["shadow"] = {"error": repr(exc)}
         # Count the call before persistence so the sidecar distinguishes an
         # attempted row from a row that was actually written. Increment the
         # row indices in ``finally``: compatibility-mode write failures must
