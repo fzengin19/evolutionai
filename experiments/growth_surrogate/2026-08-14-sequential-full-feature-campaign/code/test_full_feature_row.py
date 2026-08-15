@@ -372,14 +372,18 @@ def test_build_full_feature_row_retention_defaults_to_none_or_empty():
 @pytest.mark.unit
 def test_build_full_feature_row_retention_propagates_when_present():
     """When ``run_ctx.anchor_observation`` DOES carry values (the regression
-    checker has run for this event), they propagate into the row. The
-    deltas are coerced to JSON-safe floats; the series pass through as lists."""
+    checker has run for this event), they propagate into the row per SS2d
+    (revision 2 corrected from revision 1's wrong mapping): the SCALAR
+    ``pre_val`` / ``post_val`` pair is mapped into the schema as one-
+    element lists, and ``mean_loss_delta`` / ``worst_loss_delta`` both
+    equal ``(post_val - pre_val)``. The CONFIG thresholds
+    (``regression_margin`` / ``val_regression_eps``) are NOT the retention
+    family's source -- they are the margins the regression check compares
+    the measured pre/post pair against."""
     run_ctx = _healthy_run_ctx()
     run_ctx["anchor_observation"] = {
-        "base_losses": [2.5, 2.4, 2.45],
-        "candidate_losses": [2.6, 2.55, 2.5],
-        "mean_loss_delta": 0.1,
-        "worst_loss_delta": 0.15,
+        "pre_val": 2.5,
+        "post_val": 2.6,
     }
     row = build_full_feature_row(
         tel=_healthy_tel(),
@@ -387,10 +391,10 @@ def test_build_full_feature_row_retention_propagates_when_present():
         candidate_ctx=_healthy_candidate_ctx(),
         run_ctx=run_ctx,
     )
-    assert row["anchor_observation.base_losses"] == [2.5, 2.4, 2.45]
-    assert row["anchor_observation.candidate_losses"] == [2.6, 2.55, 2.5]
+    assert row["anchor_observation.base_losses"] == [2.5]
+    assert row["anchor_observation.candidate_losses"] == [2.6]
     assert row["anchor_observation.mean_loss_delta"] == pytest.approx(0.1)
-    assert row["anchor_observation.worst_loss_delta"] == pytest.approx(0.15)
+    assert row["anchor_observation.worst_loss_delta"] == pytest.approx(0.1)
 
 
 @pytest.mark.unit
@@ -427,3 +431,167 @@ def test_build_full_feature_row_coerces_nonfinite_to_none():
     )
     assert row["cost.peak_vram"] is None
     assert row["cost.optimizer_state_bytes"] is None
+
+
+# ---------------------------------------------------------------------------
+# Targeted tests for F1, F2, F7, F8 (fixlist rev4, 2026-08-15):
+# "present but wrong" is the failure mode the previous coverage test
+# let through. Each test below asserts the EXACT expected value on a
+# realistic fixture -- not just "not None".
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_broken_flags_populated_from_health_verdict():
+    """[F1] With a ``broken`` dict carrying MIXED True/False values
+    (matching what ``tournament_recipe.py``'s ``_health()`` produces
+    via ``objective_broken()``), every one of the 6 ``broken.*`` row
+    keys carries the EXACT input value -- not ``None`` (the bug the
+    coverage test let through). ``metrics.all_features()`` only
+    surfaces ``broken.dead_gradient`` through ``trajectory_features``;
+    the other 5 never appear in its output at all, so without the
+    direct read the row carries ``None`` for 5 of 6 flags."""
+    mixed = {
+        "construct_fail": False,
+        "identity_fail": True,
+        "gate_delta_fail": False,
+        "diverge": True,
+        "dead_gradient": False,
+        "loss_spike": True,
+    }
+    row = build_full_feature_row(
+        tel=_healthy_tel(),
+        broken=mixed,
+        candidate_ctx=_healthy_candidate_ctx(),
+        run_ctx=_healthy_run_ctx(),
+    )
+    # Exact-value match for every flag (not just "not None").
+    assert row["broken.construct_fail"] is False
+    assert row["broken.identity_fail"] is True
+    assert row["broken.gate_delta_fail"] is False
+    assert row["broken.diverge"] is True
+    assert row["broken.dead_gradient"] is False
+    assert row["broken.loss_spike"] is True
+
+
+@pytest.mark.unit
+def test_dead_gradient_aliases_match():
+    """[F2] ``features.dead_gradient`` and ``broken.dead_gradient`` are
+    declared via the SAME ``_recs(...)`` bulk helper with the SAME
+    family/stage/origin/eligibility default -- structurally-identical
+    registry entries under two different key namespaces
+    (``feature_registry.py:212,244``). The deterministic rule: they
+    carry the SAME value. On a fixture with a known True value the
+    two row keys must match exactly."""
+    broken = {
+        "construct_fail": False, "identity_fail": False,
+        "gate_delta_fail": False, "diverge": False,
+        "dead_gradient": True, "loss_spike": False,
+    }
+    row = build_full_feature_row(
+        tel=_healthy_tel(),
+        broken=broken,
+        candidate_ctx=_healthy_candidate_ctx(),
+        run_ctx=_healthy_run_ctx(),
+    )
+    assert row["features.dead_gradient"] is True
+    assert row["broken.dead_gradient"] is True
+    assert row["features.dead_gradient"] == row["broken.dead_gradient"], (
+        f"structurally-identical registry entries must carry the same "
+        f"value; features={row['features.dead_gradient']!r} "
+        f"broken={row['broken.dead_gradient']!r}"
+    )
+
+
+@pytest.mark.unit
+def test_lego_param_frac_uses_base_param_count_not_dim():
+    """[F6+F7] ``candidate_genome.lego_param_frac`` is computed as
+    ``candidate.meta["trainable_param_count"] / run_ctx["base_context"]
+    ["base_param_count"]`` -- the SAME value the row's own
+    ``base_context.base_param_count`` field carries, NOT re-derived
+    from ``base_spec.dim`` (the hidden dimension, NOT a param count;
+    a 200x value confirms the denominator is the wrong field)."""
+    run_ctx = _healthy_run_ctx()
+    run_ctx["base_context"]["base_param_count"] = 1_000_000
+    candidate_ctx = _healthy_candidate_ctx()
+    candidate_ctx["metadata"]["trainable_param_count"] = 50_000
+    row = build_full_feature_row(
+        tel=_healthy_tel(),
+        broken=_healthy_broken(),
+        candidate_ctx=candidate_ctx,
+        run_ctx=run_ctx,
+    )
+    # Exact arithmetic: 50_000 / 1_000_000 = 0.05
+    assert row["candidate_genome.lego_param_frac"] == pytest.approx(0.05), (
+        f"lego_param_frac must be trainable/base_param_count exactly; "
+        f"got {row['candidate_genome.lego_param_frac']!r} (expected 0.05)"
+    )
+    # Specifically NOT a 200x value (the broken behaviour -- denominator
+    # was ``base_spec.dim`` ~= 224, numerator was the raw trainable
+    # count ~50_000, ratio ~200).
+    assert row["candidate_genome.lego_param_frac"] < 1.0, (
+        "lego_param_frac must be << 1.0 for any realistic candidate "
+        "(the docked island is smaller than the base by construction)"
+    )
+
+
+@pytest.mark.unit
+def test_retention_fields_use_round_log_boundary_not_config_thresholds():
+    """[F8] The retention family carries the SPEC's SS2d-corrected
+    MEASURED pre/post pair (revision 2 -- revision 1 wrongly cited
+    ``regression_margin`` / ``val_regression_eps``, the CONFIG
+    thresholds, as the retention family's source). The
+    implementation must read the SCALAR ``pre_val`` / ``post_val``
+    pair from ``run_ctx.anchor_observation`` -- NOT the
+    ``base_losses`` / ``candidate_losses`` / ``mean_loss_delta`` /
+    ``worst_loss_delta`` keys (those were revision 1's wrong names).
+
+    The fixture sets ``pre_val`` / ``post_val`` to specific numbers
+    that DIFFER from any plausible ``regression_margin`` /
+    ``val_regression_eps`` constant, so the test would FAIL LOUD if
+    the implementation reads the wrong source."""
+    run_ctx = _healthy_run_ctx()
+    # Specific values that no config threshold would coincidentally match.
+    run_ctx["anchor_observation"] = {
+        "pre_val": 3.14159,
+        "post_val": 2.71828,
+    }
+    # The wrong-source (config thresholds) the implementation
+    # previously read; included here so the test would notice if the
+    # code accidentally reverts to reading them.
+    run_ctx["anchor_observation"]["regression_margin"] = 0.999
+    run_ctx["anchor_observation"]["val_regression_eps"] = 0.999
+    row = build_full_feature_row(
+        tel=_healthy_tel(),
+        broken=_healthy_broken(),
+        candidate_ctx=_healthy_candidate_ctx(),
+        run_ctx=run_ctx,
+    )
+    # Per SS2d: base_losses=[pre_val], candidate_losses=[post_val],
+    # mean_loss_delta = worst_loss_delta = (post_val - pre_val).
+    assert row["anchor_observation.base_losses"] == [3.14159], (
+        f"base_losses must equal [pre_val]; "
+        f"got {row['anchor_observation.base_losses']!r}"
+    )
+    assert row["anchor_observation.candidate_losses"] == [2.71828], (
+        f"candidate_losses must equal [post_val]; "
+        f"got {row['anchor_observation.candidate_losses']!r}"
+    )
+    expected_delta = 2.71828 - 3.14159
+    assert row["anchor_observation.mean_loss_delta"] == pytest.approx(expected_delta), (
+        f"mean_loss_delta must be (post_val - pre_val); "
+        f"got {row['anchor_observation.mean_loss_delta']!r} "
+        f"(expected {expected_delta})"
+    )
+    assert row["anchor_observation.worst_loss_delta"] == pytest.approx(expected_delta), (
+        f"worst_loss_delta must equal mean_loss_delta (single observation); "
+        f"got {row['anchor_observation.worst_loss_delta']!r}"
+    )
+    # Specifically NOT the config thresholds.
+    assert row["anchor_observation.mean_loss_delta"] != pytest.approx(0.999), (
+        "mean_loss_delta must NOT equal the regression_margin config threshold; "
+        "that's the bug F8 fixes"
+    )
+    assert row["anchor_observation.worst_loss_delta"] != pytest.approx(0.999), (
+        "worst_loss_delta must NOT equal the val_regression_eps config threshold"
+    )

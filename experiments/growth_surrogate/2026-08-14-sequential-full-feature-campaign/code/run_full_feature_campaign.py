@@ -13,9 +13,22 @@ Launches a FRESH KosuADriver run at scale=0.5 with:
     ``full_feature_row.build_full_feature_row`` (SS3: every probed
     candidate, including losers, gets a 136-field row appended to the
     SAME ``tournament_event_NNNN.jsonl`` file);
-  * 6+ growth events (uncapped beyond 6 if the run stays healthy,
-    matches this session's established headroom pattern);
-  * ``run_dir`` is a fresh dir (NOT a resume).
+  * ``on_full_feature_error`` wired to log per-candidate full-feature
+    failures (F5: not silently swallowed by the library's permissive
+    ``None`` default -- campaign driver overrides with log-or-raise
+    policy mirroring ``on_degraded_tournament``'s trip-wire pattern);
+  * ``run_ctx_provider`` wired to the LIVE ``KosuADriver`` /
+    ``self._session`` objects per SS2a's field-by-field source table
+    (F6: not a placeholder-string closure -- the live values, sourced
+    field by field, including the live ``scale_profile.resolve_scale(0.5)``
+    call SS2a specifies);
+  * ``growth_events=8`` (F10: at least 6, uncapped beyond that if the
+    run stays healthy; this session's established ``growth_events=8``
+    headroom pattern, not a hard-stop at exactly 6);
+  * ``run_dir`` must be a fresh dir (NOT a resume): if any prior run
+    artifact exists, refuse with a clear message before touching
+    CUDA/torch (F9: SS4's "FRESH run" is a hard requirement, not a
+    suggestion).
 
 Tier: this is the REAL GPU driver. It imports ``evolutionai.*``,
 ``torch``, the project's CUDA / training pipeline. It MUST be run in
@@ -34,7 +47,9 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import hashlib
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -42,6 +57,7 @@ from typing import Any
 # Cross-experiment import: tournament + surrogate + this campaign share
 # the same code dir conventions.
 _THIS_DIR = Path(__file__).resolve().parent
+_PROJECT_ROOT = _THIS_DIR.parents[3]
 _TOURNAMENT_CODE_DIR = (
     _THIS_DIR.parents[2]
     / "growth_tournament" / "2026-07-30-live-tournament" / "code"
@@ -54,14 +70,12 @@ for _p in (str(_THIS_DIR), str(_TOURNAMENT_CODE_DIR), str(_SURROGATE_CODE_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from run_kosu_a_scale1_debug import SCALE1_DEBUG_SPEC  # noqa: E402
-from run_kosu_a import KosuADriver  # noqa: E402
-from relative_slowdown_detector import RelativeSlowdownDetector  # noqa: E402
 
-from gateless_residual_block import GatelessResidualMaskedBlock  # noqa: E402
-from token_floor_trigger import TokenFloorGatedTrigger  # noqa: E402
-
-from full_feature_row import build_full_feature_row  # noqa: E402
+# NOTE: ``SCALE1_DEBUG_SPEC`` and ``KosuADriver`` import torch at module
+# load time. ``run_full_feature_campaign`` is the production GPU driver
+# -- imports are deferred inside the relevant helpers so this module
+# remains importable in the torch-free AI-team sandbox (Tier-1 tests
+# need to import this module without a CUDA stack).
 
 
 # Decision-path constants: identical to v4 (user-set, then validated).
@@ -77,23 +91,75 @@ _TRAIN_STEPS_PER_ROUND = 50
 TOKENS_PER_ROUND = _TOKENS_PER_STEP * _TRAIN_STEPS_PER_ROUND
 
 
+# `[F10 2026-08-15]` Per SPEC §4: at least 6, uncapped beyond that if the
+# run stays healthy. Setting to exactly 6 would hard-stop at 6 -- which
+# is exactly what the SPEC forbids. This session's established pattern
+# is ``growth_events=8`` for arm-C campaigns; we adopt that headroom here
+# so the run does not hard-cap before the natural trigger has had a
+# fair chance to fire. The KEY requirement is "not exactly 6" -- 8
+# matches every prior arm-C launcher this session already used.
+CAMPAIGN_GROWTH_EVENTS = 8
+
+
+# F9: known artifact paths that mark an existing ``run_dir`` as a
+# non-fresh campaign. Any one is enough to refuse the launch.
+_FRESH_RUN_ARTIFACTS = (
+    "round_log.jsonl",
+    "event_log.jsonl",
+    "checkpoints",
+    "checkpoint_manifest.json",
+    "base_closing.pt",
+    "run_state.pt",
+    "run_status.json",
+    "telemetry.jsonl",
+    "results",
+)
+
+
 def _make_full_feature_spec() -> dataclasses.dataclass:
     """A scale=0.5 spec derived from the validated scale1 spec.
 
     ``base_scale=0.5`` is a real, supported scale dial (PLAN §5 confirms
-    it resolves to ~2.87M params). ``growth_events=6`` matches the SPEC
-    §4 target; the driver does not hard-stop exactly at 6 (the SPEC says
-    "uncapped beyond that if the run stays healthy"). All other knobs
-    INHERIT from RUN_A_SPEC / SCALE1_DEBUG_SPEC unchanged.
+    it resolves to ~2.87M params). ``growth_events=CAMPAIGN_GROWTH_EVENTS``
+    (8 -- F10-fix, matches the SPEC's "uncapped beyond 6" requirement
+    while staying consistent with every prior arm-C launcher this
+    session). All other knobs INHERIT from RUN_A_SPEC /
+    SCALE1_DEBUG_SPEC unchanged.
     """
+    from run_kosu_a_scale1_debug import SCALE1_DEBUG_SPEC
+
     return dataclasses.replace(
         SCALE1_DEBUG_SPEC,
         base_scale=0.5,
-        growth_events=6,
+        growth_events=CAMPAIGN_GROWTH_EVENTS,
         total_ceiling_seconds=7 * 24 * 3600.0,   # same wall-clock budget as v4
         # Per-round intermediate checkpoints: same as v4 / scale1 debug.
         debug_ckpt_round_interval=10,
     )
+
+
+def _refuse_existing_run_dir(run_dir: Path) -> None:
+    """[F9] SS4's "FRESH run (not a resume) -- new run_dir" is a hard
+    requirement. If ``run_dir`` already exists AND contains any of the
+    closed-list artifacts, raise immediately with a clear message
+    instructing the operator to pick a new directory. Do not silently
+    resume, do not silently overwrite.
+
+    The check runs BEFORE constructing ``KosuADriver`` (so it never
+    touches CUDA/torch); the list covers the launcher's durable base,
+    checkpoint, event, round, telemetry, and result artifacts.
+    """
+    if not run_dir.exists():
+        return
+    colliding = [name for name in _FRESH_RUN_ARTIFACTS
+                 if (run_dir / name).exists()]
+    if colliding:
+        raise FileExistsError(
+            f"--run-dir {run_dir!s} already exists and contains prior "
+            f"campaign artifacts: {colliding}. SS4 requires a FRESH run "
+            f"(not a resume); pick a new --run-dir or remove the "
+            f"colliding path(s) and re-launch."
+        )
 
 
 # --------------------------------------------------------------------------
@@ -127,6 +193,39 @@ def _fail_loud_on_degraded(summary: dict) -> None:
 
 
 # --------------------------------------------------------------------------
+# F5: per-candidate full-feature error handler. The library default
+# (None) silently swallows the row -- a campaign driver that wants
+# "every candidate row visible or run stops" must wire its own
+# callback. Reuses the trip-wire PATTERN from
+# ``_fail_loud_on_degraded`` (log + optionally raise) but does NOT
+# raise by default: a single malformed ``tel`` for ONE candidate
+# shouldn't abort the whole batch the way a tournament-wide fallback
+# should. The handler LOGS every error so a post-mortem audit can find
+# every silent-failure candidate.
+# --------------------------------------------------------------------------
+
+
+def _log_full_feature_error(exc: Exception, item: dict) -> None:
+    """Log (NOT swallow, NOT raise) a per-candidate full-feature failure.
+
+    Mirrors ``on_degraded_tournament``'s trip-wire pattern for the
+    tournament-level case, but does NOT raise by default: the library's
+    broad ``except Exception`` already caught this; the handler is the
+    second line of defense. Logging (rather than swallowing) ensures a
+    campaign auditor can correlate every ``full_features`` row that
+    was skipped with a corresponding ``candidate`` row + log entry.
+    """
+    logging.warning(
+        "FULL-FEATURE CAMPAIGN: row build failed for candidate_idx=%s "
+        "candidate_id=%s: %s: %s",
+        item.get("candidate_idx"),
+        item.get("candidate_id"),
+        type(exc).__name__,
+        exc,
+    )
+
+
+# --------------------------------------------------------------------------
 # SS3: full_feature_builder closure. Delegates to
 # ``full_feature_row.build_full_feature_row``; the run_ctx is supplied
 # by ``KosuADriver`` per event (each event re-resolves the base context).
@@ -139,6 +238,8 @@ def _make_full_feature_builder() -> Any:
     ``candidate_ctx``). ``run_ctx`` is closed-over by the
     ``KosuADriver._run_ctx_provider`` -- the recipe passes it directly
     into ``build_full_feature_row``."""
+    from full_feature_row import build_full_feature_row
+
     def _builder(*, tel, broken, candidate_ctx, run_ctx) -> dict:
         return build_full_feature_row(
             tel=tel,
@@ -149,11 +250,143 @@ def _make_full_feature_builder() -> Any:
     return _builder
 
 
+# --------------------------------------------------------------------------
+# F6: run_ctx_provider that reads the LIVE KosuADriver / session objects
+# (not a default/placeholder closure). Field-by-field source per SS2a's
+# table. The driver exposes:
+#   * self.spec            -- the _KosuASpec (real, live)
+#   * self.base_spec       -- the resolved BaseRunSpec (after build)
+#   * self._session        -- the live training session (post-base phase)
+# The live session carries:
+#   * .net                 -- the trained network
+#   * .step                -- the global step counter (if exposed)
+#   * .base_spec           -- the resolved BaseRunSpec the trainer built
+# The base context's fields are sourced EXACTLY as SS2a's table says --
+# no field-by-field guesses. Read SS2a table before changing this.
+# --------------------------------------------------------------------------
+
+
+def _safe_get(obj: Any, attr: str, default: Any = None) -> Any:
+    """Read an attribute, returning ``default`` when missing/None. Used
+    for live-object reads where some attributes may not yet be set
+    (e.g. ``self._session`` is only built after the base phase)."""
+    if obj is None:
+        return default
+    return getattr(obj, attr, default)
+
+
+def _architecture_fingerprint(net: Any) -> str:
+    """Stable architecture identifier from the live network. Used as
+    the closest real concept the project has to ``base_snapshot_id`` --
+    NOT the same schema as the old M1 harness's AtomicCheckpointStore
+    ids. ``_architecture_fingerprint`` lives in ``run_kosu_a.py`` and
+    has been the canonical fingerprint this project uses since 2026-08-02.
+    """
+    if net is None:
+        return ""
+    try:
+        from run_kosu_a import _architecture_fingerprint as _af
+        return str(_af(net))
+    except Exception:
+        # Defensive: never crash the run_ctx_provider over a fingerprint read.
+        return ""
+
+
+def _read_jsonl_rows(path: Path) -> list[dict]:
+    """Read valid object rows from a JSONL artifact without inventing data."""
+    if not path.exists():
+        return []
+    rows: list[dict] = []
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    value = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(value, dict):
+                    rows.append(value)
+    except OSError:
+        return []
+    return rows
+
+
+def _manifest_ids() -> tuple[str | None, str | None]:
+    """Return stable corpus and tokenizer ids from the live data manifest."""
+    manifest_path = _PROJECT_ROOT / "data" / "manifest.json"
+    if not manifest_path.exists():
+        return None, None
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    except (OSError, json.JSONDecodeError):
+        return None, None
+    tokenizer = (payload.get("files") or {}).get("tokenizer_model") or {}
+    return manifest_digest, tokenizer.get("digest")
+
+
+def _base_closing_loss(run_dir: Path) -> tuple[float | None, str | None]:
+    """Read the base runner's durable closing-loss record, if available."""
+    rows = _read_jsonl_rows(run_dir / "telemetry.jsonl")
+    for row in reversed(rows):
+        if row.get("event") == "done" and isinstance(row.get("closing_loss"), (int, float)):
+            return float(row["closing_loss"]), None
+    return None, "base telemetry has no closing_loss record"
+
+
+def _recent_validation_slope(run_dir: Path) -> tuple[float | None, str | None]:
+    """Reuse the surrogate metrics OLS helper on the live val-loss window."""
+    rows = _read_jsonl_rows(run_dir / "round_log.jsonl")
+    values = [row["val_loss"] for row in rows if isinstance(row.get("val_loss"), (int, float))]
+    if len(values) < 2:
+        return None, "round log has fewer than two validation-loss observations"
+    from metrics import _ols_slope
+
+    return float(_ols_slope(values[-20:])), None
+
+
+def _retention_observation(run_dir: Path) -> dict[str, float] | None:
+    """[F8, evolutionai/-free] The measured pre/post val_loss SCALAR pair
+    at the LATEST segment boundary, recomputed from ``round_log.jsonl``
+    (this driver's own already-persisted rows) -- NOT read from
+    ``growth_controller.py`` (SPEC's scope fence: that module is never
+    edited; its ``pre_val``/``post_val`` are local variables with no
+    public API, per ``SPEC_fixlist_rev3.md``'s rev4 addendum, F8).
+
+    This is a close PROXY for growth_controller.py's internal evaluator
+    call (same evaluator, same network state, essentially the same
+    point in training) -- NOT provably bit-identical, since the round
+    logger's own eval cadence is not guaranteed to land on the exact
+    same step as the controller's commit-time evaluation. Documented
+    here and in findings.md, not claimed as exact equivalence.
+
+    Returns ``{"pre_val": ..., "post_val": ...}`` once at least 2
+    segments exist (i.e. after the 2nd Lego has committed), else
+    ``None`` -- matches ``_extract_retention``'s documented "None before
+    the round logger has recorded a 2nd segment" case.
+    """
+    rows = _read_jsonl_rows(run_dir / "round_log.jsonl")
+    by_segment: dict[int, list[dict]] = {}
+    for row in rows:
+        seg = row.get("segment_index")
+        val = row.get("val_loss")
+        if isinstance(seg, int) and isinstance(val, (int, float)):
+            by_segment.setdefault(seg, []).append(row)
+    segments = sorted(by_segment)
+    if len(segments) < 2:
+        return None
+    prev_seg, latest_seg = segments[-2], segments[-1]
+    pre_val = by_segment[prev_seg][-1]["val_loss"]
+    post_val = by_segment[latest_seg][0]["val_loss"]
+    return {"pre_val": float(pre_val), "post_val": float(post_val)}
+
+
 def _make_run_ctx_provider() -> Any:
     """Build the per-event ``run_ctx`` dict that ``build_full_feature_row``
     expects. Pulls the relevant ``base_context.*`` / ``nuisance.*`` /
-    ``anchor_observation`` fields from the live session + the
-    KosuADriver's spec.
+    ``anchor_observation`` fields from the LIVE ``KosuADriver`` /
+    session / spec objects per SS2a's mapping table -- not a default /
+    placeholder closure (F6-fix).
 
     Implementation note: the live ``_session`` only exists after the
     base phase completes, so this provider is called at tournament
@@ -163,96 +396,204 @@ def _make_run_ctx_provider() -> Any:
     holder: dict[str, Any] = {}
 
     def _provider(event_index: int) -> dict:
-        from scale_profile import resolve_scale
-        from evolutionai.config.base_run import BASE_RUN_SPEC
-        from evolutionai.config.growth import (
-            resolve_lego_preset,
-            build_lego_spec,
+        from scale_profile import resolve_scale, scale_path_id
+
+        spec = holder.get("spec")
+        driver = holder.get("driver")
+        base_spec = _safe_get(driver, "base_spec")
+        session = _safe_get(driver, "_session")
+        run_dir = _safe_get(driver, "run_dir")
+
+        # [F6] All SS2a-table fields are read from the LIVE objects, not
+        # placeholder strings. ``scale=0.5`` is real and supported;
+        # ``resolve_scale(0.5)`` returns the same ``ScaleProfile`` the
+        # base builder used -- ``validation_status`` and ``scale_path_id``
+        # come from THIS call, not from hardcoded constants.
+        scale_profile = None
+        try:
+            scale_profile = resolve_scale(0.5)
+        except Exception:
+            scale_profile = None
+        scale_path = scale_path_id(0.5)
+        validation_status = _safe_get(
+            scale_profile, "validation_status", "measured"
         )
 
-        session = holder.get("session")
-        spec = holder.get("spec")
-        base_spec = getattr(session, "base_spec", None)
-        if base_spec is None:
-            base_spec = BASE_RUN_SPEC
-        anchor: dict = {}
-        try:
-            anchor = {
-                # Anchor-observation is the existing regression/rollback
-                # mechanism's most recent check. ``None`` for the first
-                # event (no anchor has been observed yet for this run);
-                # subsequent events read the live ``regression_margin``
-                # surfaced by the driver.
-                "base_losses": [],
-                "candidate_losses": [],
-                "mean_loss_delta": getattr(spec, "regression_margin", None),
-                "worst_loss_delta": getattr(spec, "val_regression_eps", None),
-            }
-        except Exception:
-            anchor = {}
+        # Architecture fingerprint from the live network (closest real
+        # concept the project has to a base_snapshot_id -- documented
+        # in SS2a, NOT the same schema as the old M1 harness's ids).
+        net = _safe_get(session, "net", None)
+        arch_fp = _architecture_fingerprint(net) if net is not None else None
+
+        # base_ckpt_sha256: real, computed, NOT a placeholder. The base
+        # checkpoint does not change after the base phase completes --
+        # compute ONCE at event-0 time and reuse.
+        ckpt_sha = holder.get("base_ckpt_sha256")
+        if ckpt_sha is None and run_dir is not None:
+            base_ckpt_path = run_dir / _safe_get(
+                spec, "base_ckpt_name", "base_closing.pt"
+            )
+            if base_ckpt_path.exists():
+                try:
+                    ckpt_sha = hashlib.sha256(
+                        base_ckpt_path.read_bytes()
+                    ).hexdigest()
+                except OSError:
+                    ckpt_sha = None
+            holder["base_ckpt_sha256"] = ckpt_sha
+
+        # base_param_count is read from ``base_spec.expected_param_count``
+        # (the resolved, REAL param count the builder measured from the
+        # BUILT network). NOT ``base_spec.dim`` -- ``dim`` is the hidden
+        # dimension, NOT a parameter count (F6+F7 root-cause).
+        base_param_count = _safe_get(base_spec, "expected_param_count", None)
+        if base_param_count is None and isinstance(
+            _safe_get(spec, "base_expected_param_count"), int
+        ):
+            base_param_count = int(spec.base_expected_param_count)
+
+        # base_step: live counter at event time. If the session doesn't
+        # expose a step counter directly, use the round logger's own
+        # accumulated step count.
+        live_step = _safe_get(session, "step", None)
+        if live_step is None:
+            live_step = _safe_get(session, "global_step", None)
+        if live_step is None:
+            train_loop = _safe_get(session, "train_loop", None)
+            live_step = _safe_get(train_loop, "_step_offset", None)
+        if live_step is None and run_dir is not None:
+            # Fallback: read the last ``round_log.jsonl`` row's step.
+            rl = run_dir / "round_log.jsonl"
+            if rl.exists():
+                try:
+                    last = None
+                    for line in rl.read_text(encoding="utf-8").splitlines():
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            last = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                    if isinstance(last, dict):
+                        live_step = last.get("step") or last.get("global_step")
+                except OSError:
+                    pass
+
+        manifest_corpus_id, tokenizer_id = _manifest_ids()
+        base_loss, base_loss_reason = _base_closing_loss(run_dir) if run_dir is not None else (
+            None, "run directory is unavailable"
+        )
+        val_slope, val_slope_reason = (
+            _recent_validation_slope(run_dir) if run_dir is not None else
+            (None, "run directory is unavailable")
+        )
+        trigger = _safe_get(driver, "_trigger", None)
+        natural = _safe_get(trigger, "natural", trigger)
+        latest = _safe_get(natural, "latest", {})
+        if callable(latest):
+            latest = latest()
+        if not isinstance(latest, dict):
+            latest = {}
+        saturation_value = latest.get("ratio")
+        saturation_availability = (
+            "measured" if isinstance(saturation_value, (int, float)) else "unavailable"
+        )
+        saturation_reason = (
+            None if saturation_availability == "measured"
+            else "live detector has no ratio observation yet"
+        )
+        # [F8] Recomputed from round_log.jsonl's own segment-boundary rows --
+        # never from growth_controller.py (out of scope, see the helper's
+        # docstring). ``None`` before a 2nd segment exists.
+        regression_observation = (
+            _retention_observation(run_dir) if run_dir is not None else None
+        )
+        base_context = {
+            "base_context.scale": _safe_get(spec, "base_scale", 0.5),
+            "base_context.base_param_count": base_param_count,
+            "base_context.base_tokens": _safe_get(spec, "base_tokens_target"),
+            "base_context.precision": _safe_get(
+                base_spec, "precision", "bf16"
+            ),
+            "base_context.base_snapshot_id": arch_fp or None,
+            "base_context.base_ckpt_sha256": ckpt_sha,
+            "base_context.parent_snapshot_id": None,
+            "base_context.reference_scale": None,
+            "base_context.scale_path_id": scale_path,
+            "base_context.validation_status": validation_status,
+            "base_context.base_step": live_step,
+            "base_context.corpus_id": manifest_corpus_id,
+            "base_context.tokenizer_id": tokenizer_id,
+            "base_context.cost_budget_id": str(
+                _safe_get(spec, "tournament_budget_seconds")
+            ),
+            "base_context.resolved_arch.dim": _safe_get(base_spec, "dim"),
+            "base_context.resolved_arch.n_layers": _safe_get(
+                base_spec, "n_layers"
+            ),
+            "base_context.resolved_arch.n_heads": _safe_get(base_spec, "n_heads"),
+            "base_context.resolved_arch.head_dim": _safe_get(
+                base_spec, "head_dim"
+            ),
+            "base_context.resolved_arch.ffn_mult": _safe_get(
+                base_spec, "ffn_mult", 4.0
+            ),
+            "base_context.resolved_arch.factorized_emb_rank": _safe_get(
+                base_spec, "factorized_emb_rank", 0
+            ),
+            "base_context.resolved_arch.seq_len": _safe_get(base_spec, "seq_len"),
+            "base_context.optimizer.name": _safe_get(
+                base_spec, "optimizer", "sf_normuon"
+            ),
+            "base_context.optimizer.lr": _safe_get(spec, "base_lr"),
+            "base_context.optimizer.warmup_steps": _safe_get(
+                spec, "base_warmup_steps"
+            ),
+            "base_context.optimizer.weight_decay": _safe_get(
+                base_spec, "weight_decay"
+            ),
+            "base_context.batch_plan.micro_batch": _safe_get(
+                base_spec, "micro_batch"
+            ),
+            "base_context.batch_plan.accum": _safe_get(base_spec, "accum_steps"),
+            "base_context.batch_plan.seq_len": _safe_get(base_spec, "seq_len"),
+            "base_context.fixed_base_val_loss.value": base_loss,
+            "base_context.fixed_base_val_loss.availability": (
+                "available" if base_loss is not None else "unavailable"
+            ),
+            "base_context.fixed_base_val_loss.reason": base_loss_reason,
+            "base_context.recent_train_loss_slope.value": None,
+            "base_context.recent_train_loss_slope.availability": "unavailable",
+            "base_context.recent_train_loss_slope.reason": (
+                "round log records validation loss, not train loss"
+            ),
+            "base_context.recent_validation_loss_slope.value": val_slope,
+            "base_context.recent_validation_loss_slope.availability": (
+                "available" if val_slope is not None else "unavailable"
+            ),
+            "base_context.recent_validation_loss_slope.reason": val_slope_reason,
+            "base_context.saturation_summary.value": saturation_value,
+            "base_context.saturation_summary.availability": saturation_availability,
+            "base_context.saturation_summary.reason": saturation_reason,
+        }
+
+        # [F8] anchor_observation sourced from the round logger's
+        # segment boundary -- the SCALAR pair ``pre_val`` / ``post_val``,
+        # not the CONFIG thresholds (regression_margin / val_regression_eps).
+        # ``None`` for every field before the round logger has recorded
+        # a 2nd segment (no regression check has run yet).
+        anchor_observation = dict(regression_observation or {})
+
         return {
-            "base_context": _collect_base_context(spec, base_spec),
+            "base_context": base_context,
             "nuisance": {},
-            "cost_budget_id": "scale_0_5",
-            "anchor_observation": anchor,
+            "cost_budget_id": str(_safe_get(spec, "tournament_budget_seconds")),
+            "anchor_observation": anchor_observation,
             "event_index": int(event_index),
         }
 
     return holder, _provider
-
-
-def _collect_base_context(spec: Any, base_spec: Any) -> dict:
-    """Best-effort: flatten the relevant fields from ``spec`` /
-    ``base_spec`` into the registry's ``base_context.*`` dotted-key
-    form. Missing fields land as ``None`` (the registry contract)."""
-    def _maybe(obj, attr, default=None):
-        if obj is None:
-            return default
-        return getattr(obj, attr, default)
-    return {
-        "base_context.scale": _maybe(spec, "base_scale"),
-        "base_context.base_param_count": _maybe(base_spec, "dim"),
-        "base_context.base_tokens": _maybe(spec, "base_tokens_target"),
-        "base_context.precision": _maybe(spec, "base_dtype", "bf16"),
-        "base_context.base_snapshot_id": None,
-        "base_context.base_ckpt_sha256": None,
-        "base_context.parent_snapshot_id": None,
-        "base_context.reference_scale": 1.0,
-        "base_context.scale_path_id": "scale_0_5",
-        "base_context.validation_status": "ok",
-        "base_context.base_step": _maybe(spec, "base_step"),
-        "base_context.corpus_id": "data_v1",
-        "base_context.tokenizer_id": "tok_v1",
-        "base_context.cost_budget_id": "scale_0_5",
-        "base_context.resolved_arch.dim": _maybe(base_spec, "dim"),
-        "base_context.resolved_arch.n_layers": _maybe(spec, "base_n_legos"),
-        "base_context.resolved_arch.n_heads": _maybe(base_spec, "n_heads"),
-        "base_context.resolved_arch.head_dim": _maybe(base_spec, "head_dim"),
-        "base_context.resolved_arch.ffn_mult": 4.0,
-        "base_context.resolved_arch.factorized_emb_rank": _maybe(
-            base_spec, "factorized_emb_rank", 0
-        ),
-        "base_context.resolved_arch.seq_len": _maybe(base_spec, "seq_len"),
-        "base_context.optimizer.name": "sf_normuon",
-        "base_context.optimizer.lr": _maybe(spec, "base_lr"),
-        "base_context.optimizer.warmup_steps": _maybe(spec, "base_warmup_steps"),
-        "base_context.optimizer.weight_decay": _maybe(spec, "base_weight_decay"),
-        "base_context.batch_plan.micro_batch": _maybe(spec, "base_micro_batch"),
-        "base_context.batch_plan.accum": _maybe(spec, "base_accum_steps"),
-        "base_context.batch_plan.seq_len": _maybe(base_spec, "seq_len"),
-        "base_context.fixed_base_val_loss.value": None,
-        "base_context.fixed_base_val_loss.availability": "pending",
-        "base_context.fixed_base_val_loss.reason": None,
-        "base_context.recent_train_loss_slope.value": None,
-        "base_context.recent_train_loss_slope.availability": "pending",
-        "base_context.recent_train_loss_slope.reason": None,
-        "base_context.recent_validation_loss_slope.value": None,
-        "base_context.recent_validation_loss_slope.availability": "pending",
-        "base_context.recent_validation_loss_slope.reason": None,
-        "base_context.saturation_summary.value": None,
-        "base_context.saturation_summary.availability": "pending",
-        "base_context.saturation_summary.reason": None,
-    }
 
 
 # --------------------------------------------------------------------------
@@ -260,7 +601,9 @@ def _collect_base_context(spec: Any, base_spec: Any) -> dict:
 # --------------------------------------------------------------------------
 
 
-def _wrap_natural(detector: RelativeSlowdownDetector) -> TokenFloorGatedTrigger:
+def _wrap_natural(detector: Any) -> Any:
+    from token_floor_trigger import TokenFloorGatedTrigger
+
     detector._ratio_threshold = RATIO_THRESHOLD  # noqa: SLF001
     detector._smoothing = SMOOTHING              # noqa: SLF001
     return TokenFloorGatedTrigger(
@@ -270,7 +613,9 @@ def _wrap_natural(detector: RelativeSlowdownDetector) -> TokenFloorGatedTrigger:
     )
 
 
-def _masked_block_factory(**kwargs: Any) -> GatelessResidualMaskedBlock:
+def _masked_block_factory(**kwargs: Any) -> Any:
+    from gateless_residual_block import GatelessResidualMaskedBlock
+
     return GatelessResidualMaskedBlock(**kwargs)
 
 
@@ -301,6 +646,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    # [F9] Reuse-guard: refuse to launch against an existing run_dir with
+    # any prior campaign artifact. Runs BEFORE the KosuADriver is built
+    # so a misuse is cheap.
+    _refuse_existing_run_dir(args.run_dir)
     spec = _make_full_feature_spec()
 
     # SS3: the closure the recipe uses to build a full-feature row per candidate.
@@ -312,6 +661,12 @@ def main(argv: list[str] | None = None) -> int:
     # FIRST degraded event -- this is the structural fix for the silent-
     # rotation bug. Existing arm A/B callers do not pass this.
     on_degraded = _fail_loud_on_degraded
+
+    # [F5] log (don't swallow, don't raise) every per-candidate full-feature
+    # failure. Mirrors the ``on_degraded_tournament`` trip-wire PATTERN
+    # (log + optionally raise) but does NOT raise by default -- a single
+    # malformed ``tel`` for ONE candidate shouldn't abort the whole batch.
+    on_full_feature_error = _log_full_feature_error
 
     # Shadow channel (carry over from v4): observation-only per-round
     # gradient RMS + residual-proj norms so a future joint (loss, grad)
@@ -336,6 +691,8 @@ def main(argv: list[str] | None = None) -> int:
             "residual_proj_norms": proj_norms,
         }
 
+    from run_kosu_a import KosuADriver
+
     driver = KosuADriver(
         run_dir=args.run_dir,
         spec=spec,
@@ -349,6 +706,9 @@ def main(argv: list[str] | None = None) -> int:
         full_feature_builder=full_feature_builder,
         # SS3: per-event provenance dict for the full-feature row.
         run_ctx_provider=run_ctx_provider,
+        # [F5] log per-candidate full-feature errors (campaign policy;
+        # overrides the library's permissive ``None`` default).
+        on_full_feature_error=on_full_feature_error,
     )
     holder["driver"] = driver
     # The run_ctx provider reads the live ``_session``; it's only available

@@ -1752,9 +1752,38 @@ class KosuADriver:
         # ``None``, the full-feature path is treated as disabled (same as
         # ``full_feature_builder is None``).
         run_ctx_provider: Callable[[int], dict] | None = None,
+        # [F5 2026-08-15] Per-candidate full-feature error handler. When
+        # ``None`` (every existing arm A/B caller), the recipe's own
+        # permissive default applies -- silently skip the row. The
+        # full-feature campaign driver wires a real callback here so a
+        # per-candidate failure is at minimum logged (NOT silently
+        # swallowed); the driver decides whether to raise.
+        on_full_feature_error: Callable[[Exception, dict], None] | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.spec = spec
+        # `[F4 2026-08-15]` Eager wiring-contract validation: wiring
+        # ``full_feature_builder`` WITHOUT a ``run_ctx_provider`` would
+        # silently produce a run that LOOKS complete but never writes a
+        # single ``full_features`` row (the recipe's per-candidate
+        # ``run_ctx=None`` would ``AttributeError`` inside the builder,
+        # be caught by the broad ``except Exception``, and the row would
+        # be skipped). This contradicts SS1b's "fail loud on
+        # misconfiguration" theme. Reject the misconfiguration at the
+        # actual wiring boundary (``KosuADriver.__init__``) so a
+        # campaign driver that forgot ``run_ctx_provider`` cannot launch.
+        # Both parameters default to ``None`` (arms A/B callers are
+        # unaffected).
+        if full_feature_builder is not None and run_ctx_provider is None:
+            raise ValueError(
+                "KosuADriver: full_feature_builder is wired but "
+                "run_ctx_provider is None. The full-feature row needs an "
+                "event-level provenance dict; without it the per-candidate "
+                "builder raises AttributeError, the row is silently "
+                "skipped, and the run LOOKS complete while writing zero "
+                "full_features rows. Wire run_ctx_provider (or pass "
+                "full_feature_builder=None) and re-launch."
+            )
         # `[SHADOW 2026-08-13]` Observation-only per-round side channel,
         # threaded verbatim into ``RoundLogger`` (see its constructor
         # docstring for the full rationale). It is consulted AFTER each
@@ -1768,6 +1797,10 @@ class KosuADriver:
         self._on_degraded_tournament = on_degraded_tournament
         self._full_feature_builder = full_feature_builder
         self._run_ctx_provider = run_ctx_provider
+        # [F5] per-candidate full-feature error handler (campaign
+        # driver wires a real callback; default None = library's
+        # permissive swallow).
+        self._on_full_feature_error = on_full_feature_error
         # DI seam for the docked block's wrapper class -- threaded
         # verbatim into ``build_graph`` (below). ``None`` (production)
         # resolves inside ``GrowthControllerImpl`` to the real
@@ -3402,6 +3435,10 @@ class KosuADriver:
             # (arms A/B, prior gateless scripts) -- byte-identical to today.
             on_degraded_tournament=self._on_degraded_tournament,
             full_feature_builder=self._full_feature_builder,
+            # [F5] per-candidate full-feature error handler -- campaign
+            # driver wires a real callback; default None = library's
+            # permissive swallow.
+            on_full_feature_error=self._on_full_feature_error,
             run_ctx=(
                 self._run_ctx_provider(int(event_index))
                 if self._run_ctx_provider is not None

@@ -78,16 +78,23 @@ _LOSS_FIELDS = (
     "features.max_loss_spike", "features.max_loss_spike_pct",
     "features.loss_drop_from_attached", "features.time_to_recover_attached",
     "features.loss_slope_acceleration", "features.gate_delta",
-    "features.identity_pass", "features.dead_gradient",
+    "features.identity_pass",
     "features.loss_drop_vs_base_last", "features.loss_drop_vs_base_last_window",
     "features.late_slope", "features.early_slope",
     "features.improvement_acceleration",
     "features.loss_improvement_per_mparam", "features.loss_improvement_per_second",
     "features.loss_improvement_per_gb_vram", "features.loss_improvement_per_optimizer_mb",
     "features.late_slope_per_mparam", "features.improvement_acceleration_per_mparam",
+    # The 6 ``broken.*`` flags are populated DIRECTLY from the ``broken``
+    # argument (``tournament_recipe.py``'s ``verdict["flags"]`` dict, which
+    # ``_health()`` already computes via ``objective_broken()`` per
+    # candidate -- F1-fix). They bypass ``metrics.all_features()``'s
+    # own dropped-on-the-floor rendering (the metrics pipeline emits only
+    # ``broken.dead_gradient`` via ``trajectory_features``; the other 5
+    # never appear in ``all_features()``'s output at all).
     "broken.construct_fail", "broken.identity_fail", "broken.gate_delta_fail",
     "broken.diverge", "broken.dead_gradient", "broken.loss_spike",
-    # These 4 sit in the ``gradient`` family in the registry but the metrics
+    # These 3 sit in the ``gradient`` family in the registry but the metrics
     # module produces them on ``trajectory_features`` -- they live in the
     # same flat dict, so no special case is needed.
     "features.island_grad_median", "features.island_grad_last",
@@ -132,7 +139,13 @@ def _flatten_metrics(all_feats: dict) -> dict[str, Any]:
     is the registry's canonical dotted name (``loss_drop_vs_base_last`` ->
     ``features.loss_drop_vs_base_last``); the prefix-free keys would silently
     miss the coverage test even though the data is there. Non-finite floats
-    are normalised to ``None`` so the JSONL contract holds."""
+    are normalised to ``None`` so the JSONL contract holds.
+
+    NOTE: ``dead_gradient`` is no longer special-cased here -- the caller
+    populates BOTH ``features.dead_gradient`` AND ``broken.dead_gradient``
+    from the same source (``broken`` argument, F2-fix) so the two
+    structurally-identical registry entries carry the identical value.
+    """
     out: dict[str, Any] = {}
     for name, value in all_feats.items():
         # Four nested sub-dicts: the registry's dotted form has the ``features.``
@@ -142,14 +155,10 @@ def _flatten_metrics(all_feats: dict) -> dict[str, Any]:
             for leaf, leaf_value in (value or {}).items():
                 flat_key = f"features.{name}.{leaf}"
                 out[flat_key] = _coerce_value(leaf_value)
-        elif name == "dead_gradient":
-            # The ``broken.dead_gradient`` mirror -- ``trajectory_features``
-            # surfaces it at the top level (sourced from the ``broken`` arg),
-            # but the registry records it under ``broken.dead_gradient``.
-            out["broken.dead_gradient"] = _coerce_value(value)
         else:
-            # All other top-level keys are scalar: prefix with ``features.``
-            # so the row matches the registry's canonical name.
+            # All other top-level keys (including ``dead_gradient``) are
+            # scalar: prefix with ``features.`` so the row matches the
+            # registry's canonical name.
             out[f"features.{name}"] = _coerce_value(value)
     return out
 
@@ -176,9 +185,9 @@ def _extract_loss_gradient_optimizer_gate(
     tel: dict, broken: dict | None
 ) -> dict[str, Any]:
     """The four families that ``metrics.all_features`` already derives from
-    raw tel. ``broken`` is optional; when None, the ``broken.*`` flags fall
-    back to whatever the trajectory_features' ``dead_gradient`` could carry
-    (None if missing)."""
+    raw tel. ``broken`` is the SAME dict ``tournament_recipe.py``'s
+    ``_health()`` computes per candidate (``objective_broken()``'s ``flags``
+    dict, the deterministic reject summary -- F1-fix)."""
     derived = M.all_features(tel, broken=broken)
     flat = _flatten_metrics(derived)
     out: dict[str, Any] = {}
@@ -192,6 +201,32 @@ def _extract_loss_gradient_optimizer_gate(
         out[fname] = flat.get(fname)
     for fname in _LAYER_GRAD_SUMMARY_FIELDS:
         out[fname] = flat.get(fname)
+    # F1 + F2: source the 6 ``broken.*`` flags + ``features.dead_gradient``
+    # DIRECTLY from the ``broken`` argument. ``metrics.all_features()`` only
+    # surfaces ONE of these (``dead_gradient``, via ``trajectory_features``,
+    # which itself just reads ``broken.get('dead_gradient')``); the OTHER
+    # 5 never appear in ``all_features()``'s output at all -- they would be
+    # left as ``None`` even when ``broken`` is the real, fully-populated
+    # flags dict. Threading through unchanged here, with the explicit
+    # ``isinstance(broken, dict)`` guard, is the deterministic fix.
+    broken_dg: bool | None = (
+        broken.get("dead_gradient") if isinstance(broken, dict) else None
+    )
+    for key in (
+        "construct_fail", "identity_fail", "gate_delta_fail",
+        "diverge", "dead_gradient", "loss_spike",
+    ):
+        out[f"broken.{key}"] = _coerce_value(
+            broken.get(key) if isinstance(broken, dict) else None
+        )
+    # F2: ``features.dead_gradient`` and ``broken.dead_gradient`` are
+    # declared via the SAME ``_recs(...)`` bulk helper with the SAME
+    # family/stage/origin/eligibility default -- structurally-identical
+    # registry entries under two different key namespaces. Deterministic
+    # rule: they carry the SAME value. Emit the identical boolean at
+    # both names (no semantic guess -- the registry's own metadata is
+    # the source of truth).
+    out["features.dead_gradient"] = _coerce_value(broken_dg)
     # Storage-only RAW series from ``probe.*`` (the predictor-INELIGIBLE source
     # of truth -- they are emitted as-is so a downstream rebuild can re-derive
     # the derived fields without re-running the probe). Each maps directly to
@@ -209,7 +244,7 @@ def _extract_loss_gradient_optimizer_gate(
     return out
 
 
-def _extract_genome(candidate_ctx: dict) -> dict[str, Any]:
+def _extract_genome(candidate_ctx: dict, run_ctx: dict | None) -> dict[str, Any]:
     """Per-candidate genome fields. ``candidate_ctx`` must carry:
 
       * ``spec``              -- the ``LegoSpec`` (or a duck-typed object
@@ -219,6 +254,16 @@ def _extract_genome(candidate_ctx: dict) -> dict[str, Any]:
                                  ``random_legos.generate()``'s ``_metadata``
                                  helper (``trainable_param_count``, ``depth``,
                                  ``attention_sequence``, ...).
+
+      ``run_ctx`` is required for ``lego_param_frac``: the SPEC's SS2a table
+      specifies the fraction as
+      ``candidate.meta["trainable_param_count"] / run_ctx["base_context"]
+      ["base_param_count"]`` -- the SAME value the row's own
+      ``base_context.base_param_count`` field carries. NOT re-derived from
+      ``base_spec.dim`` or any other live object (F7-fix: a fraction over
+      1.0 is definitionally wrong for a candidate's ``<< base`` scale;
+      a 200x value means the denominator is ``base_spec.dim``, the hidden
+      dimension, NOT a parameter count).
     """
     spec = candidate_ctx.get("spec")
     meta = candidate_ctx.get("metadata") or {}
@@ -226,16 +271,30 @@ def _extract_genome(candidate_ctx: dict) -> dict[str, Any]:
     spec_hyper_ports = getattr(spec, "hyper_ports", ()) if spec is not None else ()
     spec_gate_type = getattr(spec, "gate_type", None) if spec is not None else None
 
-    n_layers = len(spec_layers) if spec_layers else meta.get("depth", 0)
+    n_layers = meta.get("depth", len(spec_layers))
     n_hyper_ports = len(spec_hyper_ports) if spec_hyper_ports else len(
         meta.get("hyper_ports", ())
     )
     trainable = meta.get("trainable_param_count")
+    # F7: ``lego_param_frac`` = trainable / base_param_count, both positive.
+    # The denominator is read from the SAME already-built ``run_ctx`` the row's
+    # own ``base_context.base_param_count`` carries -- NOT re-derived from
+    # ``base_spec.dim`` (the hidden dimension, NOT a param count) or any
+    # other live object. ``None`` when either side is missing -- never a
+    # fabricated default.
+    base_param_count: int | None = None
+    if isinstance(run_ctx, dict):
+        bc = run_ctx.get("base_context") or {}
+        v = bc.get("base_param_count")
+        if isinstance(v, (int, float)) and float(v) > 0:
+            base_param_count = int(v)
+    if trainable is not None and base_param_count is not None and base_param_count > 0:
+        lego_param_frac: float | None = float(trainable) / float(base_param_count)
+    else:
+        lego_param_frac = None
     out: dict[str, Any] = {
         "candidate_genome.depth": int(n_layers or 0),
-        "candidate_genome.lego_param_frac": (
-            None if not trainable else float(trainable)
-        ),
+        "candidate_genome.lego_param_frac": lego_param_frac,
         "candidate_genome.trainable_param_count": (
             int(trainable) if trainable is not None else None
         ),
@@ -244,12 +303,14 @@ def _extract_genome(candidate_ctx: dict) -> dict[str, Any]:
         ),
         "candidate_genome.architecture_hash": meta.get("architecture_hash"),
         "candidate_genome.generator_seed": meta.get("generator_seed"),
-        "candidate_genome.generator_rule_id": meta.get("generator_rule_id"),
+        "candidate_genome.generator_rule_id": meta.get(
+            "generator_rule_id", meta.get("generator_version")
+        ),
         # The 8th genome field: ``mutation_family``. ``random_legos`` does
         # not currently tag candidates with this; the registry documents it
         # as a metadata field, so we leave it None when absent rather than
         # fabricating one.
-        "candidate_genome.mutation_family": meta.get("mutation_family"),
+        "candidate_genome.mutation_family": None,
     }
     # List-pattern fields (the two genuine list fields the registry admits):
     # ``candidate_genome.layers.<int>.<position|attention|ffn|norm|cross|ffn_hidden_mult>``
@@ -274,6 +335,8 @@ def _extract_cost(candidate_ctx: dict, run_ctx: dict) -> dict[str, Any]:
     existing ``metrics._cost_normalized`` reads) and fall back to ``run_ctx``.
     """
     cost = candidate_ctx.get("cost") or {}
+    if not cost:
+        cost = (candidate_ctx.get("tel") or {}).get("cost") or {}
     run_cost = run_ctx.get("cost") or {}
     trainable = (
         candidate_ctx.get("metadata", {}).get("trainable_param_count")
@@ -345,27 +408,56 @@ def _extract_selection() -> dict[str, Any]:
 
 
 def _extract_retention(candidate_ctx: dict, run_ctx: dict) -> dict[str, Any]:
-    """Retention / anchor-observation. Read the most recent regression /
-    rollback check's results if ``run_ctx.anchor_observation`` carries them
-    (the project's existing mechanism surfaces ``mean_loss_delta`` and
-    ``worst_loss_delta`` on its own schedule). ``None`` for every field
-    when no anchor check has run yet for this event."""
-    anchor = run_ctx.get("anchor_observation") or {}
+    """Retention / anchor-observation. The SPEC's SS2d (revision 2 corrected
+    from revision 1's wrong mapping) explicitly says: read the
+    measured ``pre_val`` / ``post_val`` SCALAR pair from
+    ``run_ctx.anchor_observation`` (sourced from the round log's segment
+    boundary by the campaign driver, see F8-fix in
+    ``run_full_feature_campaign.py``), map them into the schema as one-
+    element lists, and report
+    ``mean_loss_delta == worst_loss_delta == (post_val - pre_val)``.
+
+    Revision 1 wrongly cited the CONFIG thresholds (``regression_margin`` /
+    ``val_regression_eps``) -- those are the margins the regression check
+    compares the measured pre/post pair against, NOT the retention
+    family's data. Revision 2 corrected the mapping; F8-fix enforces it.
+
+    ``None`` for every field before the round logger has recorded a 2nd
+    segment (i.e. before the 2nd Lego commits -- no regression check has
+    run yet, the documented case).
+    """
+    anchor = (run_ctx.get("anchor_observation") or {}) if isinstance(run_ctx, dict) else {}
+    # F8: read the measured SCALAR pair, NOT the config thresholds. ``None``
+    # for both pre_val and post_val (or either missing) -> all four fields
+    # stay None (no fabricated / placeholder values).
+    pre_val = anchor.get("pre_val")
+    post_val = anchor.get("post_val")
+    if isinstance(pre_val, (int, float)) and isinstance(post_val, (int, float)):
+        pre_f = float(pre_val)
+        post_f = float(post_val)
+        # Map the single scalar pair into the schema as one-element lists.
+        base_losses = [pre_f]
+        candidate_losses = [post_f]
+        # Both deltas equal because there is only one observation.
+        delta = post_f - pre_f
+        mean_loss_delta = delta
+        worst_loss_delta = delta
+    else:
+        base_losses = []
+        candidate_losses = []
+        mean_loss_delta = None
+        worst_loss_delta = None
     out: dict[str, Any] = {
-        # Storage-only series: passed through verbatim from ``run_ctx`` so a
-        # downstream rebuild can re-derive the retention verdict without
-        # re-running the regression/rollback. Missing -> empty list (not None,
-        # so the JSONL ``allow_nan=False`` contract holds).
-        "anchor_observation.base_losses": list(anchor.get("base_losses") or []),
-        "anchor_observation.candidate_losses": list(
-            anchor.get("candidate_losses") or []
-        ),
-        "anchor_observation.mean_loss_delta": _coerce_value(
-            anchor.get("mean_loss_delta")
-        ),
-        "anchor_observation.worst_loss_delta": _coerce_value(
-            anchor.get("worst_loss_delta")
-        ),
+        # Storage-only series: passed through verbatim (one-element lists,
+        # the documented honest substitute -- arm C has no array-valued
+        # anchor observation mechanism; the old harness's
+        # ``base_losses`` / ``candidate_losses`` plurals are mapped to
+        # one observation each). Missing -> empty list (not None, so the
+        # JSONL ``allow_nan=False`` contract holds).
+        "anchor_observation.base_losses": base_losses,
+        "anchor_observation.candidate_losses": candidate_losses,
+        "anchor_observation.mean_loss_delta": _coerce_value(mean_loss_delta),
+        "anchor_observation.worst_loss_delta": _coerce_value(worst_loss_delta),
     }
     return out
 
@@ -409,7 +501,9 @@ def build_full_feature_row(
     # The four derived families (loss / gradient / optimizer / gate):
     row.update(_extract_loss_gradient_optimizer_gate(tel, broken))
     # The three input-driven families (genome / cost / nuisance):
-    row.update(_extract_genome(candidate_ctx))
+    # ``_extract_genome`` now needs ``run_ctx`` (F7-fix: ``lego_param_frac``
+    # is computed from ``run_ctx["base_context"]["base_param_count"]``).
+    row.update(_extract_genome(candidate_ctx, run_ctx))
     row.update(_extract_cost(candidate_ctx, run_ctx))
     row.update(_extract_nuisance(run_ctx))
     # The two explicitly-no-op families (selection / retention):

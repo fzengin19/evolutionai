@@ -211,8 +211,14 @@ def generate(cfg: GeneratorConfig = GeneratorConfig(), *,
         except Exception as exc:
             meta = _metadata(cfg, layers, ports, arch_hash, 0)
             rejected_construction.append(
-                {"candidate_id": cid, "reject_reason": "construction_fail",
-                 "reason": f"{type(exc).__name__}: {exc}", **meta}
+                # `[F3 2026-08-15]` Match the SPEC's SS1a field names exactly:
+                # ``reject_reason="construction_error"`` + ``error=...``
+                # (NOT the implementation's prior ``"construction_fail"`` /
+                # ``"reason"`` -- revision 2 of the SPEC fixed this; consistency
+                # between code + SPEC + downstream consumers matters more than
+                # which side wins, so the SPEC is the source of truth).
+                {"candidate_id": cid, "reject_reason": "construction_error",
+                 "error": f"{type(exc).__name__}: {exc}", **meta}
             )
             continue
         meta = _metadata(cfg, layers, ports, arch_hash, npar)

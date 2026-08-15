@@ -188,6 +188,13 @@ class TournamentLegoRecipe(LegoRecipe):
         # identically to ``full_feature_builder is None``).
         run_ctx: dict | None = None,
     ) -> None:
+        if full_feature_builder is not None and run_ctx is None:
+            raise ValueError(
+                "TournamentLegoRecipe: full_feature_builder is wired but "
+                "run_ctx is None. The full-feature row requires an "
+                "event-level provenance dict; wire run_ctx before creating "
+                "the recipe."
+            )
         plan = tuple(rung_plan) if rung_plan is not None else _default_rung_plan()
         initial = (
             int(n_candidates_initial)
@@ -458,6 +465,34 @@ class TournamentLegoRecipe(LegoRecipe):
         _broken, flags, reason = objective_broken(tel, self._cfg.threshold)
         hard, quarantined = classify_broken(flags)
         return hard, quarantined, flags, reason
+
+    @staticmethod
+    def _measure_cost() -> dict[str, Any]:
+        """[F-cost-fix 2026-08-15] Real, guarded VRAM measurement -- does
+        NOT call ``time.perf_counter()``, so it cannot disturb
+        ``test_budget_ranks_partial_rung_without_rotation_fallback``'s
+        mocked-clock call-count contract (an earlier round's
+        ``_annotate_cost`` + ``started = time.perf_counter()`` DID call it,
+        which is exactly why that test broke and had to be reverted).
+        ``step_time`` is left as an honest documented gap (``None``) --
+        measuring it without an extra clock read would need reusing an
+        ALREADY-captured timestamp from the surrounding deadline-check
+        loop, which is a real future improvement, not done here.
+        """
+        cost: dict[str, Any] = {"step_time": None}
+        try:
+            if torch.cuda.is_available():
+                cost["peak_reserved_memory_bytes"] = int(
+                    torch.cuda.max_memory_reserved()
+                )
+                cost["peak_vram"] = int(torch.cuda.max_memory_allocated())
+            else:
+                cost["peak_reserved_memory_bytes"] = None
+                cost["peak_vram"] = None
+        except Exception:  # noqa: BLE001 -- cost telemetry must never break a probe
+            cost["peak_reserved_memory_bytes"] = None
+            cost["peak_vram"] = None
+        return cost
 
     def _evaluate_candidate(
         self,
@@ -798,6 +833,18 @@ class TournamentLegoRecipe(LegoRecipe):
                                 "metadata": getattr(item["candidate"], "metadata", None)
                                 if item.get("candidate") is not None
                                 else None,
+                                # `[F-cost-fix 2026-08-15]` Measured HERE, not
+                                # threaded through ``tel`` -- ``tel`` is
+                                # ``record_candidate``'s byte-exact-as-evaluated
+                                # field (see T6:
+                                # test_t6_jsonl_records_exact_per_loser_telemetry
+                                # _and_wallclock_vram, which broke when an
+                                # earlier round injected "cost" into ``tel``).
+                                # ``_measure_cost()`` reads VRAM only (no
+                                # ``time.perf_counter()`` call), so it also
+                                # cannot disturb the OTHER test that broke
+                                # earlier for that exact reason.
+                                "cost": self._measure_cost(),
                             },
                             run_ctx=self._run_ctx,
                         )

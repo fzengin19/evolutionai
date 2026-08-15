@@ -87,13 +87,13 @@ def test_generate_isolates_per_candidate_construction_failures():
         "rejected_construction log must record the skipped candidates"
     )
     for entry in result["rejected_construction"]:
-        assert entry["reject_reason"] == "construction_fail", (
-            f"rejected_construction entries must carry reject_reason=construction_fail; "
+        assert entry["reject_reason"] == "construction_error", (
+            f"rejected_construction entries must carry reject_reason=construction_error; "
             f"got {entry['reject_reason']!r}"
         )
-        assert entry["reason"].startswith("ImportError:") or "ImportError" in entry["reason"], (
+        assert entry["error"].startswith("ImportError:") or "ImportError" in entry["error"], (
             f"rejected_construction entry must record the type+message; "
-            f"got reason={entry['reason']!r}"
+            f"got error={entry['error']!r}"
         )
         # Per-candidate metadata must be present (architecture, depth, etc.) so
         # the skip log is auditable -- not just a bare exception name.
@@ -122,7 +122,7 @@ def test_generate_does_not_escape_when_every_attempt_raises():
         f"got {len(result['rejected_construction'])}"
     )
     for entry in result["rejected_construction"]:
-        assert entry["reject_reason"] == "construction_fail"
+        assert entry["reject_reason"] == "construction_error"
 
 
 # ---------------------------------------------------------------------------
