@@ -328,3 +328,59 @@ explicitly EXEMPT from this audit; they stop a run for operational
 safety, they do not gate WHETHER growth is considered.
 
 ## Explicitly out of scope (unchanged from the base SPEC's R6)
+
+---
+
+## Resolved rev3: spec-critic PASS-with-precision-notes (job
+`20260816-003119-4155525-458647`), H1/H2/H3 + M1/M3/M4
+
+**H1 (outer-trigger surface):** `CompositeLossGradTrigger` mirrors
+`TokenFloorGatedTrigger`'s EXACT `.natural`/`.last_trigger` property
+pattern (delegate to `self._inner.natural` if present else
+`self._inner` itself; `.last_trigger` via `getattr(self._inner,
+"last_trigger", None)`) -- `RoundLogger` and
+`KosuADriver._gating_trigger_snapshot()` both read these. `.elapsed()`
+is NOT required: `RoundLogger`'s own reader already defaults to `0.0`
+when absent (same as today's `TokenFloorGatedTrigger`, which also has
+no `.elapsed()`).
+
+**H2 (grad_ratio peak-seeding on round 1):** the grad_ratio peak
+tracker uses the IDENTICAL algorithm `RelativeSlowdownDetector` already
+uses for `loss_ratio` (`relative_slowdown_detector.py:281-323`):
+refuse to evaluate before `2*smoothing` observations exist; once
+evaluable, seed `peak = max(opening_mean, current)` on the FIRST
+evaluation, `peak = max(peak, current)` on every call after. Do not
+invent a different seeding rule for grad_ratio -- same smoothing
+window size as loss_ratio's, same algorithm, applied to the
+`grad_rms_fn` series instead of the loss series.
+
+**H3 (grad_rms_fn injection site):** add explicitly to R4: the new
+`grad_rms_fn` closure is constructed at `run_kosu_a.py:2493-2497`,
+the SAME point `grad_cv_fn`/`grad_live_fn` are already built for the
+inner `RelativeSlowdownDetector` -- three sibling closures at one
+call site, not two separate edit points.
+
+**M1 (test fixture smoothing-N):** the hand-computed fixture test
+uses `smoothing=4` (this session's already-validated value, unchanged
+from the loss-only case) -- `2*smoothing=8` observations required
+before either component evaluates; the fixture's synthetic
+(loss_ratio, grad_ratio) series must have at least 8+K rounds where K
+is however many post-threshold rounds the test wants to assert against.
+
+**M3 (test command coverage):** the actual dispatched build command
+already includes `experiments/growth_selection/2026-08-12-gateless-
+residual-growth/code/` (this session's build `20260816-003119-
+build-2a5fd4` was launched with that path in `--test` and with T2
+explicitly `--deselect`ed, confirmed pre-existing/unrelated across
+5+ prior verification rounds this session). Restated here so the
+SPEC's own written TEST PLAN command (SS "Resolved 3" above) matches
+what actually runs -- add the same path to that verbatim block too.
+
+**M4 (trainable_top_level):** "this project's existing default" in
+R5 means the DRIVER's hardcoded `trainable_top_level=False`
+(`run_kosu_a.py:2472`, the line immediately after the `trainable_
+window_blocks=1` this SPEC's R3 makes configurable) -- NOT
+`wiring.py`'s own engine-level default (`True`). The driver's literal
+`False` is UNCHANGED by this SPEC (R3 only touches
+`trainable_window_blocks`) -- restated for the Tier-1 freeze test's
+fixture construction.
