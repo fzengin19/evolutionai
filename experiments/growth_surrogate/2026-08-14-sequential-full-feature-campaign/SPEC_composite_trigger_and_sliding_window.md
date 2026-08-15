@@ -165,3 +165,166 @@ this folder)
 - Does not launch the real campaign -- that remains a separate,
   explicit go-ahead after R1-R5 are verified green, same as every
   prior SPEC in this folder.
+
+---
+
+# SPEC rev2: resolves spec-critic FAIL on composite trigger SPEC (2026-08-15)
+
+Status: ready for implementer. Answers job `20260815-221328-2726444-
+acfbea`'s 8 findings on `SPEC_composite_trigger_and_sliding_window.md`
+(read that file first -- R1-R6 there still apply; this file only
+resolves the critic's specific objections with precise, unambiguous
+instructions).
+
+## Resolved 1: `grad_ratio_component` plumbing (finding 2)
+
+`shadow_metrics_fn` is `RoundLogger`-only, called AFTER the admission
+decision -- it CANNOT feed a live decision. The new
+`CompositeLossGradTrigger` needs its OWN injected callable, built at the
+EXACT same point and in the EXACT same pattern this project's
+`grad_cv_fn`/`grad_live_fn` already use (`run_kosu_a.py:2493-2497`,
+closures over `self._session.net`, constructed alongside
+`natural_detector = RelativeSlowdownDetector(...)`):
+
+```python
+grad_rms_fn=lambda: _island_mean_grad_rms(
+    self._session.net if self._session is not None else None
+),
+```
+
+where `_island_mean_grad_rms` is a NEW small helper (co-located with
+`grad_balance`/`grad_balance_cv` in `relative_slowdown_detector.py`,
+same file, same pattern) resolving **finding 3 (aggregation choice,
+PINNED to MEAN per the critic's recommendation)**:
+
+```python
+def _island_mean_grad_rms(net: Any) -> float | None:
+    """Mean grad-RMS across the CURRENTLY TRAINABLE blocks only (the
+    per_block_grad_rms series has None for every frozen block -- see
+    this session's own shadow-telemetry data,
+    e.g. [None, None, None, 3.2e-05] for a 1-block window, or
+    [None, None, val, val] for R3's 2-block window). MEAN, not sum
+    (sum would scale with window size, confounding a size-2 window
+    against a size-1 one) or max (max discards the weaker of the two
+    trainable blocks' signal, which R3's whole point -- training two
+    blocks together -- makes relevant)."""
+    from evolutionai.training.loop import per_block_grad_rms
+    if net is None:
+        return None
+    rms, _counts = per_block_grad_rms(net.blocks)
+    values = [v for v in rms if v is not None]
+    if not values:
+        return None
+    return sum(values) / len(values)
+```
+
+## Resolved 2: `CompositeLossGradTrigger`'s peak-tracking + firing rule
+(finding 6, threshold framing) + first-segment reset (finding 7)
+
+New class, same experiment-lane file as `TokenFloorGatedTrigger` lived
+in (`experiments/growth_selection/2026-08-12-gateless-residual-growth/
+code/composite_loss_grad_trigger.py`), wrapping the real
+`RelativeSlowdownDetector` (do not fork/replace it -- inject and read):
+
+```python
+class CompositeLossGradTrigger(SaturationDetector):
+    """C = w_loss * loss_ratio + w_grad * grad_ratio, both peak-tracked
+    INDEPENDENTLY per-segment (reusing RelativeSlowdownDetector's own
+    peak-tracking for loss_ratio; a parallel, symmetric peak-tracker
+    built here for grad_ratio, SAME algorithm, not a different one).
+    Fires when C <= 0.03 * peak(C) -- peak(C) is ALSO tracked from
+    scratch every segment (reset by note_growth_event, identical
+    semantics to RelativeSlowdownDetector's existing reset -- this is
+    what resolves finding 7: there is no special first-segment case,
+    peak(C) simply has not been observed yet at segment start, exactly
+    like every other segment including base -> Lego 3).
+    """
+```
+
+`w_loss = w_gred = 0.5` (equal weight) is the STARTING default --
+explicitly flagged in the class docstring and in `findings.md` when the
+campaign lands as a CALIBRATION QUESTION to revisit once real paired
+(loss_ratio, grad_ratio) data exists from this campaign's own early
+events, not a permanent constant (per the base SPEC's R2, unchanged).
+
+Note on the `0.03` vs the earlier `0.10` (finding 6): these are NOT
+claimed equivalent -- `0.10` was calibrated (this session) against a
+LOSS-ONLY signal; `0.03` is the user's own explicit number for a
+DIFFERENT (composite) signal. No cross-threshold equivalence analysis
+is owed or attempted; state this plainly in the code comment so a
+future reader does not assume one was done.
+
+## Resolved 3: `## TEST PLAN` (finding 1)
+
+```
+/home/cachyos/.evoenv/bin/micromamba run -r /home/cachyos/.evoenv/root -n evoenv \
+  python3 -m pytest \
+  experiments/growth_surrogate/2026-07-06-probe-discrimination/code/test_metrics.py \
+  experiments/growth_surrogate/2026-08-14-sequential-full-feature-campaign/code/ \
+  experiments/growth_tournament/2026-07-30-live-tournament/code/test_tournament.py \
+  experiments/growth_selection/2026-08-12-gateless-residual-growth/code/ \
+  -q
+```
+
+Per-criterion behavioral sketches (Tier 1 unless marked GPU):
+
+- `test_composite_fires_at_exactly_3pct_of_own_peak`: synthetic
+  (loss_ratio, grad_ratio) series, hand-computed `C` and `peak(C)` per
+  round, asserts the EXACT round `C <= 0.03*peak(C)` first holds --
+  not "fires eventually".
+- `test_composite_peak_resets_on_note_growth_event`: two segments back
+  to back, second segment's peak(C) must NOT inherit the first
+  segment's peak (same discipline as the existing peak-tracking bugfix
+  this session already shipped for loss-only, mirrored here).
+- `test_island_mean_grad_rms_ignores_frozen_blocks`: a fixture
+  `per_block_grad_rms` return of `[None, None, 0.1, 0.3]` ->
+  `_island_mean_grad_rms` returns `0.2` (mean of the two non-None
+  values), not `0.1` (sum/4) or `0.3` (max).
+- `test_trainable_window_blocks_none_preserves_literal_one` (resolves
+  **finding 4/5 together**): `KosuADriver(trainable_window_blocks=None)`
+  -> inspect the `GrowthRunConfig` actually constructed (not just the
+  driver's own stored attribute) -> its `trainable_window_blocks == 1`
+  EXACTLY, proving the call site resolves `None` to the literal `1`
+  BEFORE construction, not by omitting the kwarg and hoping a
+  downstream default (which is `2`, not `1` -- `wiring.py:530-531`,
+  confirmed this session) fills it in. This is the exact bug the
+  critic flagged: a naive pass-through would silently give every
+  existing caller `trainable_window_blocks=2` instead of today's `1`.
+- `test_trainable_window_blocks_two_freezes_exactly_lego_one` (Tier 1,
+  **replaces R5's "manual real GPU test" per finding 8** -- a small
+  CPU-buildable net with 2 base Legos + 1 docked Lego, `n=2`, asserts
+  `requires_grad` per NAMED parameter group across ALL FOUR freeze
+  categories the critic named: `blocks[0]` (Lego 1, frozen),
+  `blocks[1:3]` (Legos 2+3, trainable), cross-connections belonging to
+  frozen vs. trainable blocks (frozen block's cross-connections
+  frozen too), and (with `trainable_top_level=False`, this project's
+  existing default) `embed`/`final_norm`/`lm_head` all frozen
+  regardless of window size -- do NOT oversimplify to "blocks[0:1]
+  frozen" the way the base SPEC's R5 did.
+- Real GPU verification (manual, Tier 2, same discipline as every
+  prior SPEC in this folder -- not part of the automated `--test`
+  command): run one real short growth segment past 2 commits and spot-
+  check the SAME four freeze categories on the live network, cross-
+  checking the Tier-1 synthetic test's assertions against reality.
+
+## Resolved 4: R1's audit, made mechanical (finding 8 was really about
+this + the general "audit the rest of experiments/" instruction being
+too vague)
+
+Grep-based gate, run once, output pasted into `findings.md` when the
+campaign lands:
+
+```
+grep -rn "min_tokens_floor\|MIN_TOKENS_FLOOR\|tokens_per_round.*floor\|TokenFloorGatedTrigger" \
+  experiments/ --include="*.py" | grep -v "token_floor_trigger.py\|test_token_floor_trigger.py"
+```
+
+Any hit outside the (now-unused, kept as an audit record, not deleted)
+`token_floor_trigger.py`/its test means a fixed-token gate is STILL
+wired into a live campaign -- must return empty for this requirement to
+be considered done. Wall-clock backstops (`total_ceiling_seconds`,
+`budget_seconds` -- safety timeouts, not admission preconditions) are
+explicitly EXEMPT from this audit; they stop a run for operational
+safety, they do not gate WHETHER growth is considered.
+
+## Explicitly out of scope (unchanged from the base SPEC's R6)
