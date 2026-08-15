@@ -164,6 +164,42 @@ class TournamentRecorder:
         }
         self._write_row(row)
 
+    def record_full_features(
+        self,
+        *,
+        candidate_idx: int,
+        features: dict[str, Any],
+    ) -> None:
+        """Write a SECOND row shape (``row_kind: full_features``) to the SAME
+        ``tournament_event_NNNN.jsonl`` file as ``record_candidate``. The
+        row carries EVERY field of ``features`` (the 136-field row built
+        by ``full_feature_row.build_full_feature_row``), JSON-safe coerced
+        via ``_json_safe``.
+
+        Additive only: ``record_candidate`` rows (the existing verified
+        shape, used by ``next_event`` health/ranking) are untouched; this
+        is a SECOND row per candidate, NOT a replacement. Existing
+        callers that never call this method are byte-identical.
+
+        The discriminator is ``row_kind`` (the recorder's existing field
+        -- ``candidate`` is the existing value; ``full_features`` is the
+        new one). Existing parsers that ignore unknown row_kinds stay
+        unchanged.
+        """
+        # The ``features`` dict carries its own ``row_kind`` / ``builder_id``
+        # / ``selection_null_reason`` (stamped by build_full_feature_row);
+        # we surface them at the TOP level of the row so a downstream
+        # consumer can route on the same key regardless of which row shape
+        # it is looking at.
+        row = _json_safe(dict(features))
+        # The recorder's discriminator -- the contract is the ``row_kind``
+        # the builder stamped on the features dict, but we ALSO surface it
+        # here so a row that arrived without the builder's stamp is still
+        # routable (defensive: never trust an upstream-only stamp).
+        row.setdefault("row_kind", "full_features")
+        row["candidate_idx"] = int(candidate_idx)
+        self._write_row(row)
+
     def finalize(
         self,
         *,

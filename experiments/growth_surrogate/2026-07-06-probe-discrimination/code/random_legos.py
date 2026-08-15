@@ -176,12 +176,17 @@ def generate(cfg: GeneratorConfig = GeneratorConfig(), *,
              base_spec: BaseRunSpec = BASE_RUN_SPEC, count_fn=None) -> dict:
     """Deterministic constrained-random sweep. Returns accepted GeneratedCandidates
     (unique architecture, param budget PASSED) + a reject log (budget failures are
-    logged, NEVER counted as dataset samples). Same seed -> same result."""
+    logged, NEVER counted as dataset samples) + a per-candidate construction skip
+    log (one candidate's failure -- e.g. a missing optional dep -- is isolated
+    and NEVER aborts the batch; structural fix for the silent-rotation bug). Same
+    seed -> same result for accepted/rejects/rejected_construction (the new log
+    is purely a function of which attempts raised)."""
     count = count_fn or island_param_count
     rng = random.Random(int(cfg.seed))
     seen: set[str] = set()
     accepted: list[GeneratedCandidate] = []
     rejects: list[dict] = []
+    rejected_construction: list[dict] = []
     attempts = 0
     while len(accepted) < cfg.target_candidates and attempts < cfg.max_attempts:
         attempts += 1
@@ -195,7 +200,21 @@ def generate(cfg: GeneratorConfig = GeneratorConfig(), *,
         seen.add(arch_hash)
         cid = f"rl_s{cfg.seed}_{arch_hash}"
         spec = LegoSpec(name=cid, layers=layers, hyper_ports=ports, gate_type=GATE_PLASTIC)
-        npar = int(count(spec, base_spec))
+        # SS1a (2026-08-14 full-feature campaign): per-candidate isolation.
+        # Any single candidate's construction failure (missing optional dep like
+        # ``flash-linear-attention``, an incompatible config, an OOM in
+        # ``LegoBlockImpl``) MUST NOT abort the whole batch -- wrap each
+        # attempt in its own try/except, skip + log + continue. ``max_attempts``
+        # still bounds the loop; no new knob.
+        try:
+            npar = int(count(spec, base_spec))
+        except Exception as exc:
+            meta = _metadata(cfg, layers, ports, arch_hash, 0)
+            rejected_construction.append(
+                {"candidate_id": cid, "reject_reason": "construction_fail",
+                 "reason": f"{type(exc).__name__}: {exc}", **meta}
+            )
+            continue
         meta = _metadata(cfg, layers, ports, arch_hash, npar)
         if not (cfg.min_total_trainable_params <= npar <= cfg.max_total_trainable_params):
             rejects.append({"candidate_id": cid, "reject_reason": "param_budget", **meta})
@@ -204,6 +223,7 @@ def generate(cfg: GeneratorConfig = GeneratorConfig(), *,
     return {
         "accepted": accepted,
         "rejects": rejects,
+        "rejected_construction": rejected_construction,
         "attempts": attempts,
         "generator_version": GENERATOR_VERSION,
         "config": asdict(cfg),

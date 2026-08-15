@@ -5,7 +5,7 @@ import gc
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import torch
 
@@ -160,7 +160,33 @@ class TournamentLegoRecipe(LegoRecipe):
         base_spec: Any = None,
         tel_override: dict[Any, dict] | None = None,
         candidate_specs: list[Any] | None = None,
-        probe_corpus: Any = None,
+        probe_corpus: Any | None = None,
+        # SS1b (2026-08-14 full-feature campaign): when provided, invoked with
+        # the event's summary dict whenever the event is ``degraded`` OR a
+        # ``fallback`` preset is used -- the campaign driver passes a
+        # callback that raises after the first such occurrence so a repeat
+        # of the silent-rotation bug (5 commits of zero probed candidates)
+        # is IMPOSSIBLE to miss. ``None`` (the default) keeps every existing
+        # caller behaviour-identical.
+        on_degraded_tournament: Callable[[dict], None] | None = None,
+        # SS3 (2026-08-14 full-feature campaign): the 136-field row
+        # builder, called once per probed candidate with the same inputs
+        # ``record_candidate`` already carries. When None (existing arms
+        # A/B callers) the ``record_full_features`` call is a no-op --
+        # byte-identical to today. The campaign driver wires a closure
+        # that delegates to ``full_feature_row.build_full_feature_row``.
+        full_feature_builder: Callable[..., dict] | None = None,
+        # SS3 (optional companion to ``full_feature_builder``): invoked
+        # when ``full_feature_builder`` raises so a campaign driver can
+        # choose to fail loud (raise) or swallow the row. ``None`` =
+        # swallow (the row is skipped, the existing ``record_candidate``
+        # path is unaffected).
+        on_full_feature_error: Callable[[Exception, dict], None] | None = None,
+        # SS3 (per-event provenance for the full-feature row): the
+        # event-level dict (base_context / nuisance / anchor_observation).
+        # When None, the full-feature path is also disabled (treated
+        # identically to ``full_feature_builder is None``).
+        run_ctx: dict | None = None,
     ) -> None:
         plan = tuple(rung_plan) if rung_plan is not None else _default_rung_plan()
         initial = (
@@ -250,6 +276,14 @@ class TournamentLegoRecipe(LegoRecipe):
         self._candidate_specs_override = candidate_specs
         self._event_index = int(event_index)
         self._last_event_summary: dict | None = None
+        self._on_degraded_tournament = on_degraded_tournament
+        # SS3: full-feature row plumbing. When BOTH the builder and the
+        # ``run_ctx`` are supplied, ``record_candidate`` also emits a
+        # ``full_features`` row to the same jsonl file. None (default)
+        # keeps the legacy code path byte-identical.
+        self._full_feature_builder = full_feature_builder
+        self._on_full_feature_error = on_full_feature_error
+        self._run_ctx = run_ctx
 
     @property
     def last_event_summary(self) -> dict | None:
@@ -524,6 +558,24 @@ class TournamentLegoRecipe(LegoRecipe):
         )
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
+        # `[REVERTED 2026-08-15]` SS1b's first draft deferred this capture
+        # until AFTER ``_candidate_pool()`` (to let a duck-typed test
+        # ``state_store`` skip the zero-candidate case without an
+        # AttributeError). That changed what a REAL tournament captures:
+        # ``_candidate_pool()`` -> ``random_legos.generate()`` constructs a
+        # temporary ``LegoBlockImpl`` per attempted candidate just to count
+        # its params, which advances the GLOBAL torch RNG. Capturing AFTER
+        # that no longer round-trips the RNG state consumed during
+        # candidate generation, breaking
+        # ``test_state_hash_identical_after_tournament`` (confirmed: passes
+        # on unmodified main, fails with the deferred-capture draft,
+        # verified via ``git stash`` on this exact test this session).
+        # Restored to the ORIGINAL unconditional position/semantics --
+        # capture always happens before candidate generation, exactly as
+        # every caller before this SPEC relied on. The unit tests that
+        # needed a capture-free path instead get a real (trivially cheap)
+        # ``StateStoreImpl(step=0)`` fixture -- see
+        # ``test_on_degraded_callback.py``.
         guard_snap = self._guard.capture(
             self._net, self._optim, scaler=self._scaler
         )
@@ -559,6 +611,13 @@ class TournamentLegoRecipe(LegoRecipe):
                         "candidate_idx": index,
                         "candidate_id": self._candidate_id(candidate, index),
                         "spec": spec,
+                        # SS3 (2026-08-14 full-feature campaign): the
+                        # ORIGINAL candidate object (random_legos.GeneratedCandidate
+                        # for the live path; a raw ``LegoSpec`` for the
+                        # injected-``candidate_specs`` path; ``None`` for
+                        # the no-candidate fallback) so the full-feature
+                        # builder can read ``.metadata`` when present.
+                        "candidate": candidate,
                         "drops": [None for _ in planned],
                         "tels": [],
                         "verdicts": [],
@@ -683,6 +742,16 @@ class TournamentLegoRecipe(LegoRecipe):
                         "tournament produced zero survivors and fallback is disabled"
                     )
                 winner_spec = self._fallback_preset_spec(event_index)
+                # SS1b (2026-08-14): a fallback IS a degraded event --
+                # the tournament produced zero survivors and we silently
+                # rotation-rotate. Mark the event as degraded so the
+                # ``on_degraded_tournament`` callback fires with this
+                # signal AND the summary dict carries ``degraded=True``.
+                # This is the loud-failure path the campaign driver
+                # relies on: a callback that raises after one such event
+                # stops the run instead of letting the silent-rotation
+                # bug repeat.
+                degraded = True
 
             survivor_indices = {int(record["candidate_idx"]) for record in ranked_final}
             for item in per_candidate:
@@ -713,6 +782,41 @@ class TournamentLegoRecipe(LegoRecipe):
                 }
                 rows.append(row)
                 recorder.record_candidate(**row)
+                # SS3 (2026-08-14 full-feature campaign): when
+                # ``self._full_feature_builder`` is wired (campaign driver
+                # sets it), emit a SECOND row carrying the 136-field full
+                # feature dict to the SAME jsonl file -- additive, NOT a
+                # replacement. When None (existing arms A/B callers), this
+                # block is a no-op.
+                if self._full_feature_builder is not None:
+                    try:
+                        full_row = self._full_feature_builder(
+                            tel=latest_tel,
+                            broken=(verdict["flags"] if verdict else None),
+                            candidate_ctx={
+                                "spec": item["spec"],
+                                "metadata": getattr(item["candidate"], "metadata", None)
+                                if item.get("candidate") is not None
+                                else None,
+                            },
+                            run_ctx=self._run_ctx,
+                        )
+                        recorder.record_full_features(
+                            candidate_idx=int(item["candidate_idx"]),
+                            features=full_row,
+                        )
+                    except Exception as exc:
+                        # NEVER let the full-feature path abort the
+                        # existing ``record_candidate`` path -- the SPEC
+                        # explicitly says "purely additive, same discipline
+                        # as this session's ``shadow_metrics_fn`` seam".
+                        # The error is logged into the recorder's n_rows
+                        # count by skipping the call (no extra field is
+                        # added; the JSONL row sequence stays consistent).
+                        # Re-raise only when the campaign driver asks for
+                        # loud failures via ``on_degraded_tournament``.
+                        if self._on_full_feature_error is not None:
+                            self._on_full_feature_error(exc, item)
 
             if torch.cuda.is_available():
                 recorder.peak_vram_bytes = max(
@@ -762,8 +866,21 @@ class TournamentLegoRecipe(LegoRecipe):
                 "wall_clock_seconds": time.perf_counter() - event_start,
                 "peak_vram_bytes": int(recorder.peak_vram_bytes),
             }
+            # SS1b: invoke the callback whenever the event degraded OR a fallback
+            # preset was used. Done AFTER ``_last_event_summary`` is populated so
+            # the callback always sees the final, consistent view. Done BEFORE
+            # ``return winner_spec`` so a callback that raises aborts the call
+            # (the caller / driver decides whether to keep going -- by default
+            # a None callback is a no-op, byte-identical to today).
+            if self._on_degraded_tournament is not None and (
+                bool(self._last_event_summary.get("degraded"))
+                or self._last_event_summary.get("fallback") is not None
+            ):
+                self._on_degraded_tournament(self._last_event_summary)
             return winner_spec
         finally:
+            # `[REVERTED 2026-08-15]` Unconditional restore, matching the
+            # unconditional capture restored above -- see that comment.
             try:
                 self._guard.restore(
                     self._net,

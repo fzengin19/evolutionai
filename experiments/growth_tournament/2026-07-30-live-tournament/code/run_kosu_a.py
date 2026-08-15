@@ -1735,6 +1735,23 @@ class KosuADriver:
         masked_block_factory: Callable[..., MaskedBlock] | None = None,
         wrap_natural_detector: Callable[[RelativeSlowdownDetector], Any] | None = None,
         shadow_metrics_fn: Callable[[], dict[str, Any]] | None = None,
+        # SS1b (2026-08-14 full-feature campaign): callback invoked by
+        # ``TournamentLegoRecipe.next()`` whenever the event is degraded OR
+        # a fallback preset was used. The campaign driver passes a callback
+        # that raises after the FIRST such occurrence (so a repeat of the
+        # silent-rotation bug is impossible to miss). ``None`` (default)
+        # keeps every existing arm A/B caller byte-identical.
+        on_degraded_tournament: Callable[[dict], None] | None = None,
+        # SS3 (2026-08-14 full-feature campaign): the 136-field row builder,
+        # invoked once per probed candidate with the SAME inputs the
+        # ``record_candidate`` path already carries. ``None`` (default)
+        # keeps every existing caller byte-identical.
+        full_feature_builder: Callable[..., dict] | None = None,
+        # SS3 (per-event provenance for the full-feature row): the event-
+        # level dict (base_context / nuisance / anchor_observation). When
+        # ``None``, the full-feature path is treated as disabled (same as
+        # ``full_feature_builder is None``).
+        run_ctx_provider: Callable[[int], dict] | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.spec = spec
@@ -1744,6 +1761,13 @@ class KosuADriver:
         # round's admission decision and can never influence it. ``None``
         # (every existing caller) is byte-identical to today.
         self._shadow_metrics_fn = shadow_metrics_fn
+        # SS1b / SS3 (2026-08-14 full-feature campaign): tournament-level
+        # wiring -- the campaign driver sets these to fail-loud on
+        # silent-fallback AND to log a 136-field row per candidate. Stored
+        # verbatim, forwarded into ``_make_live_recipe_for_event`` below.
+        self._on_degraded_tournament = on_degraded_tournament
+        self._full_feature_builder = full_feature_builder
+        self._run_ctx_provider = run_ctx_provider
         # DI seam for the docked block's wrapper class -- threaded
         # verbatim into ``build_graph`` (below). ``None`` (production)
         # resolves inside ``GrowthControllerImpl`` to the real
@@ -3373,6 +3397,16 @@ class KosuADriver:
             out_dir=self.results_dir,
             event_index=int(event_index),
             base_spec=shim,
+            # SS1b / SS3 (2026-08-14 full-feature campaign): threaded in
+            # from the KosuADriver ctor. ``None`` for every existing caller
+            # (arms A/B, prior gateless scripts) -- byte-identical to today.
+            on_degraded_tournament=self._on_degraded_tournament,
+            full_feature_builder=self._full_feature_builder,
+            run_ctx=(
+                self._run_ctx_provider(int(event_index))
+                if self._run_ctx_provider is not None
+                else None
+            ),
         )
         # Wrap with the LOGGING recipe so the event record is appended
         # BEFORE the controller's commit (RUN_SPEC.md §4.4). The
