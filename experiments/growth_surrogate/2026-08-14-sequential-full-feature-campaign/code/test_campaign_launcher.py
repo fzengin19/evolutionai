@@ -160,6 +160,24 @@ def test_launcher_growth_events_has_headroom_beyond_six():
 
 
 @pytest.mark.unit
+def test_launcher_sys_path_makes_composite_trigger_importable():
+    """[2026-08-16 crash fix] Reproduced on real GPU: importing the
+    launcher without ``growth_selection/2026-08-12-gateless-residual-
+    growth/code`` on ``sys.path`` lets the module load fine (the
+    import inside ``_wrap_natural`` is lazy/deferred), then crashes
+    with ``ModuleNotFoundError: No module named
+    'composite_loss_grad_trigger'`` the FIRST time ``_wrap_natural``
+    actually runs -- i.e. immediately after the base phase, inside
+    ``_build_growth_session()``, before a single growth-phase round.
+    This is a Tier-1 (torch-free) proxy for that real-GPU failure:
+    importing the launcher must leave ``composite_loss_grad_trigger``
+    importable, so the lazy import inside ``_wrap_natural`` cannot
+    fail for a missing-sys.path reason ever again."""
+    _import_launcher()  # populates sys.path as a side effect
+    importlib.import_module("composite_loss_grad_trigger")
+
+
+@pytest.mark.unit
 def test_launcher_base_tokens_target_is_not_the_150m_production_default():
     """[R1 gap fix] ``base_tokens_target`` must be shrunk to the smallest
     structural floor (one training step), not left at ``_KosuASpec``'s

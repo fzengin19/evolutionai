@@ -85,7 +85,24 @@ _SURROGATE_CODE_DIR = (
     _THIS_DIR.parents[2]
     / "growth_surrogate" / "2026-07-06-probe-discrimination" / "code"
 )
-for _p in (str(_THIS_DIR), str(_TOURNAMENT_CODE_DIR), str(_SURROGATE_CODE_DIR)):
+# `[2026-08-16 crash fix]` ``CompositeLossGradTrigger`` (imported inside
+# ``_wrap_natural``, below) lives here. Missing from this list, the
+# import raised ``ModuleNotFoundError`` the instant ``_wrap_natural`` was
+# first called -- i.e. immediately after the base phase, inside
+# ``_build_growth_session()``, before a single growth-phase round ran.
+# Confirmed by reproducing the exact crash on real GPU (a fresh launch's
+# traceback matched the original failed run's ``run_status.json`` byte
+# for byte: ``phase="base", round=0, round_log_rows=0, reason_code=
+# "exception"``) and by noting the diagnostic repro script that DID
+# work had this directory added to ``sys.path`` by hand.
+_SELECTION_CODE_DIR = (
+    _THIS_DIR.parents[2]
+    / "growth_selection" / "2026-08-12-gateless-residual-growth" / "code"
+)
+for _p in (
+    str(_THIS_DIR), str(_TOURNAMENT_CODE_DIR), str(_SURROGATE_CODE_DIR),
+    str(_SELECTION_CODE_DIR),
+):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
