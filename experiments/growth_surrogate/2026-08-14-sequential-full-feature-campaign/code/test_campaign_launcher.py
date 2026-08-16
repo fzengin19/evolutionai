@@ -419,3 +419,53 @@ def test_run_ctx_provider_reads_live_session_not_placeholders():
         "inner _provider closure that reads the live driver / spec / "
         "session objects (F6-fix)"
     )
+
+
+# ---------------------------------------------------------------------------
+# [2026-08-16 fix] tournament candidate param-budget bounds must be
+# scaled for this campaign's scale=0.5 base, not left at
+# TournamentLegoRecipe's GeneratorConfig-default 2M-18M (calibrated for
+# a scale_1-sized ~9M-param base). MEASURED: at the unfixed default,
+# every growth event degraded (0/50 candidates accepted) and silently
+# rotated through preset architectures -- confirmed on a live run (7
+# consecutive degraded events).
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_launcher_tournament_param_budget_bounds_are_not_the_scale1_defaults():
+    """[2026-08-16 fix] The launcher's TOURNAMENT_MIN/MAX_TOTAL_
+    TRAINABLE_PARAMS constants must NOT be ``None`` (which would fall
+    through to GeneratorConfig's 2M-18M scale_1-calibrated default) and
+    must bracket the MEASURED achievable range for this campaign's
+    scale=0.5 base (real candidates measured at 41,027-259,626
+    trainable params). Asserts the property (comfortably brackets the
+    measured range), not the exact chosen constants, so a future
+    re-measurement isn't a brittle exact-value test."""
+    launcher = _import_launcher()
+    lo = launcher.TOURNAMENT_MIN_TOTAL_TRAINABLE_PARAMS
+    hi = launcher.TOURNAMENT_MAX_TOTAL_TRAINABLE_PARAMS
+    assert lo is not None and hi is not None, (
+        "tournament param-budget bounds must not be None -- that falls "
+        "through to GeneratorConfig's 2M-18M scale_1-calibrated default, "
+        "which was MEASURED to reject 100% of candidates at scale=0.5"
+    )
+    assert lo < hi, f"min ({lo}) must be < max ({hi})"
+    # Measured real range (see module comment): 41,027-259,626.
+    assert lo <= 41_027, (
+        f"min ({lo}) must be <= the measured achievable floor (41,027) "
+        f"or real small candidates get rejected"
+    )
+    assert hi >= 259_626, (
+        f"max ({hi}) must be >= the measured achievable ceiling "
+        f"(259,626) or real large candidates get rejected"
+    )
+    # Must also stay well clear of GeneratorConfig's OLD default floor
+    # (2,000,000) -- a regression that widens the range back up to
+    # include that floor would silently reintroduce the same 100%
+    # rejection failure mode for the SMALL end of the real range.
+    assert hi < 2_000_000, (
+        f"max ({hi}) must stay well under the old 2M scale_1-calibrated "
+        f"floor -- a value at or above it risks silently accepting only "
+        f"the largest, least representative candidates"
+    )

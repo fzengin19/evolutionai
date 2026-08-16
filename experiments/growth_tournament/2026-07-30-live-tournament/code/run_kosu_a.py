@@ -1772,6 +1772,28 @@ class KosuADriver:
         # ``trainable_window_blocks=2`` (the wiring's engine default,
         # ``wiring.py:530-531``, would otherwise win).
         trainable_window_blocks: int | None = None,
+        # `[2026-08-16 fix]` Tournament candidate-generation param-budget
+        # bounds. ``None`` (every existing arm A/B caller) preserves
+        # ``TournamentLegoRecipe``'s prior behaviour of leaving these
+        # ``None``, which falls through to ``GeneratorConfig``'s
+        # hardcoded defaults (2M-18M) -- calibrated for a scale_1-sized
+        # (~9M param) base, byte-identical for every existing caller.
+        # MEASURED to be silently, catastrophically wrong at smaller
+        # scales: at scale=0.5 (dim=64), real candidate constructions
+        # land at 41K-260K trainable params -- ALL 50 target candidates
+        # were rejected on ``param_budget`` every single growth event
+        # (0 accepted, 0 constructed -- not a construction bug, a
+        # budget-bounds bug), which the tournament's existing
+        # degraded/fallback machinery correctly detected and reported
+        # as ``degraded=True`` but which was going UNNOTICED because
+        # (separately fixed) the fail-loud callback wasn't propagating.
+        # A campaign at a non-scale_1 scale MUST pass scale-appropriate
+        # bounds explicitly; there is no way to derive them from
+        # ``spec`` alone (they depend on the generator's depth/width
+        # knobs too), so this seam requires an explicit value, not an
+        # auto-derived one.
+        tournament_min_total_trainable_params: int | None = None,
+        tournament_max_total_trainable_params: int | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.spec = spec
@@ -1822,6 +1844,16 @@ class KosuADriver:
         # ``wiring.py:530-531``, would otherwise win -- see test
         # ``test_trainable_window_blocks_none_preserves_literal_one``).
         self._trainable_window_blocks_requested = trainable_window_blocks
+        # `[2026-08-16 fix]` Stored verbatim -- forwarded to
+        # ``TournamentLegoRecipe`` at construction (see
+        # ``_build_growth_session`` below). ``None`` for every existing
+        # caller preserves today's ``GeneratorConfig``-default behaviour.
+        self._tournament_min_total_trainable_params = (
+            tournament_min_total_trainable_params
+        )
+        self._tournament_max_total_trainable_params = (
+            tournament_max_total_trainable_params
+        )
         # DI seam for the docked block's wrapper class -- threaded
         # verbatim into ``build_graph`` (below). ``None`` (production)
         # resolves inside ``GrowthControllerImpl`` to the real
@@ -3480,6 +3512,10 @@ class KosuADriver:
                 if self._run_ctx_provider is not None
                 else None
             ),
+            # `[2026-08-16 fix]` ``None`` for every existing caller
+            # preserves ``GeneratorConfig``'s hardcoded 2M-18M default.
+            min_total_trainable_params=self._tournament_min_total_trainable_params,
+            max_total_trainable_params=self._tournament_max_total_trainable_params,
         )
         # Wrap with the LOGGING recipe so the event record is appended
         # BEFORE the controller's commit (RUN_SPEC.md §4.4). The

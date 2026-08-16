@@ -162,6 +162,28 @@ COMPOSITE_RATIO_THRESHOLD = 0.03
 COMPOSITE_W_GRAD = 1.0
 COMPOSITE_W_LOSS = 1.0
 
+# `[2026-08-16 fix]` Tournament candidate param-budget bounds, scaled
+# for THIS campaign's scale=0.5 (dim=64) base. ``TournamentLegoRecipe``
+# / ``GeneratorConfig`` default to 2M-18M trainable params -- calibrated
+# for a scale_1-sized (~9M param) base and NEVER overridden by any
+# caller before this campaign. MEASURED (direct repro against this
+# campaign's own real base_spec, 3 seeds x 200 attempts each): real
+# candidate constructions at dim=64 land at 41,027-259,626 trainable
+# params -- entirely below the 2M floor. At the unfixed default, EVERY
+# growth event degraded (0/50 candidates accepted, 100% `param_budget`
+# rejection) and silently fell back to preset rotation every single
+# time (7 events observed in a row on a live run) -- not a
+# construction bug, a budget-bounds bug that happened to look
+# identical to the OLDER silent-rotation bug this campaign's SS1b
+# already hardened against.
+#
+# Bounds set with real margin around the measured range (0.5x measured
+# min, ~2.1x measured max, rounded) rather than the measured range's
+# exact edges -- verified this yields 50/50 accepted candidates across
+# 3 different seeds with ZERO param_budget rejections.
+TOURNAMENT_MIN_TOTAL_TRAINABLE_PARAMS = 20_000
+TOURNAMENT_MAX_TOTAL_TRAINABLE_PARAMS = 550_000
+
 
 # `[R2 2026-08-15]` Module-level holder for the composite trigger's
 # ``grad_rms_fn`` closure. The closure (built inside ``_wrap_natural``)
@@ -292,16 +314,48 @@ def _refuse_existing_run_dir(run_dir: Path) -> None:
 
 
 def _fail_loud_on_degraded(summary: dict) -> None:
-    """Raise a ``RuntimeError`` carrying the event summary so the run stops
-    IMMEDIATELY. The exception propagates out of
-    ``TournamentLegoRecipe.next()`` -> out of ``KosuADriver.run()`` ->
-    the user's CLI sees a non-zero exit + the summary in the traceback.
+    """Raise :class:`WiringError` carrying the event summary so the run
+    stops IMMEDIATELY. The exception propagates out of
+    ``TournamentLegoRecipe.next()`` -> out of ``spec = self._recipe.next()``
+    inside ``GrowthControllerImpl``'s round loop -> out of
+    ``KosuADriver.run()`` -> the user's CLI sees a non-zero exit + the
+    summary in the traceback.
+
+    `[2026-08-16 fix]` MUST be :class:`WiringError` (imported from
+    ``evolutionai.core.errors``), NOT a bare ``RuntimeError``. Measured
+    on real GPU: a bare ``RuntimeError`` from this callback (the
+    original SS1b implementation) gets SWALLOWED by
+    ``growth_controller.py``'s round loop -- the dock call site
+    (``spec = self._recipe.next()``) is wrapped in a broad
+    ``except Exception:`` that treats ANY non-re-raised exception as
+    "roll back this round and keep going" (see that file's comment:
+    "the rollback except Exception above re-raises it instead of
+    counting it as a failed grow round" -- referring to
+    ``RoundEndHookError``/``CatalogDriftError``/``WiringError``
+    specifically; a bare ``RuntimeError`` is NOT on that re-raise
+    list). Confirmed: a live run degraded on EVERY SINGLE growth
+    event (7 in a row, all ``candidates_probed=0``) with this callback
+    firing every time, and the run just kept going, silently rotating
+    through preset architectures with zero real tournament data
+    collected -- exactly the SS1b silent-rotation failure mode this
+    callback exists to make impossible to miss, except the callback
+    itself was being silently absorbed one layer up. ``evolutionai/
+    growth/growth_controller.py`` is scope-fenced (never edited by
+    experiment-lane work) -- the fix is entirely on this side: raise
+    one of the THREE types that file's ``except`` clauses already
+    special-case and unconditionally re-raise. ``WiringError`` is the
+    semantic fit ("no feasible plan, any CUDA/autofit error, or an
+    atomic apply failure raises WiringError and aborts the run" --
+    a total tournament degradation is the same class of "this run
+    cannot continue as configured").
 
     NOTE: this is a CAMPAIGN-DRIVER policy, not a TournamentLegoRecipe
     policy. The recipe's callback is generic + byte-identical to today
     for callers that pass no callback; the campaign driver decides to
     raise."""
-    raise RuntimeError(
+    from evolutionai.core.errors import WiringError
+
+    raise WiringError(
         "FULL-FEATURE CAMPAIGN FAIL-LOUD: tournament event "
         f"{summary.get('event_index', '?')} degraded "
         f"(fallback={summary.get('fallback')!r}, "
@@ -897,6 +951,10 @@ def main(argv: list[str] | None = None) -> int:
         # docks (4 total), ``len-n=2`` -> blocks[0:2] (Legos 1+2)
         # frozen. Matches the user's traced sequence exactly.
         trainable_window_blocks=2,
+        # `[2026-08-16 fix]` scale-appropriate candidate param-budget
+        # bounds -- see the constants' own comment above.
+        tournament_min_total_trainable_params=TOURNAMENT_MIN_TOTAL_TRAINABLE_PARAMS,
+        tournament_max_total_trainable_params=TOURNAMENT_MAX_TOTAL_TRAINABLE_PARAMS,
     )
     holder["driver"] = driver
     # The run_ctx provider reads the live ``_session``; it's only available
@@ -912,6 +970,19 @@ def main(argv: list[str] | None = None) -> int:
     _TRIGGER_HOLDER["driver"] = driver
     record = driver.run()
     print(json.dumps(record, sort_keys=True))
+    # `[2026-08-16 fix]` ``KosuADriver.run()`` catches WiringError (and
+    # InsufficientTrainingStepsError) INTERNALLY and returns a record
+    # with ``status="invalid"`` -- it does NOT re-raise to this caller
+    # (see run()'s own docstring). Without this check, a fail-loud
+    # WiringError from ``_fail_loud_on_degraded`` would print the
+    # record (visible) but still exit 0 (silently "successful" to any
+    # shell/CI/orchestrator watching the exit code) -- exactly the
+    # kind of invisible failure SS1b exists to prevent. Any status
+    # other than "invalid" is a normal terminal state (wall-clock
+    # ceiling stops, "complete", "stopped_by_operator", etc. -- see
+    # run()'s own docstring's "normal _run_impl returns" list).
+    if str(record.get("status")) == "invalid":
+        return 1
     return 0
 
 
