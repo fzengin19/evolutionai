@@ -11,7 +11,15 @@ Launches a FRESH KosuADriver run at scale=0.5 with:
     ``[R1 2026-08-15]`` as a violation of this project's standing
     "no fixed-token-quantity rule") is no longer wired anywhere in
     this campaign -- the composite alone decides admission, with NO
-    minimum-token / minimum-round precondition of any kind;
+    minimum-token / minimum-round precondition of any kind. `[2026-
+    08-16 R1 gap fix]` This claim was FALSE until this fix:
+    ``_make_full_feature_spec`` inherited ``base_tokens_target``'s
+    150M-token default unchanged, and ``train_base.py``'s phase-0
+    warmup is bounded by exactly that field -- so phase 1 (where the
+    composite trigger lives) never got consulted until 150M tokens
+    had already been unconditionally burned. Fixed by shrinking
+    ``base_tokens_target`` to one step (see that function's
+    docstring); the claim above is accurate now;
   * a 2-Lego sliding trainable window -- ``trainable_window_blocks=2``
     (``[R3 2026-08-15]``) -- keeps the last 2 blocks trainable and
     freezes the prefix (with the user's base of 2 Legos, "Lego 1
@@ -161,7 +169,42 @@ def _make_full_feature_spec() -> dataclasses.dataclass:
     (8 -- F10-fix, matches the SPEC's "uncapped beyond 6" requirement
     while staying consistent with every prior arm-C launcher this
     session). All other knobs INHERIT from RUN_A_SPEC /
-    SCALE1_DEBUG_SPEC unchanged.
+    SCALE1_DEBUG_SPEC unchanged --
+
+    `[2026-08-16 R1 gap fix]` EXCEPT ``base_tokens_target``. Inherited
+    unchanged, this was ``_KosuASpec``'s class default of 150,000,000
+    (``run_kosu_a.py:140``, itself commented "short budget; goal is
+    observation" -- a number sized for a FULL production base run, not
+    for this campaign's mandate). ``train_base.py``'s phase-0 loop is
+    bounded ONLY by ``target_tokens=base_tokens_target`` and by
+    ``saturation_report``'s own windowing, which needs
+    ``2*saturation_window_tokens == base_tokens_target`` tokens before
+    it can even evaluate (``run_kosu_a.py:582/667``) -- so at the
+    inherited default, phase 0 unconditionally burns ~150M tokens
+    BEFORE phase 1 (where ``CompositeLossGradTrigger`` is first
+    consulted, via ``wrap_natural_detector``) ever starts. That is
+    exactly the "sabit token miktarina kadar buyume olmaz" pattern R1
+    already banned for the ADMISSION trigger -- it was just hiding one
+    layer up, in the OLDER pre-existing base-phase warmup this
+    campaign inherited unmodified, not in anything R1's original grep
+    audit checked (that audit only looked for the removed
+    ``TokenFloorGatedTrigger`` construct).
+
+    Fix: shrink ``base_tokens_target`` to exactly one training step
+    (``tokens_per_step = base_micro_batch * base_accum_steps *
+    base_seq_len = 64*2*256 = 32768``) -- the smallest value
+    ``steps_for_budget``'s ``ceil()`` accepts, i.e. the structural
+    floor of "run just enough real forward/backward to materialize a
+    non-synthetic, resumable checkpoint," not an invented number. This
+    is the SAME overridable field the file's own ``TINY_SPEC`` already
+    uses for the identical purpose on its CPU test seam
+    (``base_tokens_target=64``, ``run_kosu_a.py:306``) -- reusing an
+    existing, intended seam, not adding a new one. Every meaningful
+    round of the 2-Lego base's OWN training now happens under phase 1's
+    round loop, where ``CompositeLossGradTrigger`` is consulted from
+    round 1 onward with NO precondition of any kind -- matching "ilk
+    legoyu takmak icin de boyle olacak" for real, not just in the
+    trigger class's own unit tests.
     """
     from run_kosu_a_scale1_debug import SCALE1_DEBUG_SPEC
 
@@ -172,6 +215,8 @@ def _make_full_feature_spec() -> dataclasses.dataclass:
         total_ceiling_seconds=7 * 24 * 3600.0,   # same wall-clock budget as v4
         # Per-round intermediate checkpoints: same as v4 / scale1 debug.
         debug_ckpt_round_interval=10,
+        # `[2026-08-16 R1 gap fix]` see docstring above.
+        base_tokens_target=32_768,
     )
 
 

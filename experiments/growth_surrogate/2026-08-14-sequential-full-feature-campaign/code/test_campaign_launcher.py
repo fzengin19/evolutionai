@@ -146,6 +146,40 @@ def test_launcher_growth_events_has_headroom_beyond_six():
 
 
 # ---------------------------------------------------------------------------
+# [2026-08-16 R1 gap fix]: ``_make_full_feature_spec()`` must NOT inherit
+# ``base_tokens_target``'s 150,000,000 production default unchanged --
+# that value unconditionally gates phase 0 (``train_base.py``'s warmup)
+# BEFORE phase 1 (where ``CompositeLossGradTrigger`` is first consulted)
+# ever starts, which is exactly the fixed-token-quantity precondition R1
+# already banned for admission -- it was just one layer up, in the
+# pre-existing base-phase mechanism this campaign inherited unmodified.
+# Confirmed on real GPU: the unfixed spec ran a fresh launch that
+# unconditionally burned 150,011,904 tokens in phase 0 before phase 1
+# (and the composite trigger) got any chance to run at all.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_launcher_base_tokens_target_is_not_the_150m_production_default():
+    """[R1 gap fix] ``base_tokens_target`` must be shrunk to the smallest
+    structural floor (one training step), not left at ``_KosuASpec``'s
+    150,000,000 class default -- confirms the composite trigger governs
+    the FIRST Lego's candidacy from (as close to) round 1 as this
+    architecture structurally allows, with no separate fixed-token
+    warmup gating it. Asserts the property (well below the production
+    default), not a hardcoded exact value, so a future re-tune of
+    micro_batch/accum_steps/seq_len doesn't make this test brittle."""
+    launcher = _import_launcher()
+    spec = launcher._make_full_feature_spec()
+    assert spec.base_tokens_target < 1_000_000, (
+        "base_tokens_target must be shrunk to a near-zero structural "
+        "floor so phase 0 does not act as a fixed-token precondition "
+        f"before the composite trigger is ever consulted; got "
+        f"{spec.base_tokens_target}"
+    )
+
+
+# ---------------------------------------------------------------------------
 # F5: launcher's ``_log_full_feature_error`` callback logs (does NOT
 # swallow, does NOT raise by default) per-candidate full-feature
 # failures. The trip-wire pattern from ``_fail_loud_on_degraded``
