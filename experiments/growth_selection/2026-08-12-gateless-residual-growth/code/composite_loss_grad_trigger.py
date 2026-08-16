@@ -275,6 +275,29 @@ class CompositeLossGradTrigger(SaturationDetector):
         grad_ratio = recent_mean / opening_mean
         if not math.isfinite(grad_ratio):
             return False
+        # `[2026-08-16 fix]` Cap at 1.0. Confirmed on REAL GPU data
+        # (two independent runs: this campaign's own fresh segment,
+        # round_log.jsonl rounds 0-139, AND the older v4 shadow
+        # channel's segment 9, both under this project's
+        # ``sf_normuon`` optimizer) that per-block gradient RMS
+        # commonly INCREASES across a segment rather than decaying --
+        # a schedule-free NORMALIZED optimizer keeps effective update
+        # scale roughly constant by design, so raw grad RMS has no
+        # general reason to shrink as loss saturates the way
+        # ``loss_ratio``'s numerator does. Uncapped, an ever-growing
+        # ``grad_ratio`` drags its own peak up in lockstep (the peak
+        # is defined as ``max`` seen so far), pinning
+        # ``grad_ratio / peak`` at ~1.0 forever -- verified this
+        # stalls the composite indefinitely (loss_ratio alone had
+        # already decayed to 0.0014 by round 139 with zero admission,
+        # because the grad term dominates C and never decays). Capping
+        # at 1.0 makes growing/stable gradients read as "still fully
+        # healthy" (matches the user's own stated rationale: "loss
+        # plateaus but gradient flow is still healthy -- then what?"
+        # should mean don't grow yet) and reserves actual decay
+        # signal for gradients that are genuinely shrinking -- the
+        # real saturation case this component exists to catch.
+        grad_ratio = min(1.0, grad_ratio)
 
         # Peak-track grad_ratio. SAME algorithm as the inner detector:
         # seed from ``max(opening_mean, recent)``/opening on the FIRST

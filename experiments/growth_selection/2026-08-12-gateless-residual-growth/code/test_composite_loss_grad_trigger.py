@@ -611,44 +611,45 @@ def test_grad_ratio_peak_uses_same_algorithm_as_loss_ratio():
 
 
 # ---------------------------------------------------------------------------
-# R2 / Criterion 1c: grad_ratio peak tracking is INDEPENDENT of the
-# loss_ratio path. The composite_peak is a blended view; the
-# grad-only peak must be observable independently to verify the
-# grad-side peak tracker is actually working (not piggy-backing on
-# the loss-side buffer).
+# [2026-08-16 fix] ``grad_ratio`` is capped at 1.0. Confirmed on REAL
+# GPU data (this campaign's own fresh segment, round_log.jsonl rounds
+# 0-139, AND the older v4 shadow channel's segment 9/10, both under
+# this project's ``sf_normuon`` optimizer) that per-block gradient RMS
+# commonly INCREASES across a segment -- a normalized optimizer keeps
+# effective update scale roughly constant by design, so raw grad RMS
+# has no general reason to shrink as loss saturates. Uncapped, an
+# ever-growing ``grad_ratio`` drags its own peak up in lockstep (the
+# peak is ``max`` seen so far), pinning ``grad_ratio / peak`` at ~1.0
+# forever -- this WAS measured to stall the composite indefinitely on
+# a live run (loss_ratio alone had already decayed to 0.0014 by round
+# 139 with zero admission). Capping at 1.0 means growing/stable
+# gradients read as "still fully healthy, not decaying" (the peak
+# seed floor is already 1.0 by construction -- see the module
+# docstring's H2 seeding note), and a genuinely SHRINKING grad_ratio
+# is what registers as real decay signal.
+#
+# This replaces the old ``test_grad_ratio_peak_tracks_independently_
+# of_loss_ratio`` (pre-fix name), which asserted the OLD, now-wrong
+# behaviour (grad_peak_ratio reaching 1.5 on a growing grad_rms
+# series). A direct, mechanical consequence of the cap: since every
+# capped ``grad_ratio`` is <= 1.0 and the peak seed always includes
+# the literal 1.0 opening-ratio candidate, ``grad_peak_ratio`` is now
+# PROVABLY always exactly 1.0 -- there is no growing-peak scenario
+# left to test; the interesting property is that a raw ratio which
+# WOULD have been 1.05/1.1/1.5/1.4 (pre-fix) no longer moves the peak
+# at all.
 # ---------------------------------------------------------------------------
 
 
-def test_grad_ratio_peak_tracks_independently_of_loss_ratio():
-    """Drive 12 rounds with a constant ``loss_ratio = 1.0`` and a
-    ``grad_rms`` series whose smoothed ``grad_ratio`` evolves as
-    1.0, 1.05, 1.1, 1.5, 1.4 across rounds 7..11. The
-    ``composite.grad_peak_ratio`` property must track the maximum
-    of THESE values independently, NOT shadow the loss_ratio or
-    the composite.
-
-    Hand-computed grad_rms sequence (smoothing=4):
-      - Opening-window (first 4 obs) is held at 1.0 throughout so
-        the opening_mean is 1.0 every round.
-      - Recent-window is the LAST 4 obs; the rounds 8..11 values
-        are designed so the recent-mean yields the desired
-        grad_ratio (1.05, 1.1, 1.5, 1.4).
-
-    Computed series
-    (rounds are 0-indexed; obs[0..7] = 1.0; obs[8..11] chosen):
-      Round 7 (8th obs): recent = [1.0, 1.0, 1.0, 1.0] -> 1.0; ratio = 1.0
-      Round 8 (9th obs): recent = [1.0, 1.0, 1.0, 1.2] -> 1.05; ratio = 1.05
-      Round 9 (10th obs): recent = [1.0, 1.0, 1.2, 1.2] -> 1.1; ratio = 1.1
-      Round 10 (11th obs): recent = [1.0, 1.2, 1.2, 2.6] -> 1.5; ratio = 1.5
-      Round 11 (12th obs): recent = [1.2, 1.2, 2.6, 0.6] -> 1.4; ratio = 1.4
-
-    Hence the SEQUENCE of grad_ratio values is [1.0, 1.05, 1.1, 1.5, 1.4]
-    over rounds 7..11. The peak must be 1.5 (rounds 10's max).
-    """
+def test_grad_ratio_is_capped_at_one_and_does_not_inflate_the_peak():
+    """Drive the SAME obs sequence the old (pre-fix) test used -- raw
+    smoothed ratios of 1.0, 1.05, 1.1, 1.5, 1.4 across rounds 7..11 --
+    and assert ``grad_peak_ratio`` stays pinned at exactly 1.0
+    throughout (not 1.5), and ``composite_peak`` stays pinned at
+    exactly 1.0 too (not 1.25, since ``loss_ratio`` is a constant 1.0
+    and the capped ``grad_ratio`` never exceeds 1.0 either)."""
     obs = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2, 2.6, 0.6]
     rounds = len(obs)
-    # Constant loss_ratio = 1.0 from round 7 onward (rounds 0..6 are
-    # ``None`` so the composite refuses on the loss-side branch).
     loss_ratios = [None] * 7 + [1.0] * (rounds - 7)
     inner = _ScriptedLossDetector(loss_ratios, inner_threshold=1.0)
     grad_fn = _ScriptedGradFn(obs)
@@ -660,8 +661,6 @@ def test_grad_ratio_peak_tracks_independently_of_loss_ratio():
         ratio_threshold=0.03,
         smoothing=4,
     )
-    # Drive the first 8 rounds (rounds 0..7). The first evaluable
-    # round is 7; grad_peak_ratio is seeded at 1.0 (opening = 1.0).
     decisions_first8 = _drive(composite, 8)
     assert decisions_first8[:7] == [False] * 7, (
         f"first 7 rounds must refuse (loss side has < 2*smoothing "
@@ -672,34 +671,83 @@ def test_grad_ratio_peak_tracks_independently_of_loss_ratio():
         f"grad_peak_ratio must be seeded at 1.0 on round 7 "
         f"(opening = 1.0); got {composite.grad_peak_ratio!r}"
     )
-    # Drive the remaining 4 rounds (rounds 8..11). The grad_ratio
-    # sequence is 1.05, 1.1, 1.5, 1.4. The peak must be 1.5 (round 10).
+    # Drive the remaining 4 rounds (rounds 8..11), whose RAW smoothed
+    # ratio would be 1.05, 1.1, 1.5, 1.4 -- all capped to 1.0.
     _drive(composite, 4)
     assert composite.grad_peak_ratio is not None
-    assert abs(composite.grad_peak_ratio - 1.5) < 1e-9, (
-        f"grad_peak_ratio must be 1.5 (the max of the round 7..11 "
-        f"grad_ratio sequence: 1.0, 1.05, 1.1, 1.5, 1.4); got "
-        f"{composite.grad_peak_ratio!r}"
+    assert abs(composite.grad_peak_ratio - 1.0) < 1e-9, (
+        f"[2026-08-16 fix] grad_peak_ratio must stay capped at 1.0 "
+        f"even though the raw round 7..11 grad_ratio sequence "
+        f"(1.0, 1.05, 1.1, 1.5, 1.4) would have pushed it to 1.5 "
+        f"pre-fix; got {composite.grad_peak_ratio!r} -- an ever-"
+        f"growing gradient RMS must never inflate its own peak"
     )
-    # The composite_peak is NOT the same as grad_peak_ratio (they
-    # are independent signals). Composite_peak is the maximum of
-    # C = 0.5*loss_ratio + 0.5*grad_ratio across rounds where the
-    # composite is evaluable. With loss_ratio = 1.0 throughout the
-    # evaluable window, composite_peak = max(0.5 + 0.5*grad_ratio) =
-    # 0.5 + 0.5*1.5 = 1.25 at round 10.
+    # composite_peak: with loss_ratio=1.0 constant and grad_ratio
+    # capped at 1.0 throughout, C = 0.5*1.0 + 0.5*1.0 = 1.0 every
+    # evaluable round -- NOT 1.25 (the pre-fix value driven by the
+    # uncapped 1.5 grad_ratio spike).
     assert composite.composite_peak is not None
-    assert abs(composite.composite_peak - 1.25) < 1e-9, (
-        f"composite_peak must be 1.25 (0.5*1.0 + 0.5*1.5); got "
+    assert abs(composite.composite_peak - 1.0) < 1e-9, (
+        f"[2026-08-16 fix] composite_peak must stay at 1.0 (0.5*1.0 "
+        f"+ 0.5*1.0-capped), not 1.25 (the pre-fix value an "
+        f"uncapped grad_ratio=1.5 spike would have produced); got "
         f"{composite.composite_peak!r}"
     )
-    # Independence assertion: grad_peak_ratio and composite_peak are
-    # distinct values. A regression that makes grad_peak_ratio shadow
-    # composite_peak (or vice versa) flips this check.
-    assert (
-        abs(composite.grad_peak_ratio - composite.composite_peak) > 0.1
-    ), (
-        f"grad_peak_ratio ({composite.grad_peak_ratio}) and "
-        f"composite_peak ({composite.composite_peak}) must be "
-        f"distinct values; a regression that makes one shadow the "
-        f"other fails this assertion"
+
+
+def test_grad_ratio_cap_lets_genuine_decay_register_after_growth():
+    """The scenario this fix exists for: gradient RMS GROWS for a
+    while (as this project's ``sf_normuon`` optimizer's gradients
+    routinely do, per real GPU data -- see the module docstring),
+    then LATER genuinely decays. Pre-fix, the growth phase would have
+    inflated the peak past 1.0, so decay would be measured against an
+    artificially large reference. Post-fix, the peak stays pinned at
+    1.0 throughout the growth phase, so a REAL later decay is read
+    against the TRUE (uninflated) 1.0 reference and can still fire
+    the composite -- growth in gradient RMS does not spend down any
+    of the "budget" a real decay needs to cross the 3% threshold."""
+    # Opening window (smoothing=4): grad_rms = 1.0 x4 -> opening_mean=1.0.
+    opening = [1.0, 1.0, 1.0, 1.0]
+    # Growth phase: recent-window mean climbs well past the opening
+    # mean for several rounds (raw grad_ratio > 1.0 every round here).
+    growth = [2.0] * 12
+    # Decay phase: gradient RMS collapses; by the tail the recent-
+    # window mean is far below the opening mean (raw grad_ratio << 1.0).
+    decay = [0.01] * 8
+    obs = opening + growth + decay
+    rounds = len(obs)
+    # loss_ratio decays in lockstep with the grad decay phase so the
+    # COMPOSITE (not just grad_ratio alone) has a real chance to fire.
+    loss_ratios = (
+        [None] * 7 + [1.0] * (len(opening) + len(growth) - 7) + [0.01] * len(decay)
+    )
+    inner = _ScriptedLossDetector(loss_ratios, inner_threshold=1.0)
+    grad_fn = _ScriptedGradFn(obs)
+    composite = CompositeLossGradTrigger(
+        inner,
+        grad_rms_fn=grad_fn,
+        w_loss=0.5,
+        w_grad=0.5,
+        ratio_threshold=0.03,
+        smoothing=4,
+    )
+    decisions = _drive(composite, rounds)
+    # During the growth phase, grad_ratio is capped at 1.0, so
+    # composite_peak never rises above 1.0 (loss_ratio is also 1.0
+    # throughout that window) -- confirmed by construction (see the
+    # previous test); the composite must NOT fire during growth.
+    assert not any(decisions[: len(opening) + len(growth)]), (
+        "composite must not fire while gradient RMS is growing "
+        f"(capped grad_ratio + high loss_ratio); got "
+        f"{decisions[: len(opening) + len(growth)]!r}"
+    )
+    # Once the decay phase is fully inside both smoothing windows,
+    # both loss_ratio and (capped) grad_ratio are tiny relative to
+    # the UNINFLATED 1.0 peak -- the composite fires before the drive
+    # ends.
+    assert any(decisions[-4:]), (
+        "[2026-08-16 fix] once gradient RMS and loss both genuinely "
+        "decay after a growth phase, the composite must still fire "
+        "-- the earlier growth phase must not have permanently "
+        f"inflated the peak; got the last 4 decisions: {decisions[-4:]!r}"
     )
