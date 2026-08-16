@@ -314,56 +314,95 @@ def _refuse_existing_run_dir(run_dir: Path) -> None:
 
 
 def _fail_loud_on_degraded(summary: dict) -> None:
-    """Raise :class:`WiringError` carrying the event summary so the run
-    stops IMMEDIATELY. The exception propagates out of
-    ``TournamentLegoRecipe.next()`` -> out of ``spec = self._recipe.next()``
-    inside ``GrowthControllerImpl``'s round loop -> out of
-    ``KosuADriver.run()`` -> the user's CLI sees a non-zero exit + the
-    summary in the traceback.
+    """Raise :class:`WiringError` ONLY on a true silent-rotation event
+    (``fallback is not None``) -- a preset architecture was substituted
+    because the tournament produced zero real survivors. Log (not
+    raise) on a budget-expired-but-real-candidates event (``degraded``
+    True with ``fallback`` still ``None``); that is a DIFFERENT,
+    legitimate, already-supported tournament outcome ("a partial rung
+    has no completed halving decision; rank every survivor that was
+    actually probed" -- ``tournament_recipe.py``'s own comment), not
+    the silent-rotation failure SS1b exists to catch.
 
-    `[2026-08-16 fix]` MUST be :class:`WiringError` (imported from
-    ``evolutionai.core.errors``), NOT a bare ``RuntimeError``. Measured
-    on real GPU: a bare ``RuntimeError`` from this callback (the
-    original SS1b implementation) gets SWALLOWED by
-    ``growth_controller.py``'s round loop -- the dock call site
-    (``spec = self._recipe.next()``) is wrapped in a broad
-    ``except Exception:`` that treats ANY non-re-raised exception as
-    "roll back this round and keep going" (see that file's comment:
-    "the rollback except Exception above re-raises it instead of
-    counting it as a failed grow round" -- referring to
-    ``RoundEndHookError``/``CatalogDriftError``/``WiringError``
-    specifically; a bare ``RuntimeError`` is NOT on that re-raise
-    list). Confirmed: a live run degraded on EVERY SINGLE growth
-    event (7 in a row, all ``candidates_probed=0``) with this callback
-    firing every time, and the run just kept going, silently rotating
-    through preset architectures with zero real tournament data
-    collected -- exactly the SS1b silent-rotation failure mode this
-    callback exists to make impossible to miss, except the callback
-    itself was being silently absorbed one layer up. ``evolutionai/
-    growth/growth_controller.py`` is scope-fenced (never edited by
-    experiment-lane work) -- the fix is entirely on this side: raise
-    one of the THREE types that file's ``except`` clauses already
-    special-case and unconditionally re-raise. ``WiringError`` is the
-    semantic fit ("no feasible plan, any CUDA/autofit error, or an
-    atomic apply failure raises WiringError and aborts the run" --
-    a total tournament degradation is the same class of "this run
-    cannot continue as configured").
+    `[2026-08-16 fix, part 2]` The recipe's call site invokes this
+    callback whenever ``degraded OR fallback is not None`` --
+    ``degraded`` alone is AMBIGUOUS, set in BOTH cases:
+      1. The tournament's 30-minute ``budget_seconds`` deadline is hit
+         mid-rung, with real candidates already probed and ranked
+         (``winner_index`` comes from a REAL, randomly-generated
+         architecture; ``fallback`` stays ``None`` the whole time).
+         Measured live: with the param-budget fix in place (see
+         ``TOURNAMENT_MIN/MAX_TOTAL_TRAINABLE_PARAMS`` above), N50's
+         50 unique architectures each need their own ``torch.compile``
+         pass -- genuinely slow -- and routinely exhausts the 30-
+         minute budget before the N125 rung finishes. This is
+         EXPECTED at this scale, not a bug.
+      2. The tournament produces ZERO survivors and falls back to
+         ``AlternatingLegoRecipe``'s preset rotation (``fallback =
+         "rotation"``) -- the ACTUAL silent-rotation catastrophe.
+    Treating BOTH as fail-loud (the original SS1b implementation)
+    aborted a live run on its very first growth event over case 1 --
+    a real, healthy tournament outcome, not a failure. The
+    distinguishing signal is ``fallback``: only case 2 ever sets it.
+
+    MUST raise :class:`WiringError` (imported from
+    ``evolutionai.core.errors``), NOT a bare ``RuntimeError``, for
+    case 2. Measured on real GPU: a bare ``RuntimeError`` from this
+    callback gets SWALLOWED by ``growth_controller.py``'s round loop --
+    the dock call site (``spec = self._recipe.next()``) is wrapped in
+    a broad ``except Exception:`` that treats ANY non-re-raised
+    exception as "roll back this round and keep going" (see that
+    file's comment referring to ``RoundEndHookError``/
+    ``CatalogDriftError``/``WiringError`` specifically as the re-raised
+    types; a bare ``RuntimeError`` is NOT on that list). Confirmed: a
+    live run degraded on EVERY SINGLE growth event (7 in a row, all
+    genuine case-2 zero-candidate catastrophes, back when the SEPARATE
+    param-budget bug made every candidate fail) with a bare-RuntimeError
+    version of this callback firing every time, and the run just kept
+    going -- exactly the failure mode this callback exists to make
+    impossible to miss, except the callback itself was being silently
+    absorbed one layer up. ``evolutionai/growth/growth_controller.py``
+    is scope-fenced (never edited by experiment-lane work) -- the fix
+    is entirely on this side: raise one of the THREE types that file's
+    ``except`` clauses already special-case and unconditionally
+    re-raise. ``WiringError`` is the semantic fit.
 
     NOTE: this is a CAMPAIGN-DRIVER policy, not a TournamentLegoRecipe
     policy. The recipe's callback is generic + byte-identical to today
-    for callers that pass no callback; the campaign driver decides to
-    raise."""
+    for callers that pass no callback; the campaign driver decides
+    whether/when to raise."""
+    fallback = summary.get("fallback")
+    if fallback is None:
+        # Case 1: budget-expired-but-real-candidates. Log and continue
+        # -- this is the tournament's own supported partial-rung path,
+        # not a failure.
+        logging.warning(
+            "FULL-FEATURE CAMPAIGN: tournament event %s degraded "
+            "WITHOUT a preset fallback (budget_expired=%s, "
+            "candidates_probed=%s, wall_clock=%.1fs) -- ranking from "
+            "real probed survivors, per the tournament's own supported "
+            "partial-rung path. NOT the silent-rotation failure; "
+            "continuing.",
+            summary.get("event_index", "?"),
+            summary.get("budget_expired"),
+            summary.get("candidates_probed"),
+            summary.get("wall_clock_seconds", 0.0),
+        )
+        return
+
     from evolutionai.core.errors import WiringError
 
     raise WiringError(
         "FULL-FEATURE CAMPAIGN FAIL-LOUD: tournament event "
-        f"{summary.get('event_index', '?')} degraded "
-        f"(fallback={summary.get('fallback')!r}, "
+        f"{summary.get('event_index', '?')} degraded with a PRESET "
+        f"FALLBACK (fallback={fallback!r}, "
         f"candidates_probed={summary.get('candidates_probed')}, "
-        f"degraded={summary.get('degraded')}, "
+        f"candidate_shortfall={summary.get('candidate_shortfall')}, "
         f"wall_clock={summary.get('wall_clock_seconds', 0):.1f}s). "
-        "A repeat of the silent-rotation bug would normally be invisible; "
-        "this run is wired to stop the first time it happens, per SS1b."
+        "The tournament produced zero real survivors and silently "
+        "rotated through a preset architecture; a repeat of the "
+        "silent-rotation bug would normally be invisible; this run is "
+        "wired to stop the first time it happens, per SS1b."
     )
 
 

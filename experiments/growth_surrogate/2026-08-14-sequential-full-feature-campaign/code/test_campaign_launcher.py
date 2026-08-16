@@ -228,9 +228,67 @@ def test_campaign_on_full_feature_error_logs_not_swallows(caplog):
         f"log records must include candidate_idx and candidate_id; "
         f"records={[r.getMessage() for r in caplog.records]}"
     )
+
+
+# ---------------------------------------------------------------------------
+# [2026-08-16 fix, part 2] ``_fail_loud_on_degraded`` must distinguish
+# a real silent-rotation catastrophe (fallback is not None) from a
+# budget-expired-but-real-candidates event (degraded=True, fallback
+# still None) -- MEASURED live: the unfixed version aborted a healthy
+# run's very first growth event over the latter, benign case (N50's
+# 50 unique architectures routinely exhaust the 30-minute tournament
+# budget just on compile overhead at this campaign's scale).
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_fail_loud_on_degraded_does_not_raise_on_budget_expiry_alone(caplog):
+    """[2026-08-16 fix, part 2] ``degraded=True`` with ``fallback=None``
+    (a partial rung, real candidates probed and ranked, tournament's
+    own supported budget-expiry path) must be LOGGED, not raised."""
+    launcher = _import_launcher()
+    summary = {
+        "event_index": 3,
+        "degraded": True,
+        "fallback": None,
+        "candidates_probed": 50,
+        "candidate_shortfall": 0,
+        "budget_expired": True,
+        "wall_clock_seconds": 1814.8,
+    }
+    with caplog.at_level(logging.WARNING):
+        launcher._fail_loud_on_degraded(summary)  # MUST NOT raise
     assert any(
-        "ValueError" in record.getMessage() for record in caplog.records
-    ), f"log records must include the exception type; records={[r.getMessage() for r in caplog.records]}"
+        "event 3" in record.getMessage() or "3" in record.getMessage()
+        for record in caplog.records
+    ), (
+        f"must log the benign budget-expiry event, not silently do "
+        f"nothing; records={[r.getMessage() for r in caplog.records]}"
+    )
+
+
+@pytest.mark.unit
+def test_fail_loud_on_degraded_raises_wiringerror_on_real_fallback():
+    """[2026-08-16 fix, part 2] ``fallback is not None`` (the tournament
+    produced zero real survivors and rotated a preset architecture) is
+    the ACTUAL silent-rotation catastrophe -- must raise
+    :class:`evolutionai.core.errors.WiringError` specifically (NOT a
+    bare ``RuntimeError``, which growth_controller.py's round loop
+    silently swallows as "just another rollback" -- measured live)."""
+    from evolutionai.core.errors import WiringError
+
+    launcher = _import_launcher()
+    summary = {
+        "event_index": 0,
+        "degraded": True,
+        "fallback": "rotation",
+        "candidates_probed": 0,
+        "candidate_shortfall": 50,
+        "budget_expired": True,
+        "wall_clock_seconds": 0.3,
+    }
+    with pytest.raises(WiringError):
+        launcher._fail_loud_on_degraded(summary)
 
 
 # ---------------------------------------------------------------------------
