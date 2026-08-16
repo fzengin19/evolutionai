@@ -134,36 +134,33 @@ for _p in (
 #
 # `[2026-08-16 weight re-derivation]` ``w_loss = w_grad = 0.5`` was the
 # STARTING default per R2.2 ("a calibration question to revisit once
-# real paired data exists -- NOT a permanent constant"). That data now
-# exists: two independent real-GPU runs (this campaign's own v3/v4
-# launches, AND the older v4 shadow-telemetry run's segments 9/10,
-# 700+ combined rounds) show per-block gradient RMS under this
-# project's ``sf_normuon`` optimizer does not decay within any
-# observed horizon -- it climbs, sometimes for hundreds of rounds
-# straight, with zero turnover (a normalized optimizer keeps effective
-# update scale roughly constant by design, so raw grad RMS has no
-# general reason to shrink the way loss does). Combined with the
-# capped ``grad_ratio`` (``composite_loss_grad_trigger.py``'s
-# ``[2026-08-16 fix]``, floor of 1.0 when gradients are growing/
-# stable), the composite's WORST-CASE floor is exactly
-# ``w_grad * 1.0``. For the composite to remain CAPABLE of ever
-# reaching ``ratio_threshold * peak(C)`` (peak(C) is seeded near 1.0,
-# both ratios starting near their own opening baseline), ``w_grad``
-# must stay comfortably under ``ratio_threshold``. Set with a 2x
-# safety margin: ``w_grad = ratio_threshold / 2 = 0.015``. This still
-# gives the gradient term real, measurable influence (a genuine decay,
-# on the rare occasions grad_rms does decay -- e.g. right after a
-# fresh Lego docks, see the older run's segment 11 -- accelerates
-# firing), it just can no longer single-handedly block admission
-# forever the way an equal 0.5 weight was PROVEN to (measured: loss_
-# ratio alone decayed to 0.0014 by round 139 with zero admission on
-# the pre-fix 0.5/0.5 weighting). Not a permanent constant either --
-# revisit if a future architecture/optimizer change alters grad_rms's
-# measured behaviour.
+# real paired data exists -- NOT a permanent constant"). Real GPU data
+# (this campaign's own v3/v4/v5 launches, AND the older v4 shadow-
+# telemetry run's segments 9/10 -- 700+ combined rounds) show per-
+# block gradient RMS under this project's ``sf_normuon`` optimizer
+# does not decay within any observed horizon (a normalized optimizer
+# keeps effective update scale roughly constant by design).
+#
+# `[2026-08-16 multiplicative redesign]` A first fix (capping
+# ``grad_ratio`` at 1.0 + a small additive ``w_grad=0.015``) was
+# STILL measured to never fire on real GPU (v5: loss_ratio decayed to
+# 0.0053 by round 58 with zero admission) -- because under the
+# additive SUM form the composite's floor is exactly ``w_grad * 1.0``,
+# and offline replay against v5's real round_log.jsonl proved NO
+# additive weight is both safe (never blocks forever) and meaningful
+# (moves the fire round by more than 1-3 rounds; see
+# ``composite_loss_grad_trigger.py``'s module docstring for the full
+# replay numbers). Switched the underlying formula to a MULTIPLICATIVE
+# composite (``C = w_loss*loss_ratio*(1+w_grad*grad_ratio)``), which
+# has no such floor: as loss_ratio -> 0 (reliably, every observed
+# segment), C -> 0 regardless of grad_ratio. ``w_grad=1.0`` is now
+# safe AND meaningful (a fully healthy/growing gradient doubles the
+# effective required loss decay); ``w_loss=1.0`` is a neutral scale
+# (required positive, has no effect on WHEN the trigger fires).
 SMOOTHING = 4
 COMPOSITE_RATIO_THRESHOLD = 0.03
-COMPOSITE_W_GRAD = COMPOSITE_RATIO_THRESHOLD / 2.0  # 0.015
-COMPOSITE_W_LOSS = 1.0 - COMPOSITE_W_GRAD  # 0.985
+COMPOSITE_W_GRAD = 1.0
+COMPOSITE_W_LOSS = 1.0
 
 
 # `[R2 2026-08-15]` Module-level holder for the composite trigger's

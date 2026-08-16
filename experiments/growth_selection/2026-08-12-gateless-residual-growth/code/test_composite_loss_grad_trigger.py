@@ -107,33 +107,39 @@ def _drive(trigger, rounds):
 
 
 # ---------------------------------------------------------------------------
-# Reference fixture: 12-round drive, peak(C)=1.0, fire round=11
+# Reference fixture: 12-round drive.
+# `[2026-08-16 multiplicative redesign]` The composite formula is now
+# ``C = w_loss * loss_ratio * (1 + w_grad * grad_ratio)`` (was the
+# weighted SUM). Every hand-computed value below is re-derived for the
+# NEW formula -- values differ from this fixture's pre-fix history.
 # ---------------------------------------------------------------------------
-#
-# ``rounds=12`` is the smallest count where the canonical
-# "both-ratios-decay-to-0.03-and-composite-fires-at-3%-of-own-peak"
-# scenario completes:
 #
 #   - 8 grad_rms observations of 2.0 (rounds 0..7) -> 8th call is
 #     the FIRST evaluable round; opening == recent == 2.0;
-#     grad_ratio = 1.0; loss_ratio at this round = 1.0 (scripted);
-#     C = 1.0; peak(C) seeded at 1.0.
-#   - 4 grad_rms observations of 0.06 (rounds 8..11) -> at the 12th
-#     call, recent = [0.06, 0.06, 0.06, 0.06] = 0.06; opening =
-#     [2, 2, 2, 2] = 2; grad_ratio = 0.03; loss_ratio = 0.03
-#     (scripted); C = 0.5*0.03 + 0.5*0.03 = 0.03; peak(C) = 1.0;
-#     threshold = 0.03; 0.03 <= 0.03 -> FIRE on the 12th call
-#     (round index 11).
+#     grad_ratio = 1.0 (capped, trivially -- raw ratio is already
+#     exactly 1.0); loss_ratio at this round = 1.0 (scripted);
+#     C = 0.5 * 1.0 * (1 + 0.5*1.0) = 0.75; peak(C) seeded at 0.75.
+#   - 4 grad_rms observations of 0.06 (rounds 8..11) -> the smoothed
+#     recent/opening ratio decays across these 4 calls (0.7575, 0.515,
+#     0.2725, 0.03 -- the recent WINDOW only fully fills with 0.06
+#     values by the 12th call); loss_ratio = 0.03 (scripted) from
+#     round 8 onward. Because ``C`` is now MULTIPLICATIVE, it drops
+#     BELOW ``ratio_threshold * peak(C)`` (= 0.03 * 0.75 = 0.0225)
+#     immediately at round 8 (C = 0.5*0.03*(1+0.5*0.7575) =
+#     0.0206..., already <= 0.0225) and stays fired every round after
+#     (C only decreases further as grad_ratio keeps decaying toward
+#     0.03). This is a STRUCTURAL property of the multiplicative form
+#     (see module docstring): once loss_ratio crosses its own
+#     decay threshold, a healthy-but-decaying grad_ratio cannot pull
+#     it back above the line the way an additive floor could.
 #
 # Rounds 0..6: composite refuses (inner publishes ``None`` ratio, or
 # the composite has fewer than 8 grad observations).
 #
-# Round 7: composite's first evaluable round; C = 1.0 > 0.03 -> refuse.
+# Round 7: composite's first evaluable round; C = 0.75 > 0.0225 ->
+# refuse (peak(C) is ALSO seeded here, at 0.75).
 #
-# Rounds 8..10: grad_ratio is mid-decay; C is between 0.03 and 1.0;
-# composite refuses.
-#
-# Round 11: fire.
+# Rounds 8..11: fire (C <= 0.0225 every round from here on).
 #
 _ROUNDS = 12
 _LOSS_RATIOS = [None] * 7 + [1.0] + [0.03] * (_ROUNDS - 8)
@@ -149,21 +155,20 @@ def test_composite_fires_at_exactly_3pct_of_own_peak():
     """Hand-computed fixture: pin the EXACT fire round.
 
     See ``_LOSS_RATIOS`` / ``_GRAD_RMS_VALUES`` above. The fire
-    round is exactly ``11`` (the 12th ``should_grow`` call); every
-    earlier call refuses. The first post-fire call (round 12 in a
-    longer drive) continues to fire, but the assertion is on the
-    FIRST fire.
+    round is exactly ``8`` (the 9th ``should_grow`` call) under the
+    multiplicative formula; every earlier call refuses, and every
+    round from 8 onward continues to fire (C only decreases further).
 
     Mutating the production code ANY of the following ways makes this
     test fail:
-      - Round 7's "C = 1.0 > 0.03 -> refuse" branch returning True
+      - Round 7's "C = 0.75 > 0.0225 -> refuse" branch returning True
         (e.g. a compare flipped from ``>`` to ``<=``);
       - The opening-seeded peak(C) being miscounted (e.g. an off-by-one
-        that puts the peak at 0.06 instead of 1.0, causing premature
-        fire on round 8 or 9);
+        that puts the peak at something smaller than 0.75, causing
+        premature fire on an earlier round);
       - The recent-window read being truncated to fewer than 4 entries
         (e.g. ``self._grad_observations[-self._smoothing + 1:]``),
-        which would make the 12th call's "recent" empty.
+        which would make a later call's "recent" empty.
     """
     inner = _ScriptedLossDetector(_LOSS_RATIOS)
     grad_fn = _ScriptedGradFn(_GRAD_RMS_VALUES)
@@ -185,33 +190,28 @@ def test_composite_fires_at_exactly_3pct_of_own_peak():
     )
     # Round 7 -- the FIRST evaluable round. Composite has 8 grad
     # observations all == 2.0 -> grad_ratio = 1.0; loss_ratio = 1.0
-    # (scripted); C = 0.5 + 0.5 = 1.0; peak(C) seeded at 1.0; FIRE
-    # threshold 0.03 * 1.0 = 0.03. C > 0.03 -> MUST refuse. A
-    # mutation that flips the comparison (e.g. ``>`` to ``<=``) or
-    # that seeds an off-by-one peak (e.g. 0.999) makes this round
-    # fire prematurely -- the test fails HERE, before the fire round
+    # (scripted); C = 0.5*1.0*(1+0.5*1.0) = 0.75; peak(C) seeded at
+    # 0.75; FIRE threshold 0.03 * 0.75 = 0.0225. C > 0.0225 -> MUST
+    # refuse. A mutation that flips the comparison (e.g. ``>`` to
+    # ``<=``) or that seeds an off-by-one peak makes this round fire
+    # prematurely -- the test fails HERE, before the fire round
     # assertion can even be evaluated.
     assert decisions[7] is False, (
         f"composite must refuse on round 7 (the first evaluable "
-        f"round: C = 1.0, peak(C) = 1.0, threshold = 0.03 -> 1.0 > "
-        f"0.03 -> refuse); an early-fire mutation (e.g. ``>`` -> "
-        f"``<=`` or peak seeded at 0.999) trips this assertion. "
-        f"decisions={decisions!r}"
+        f"round: C = 0.75, peak(C) = 0.75, threshold = 0.0225 -> "
+        f"0.75 > 0.0225 -> refuse); an early-fire mutation (e.g. "
+        f"``>`` -> ``<=`` or a miscounted peak) trips this "
+        f"assertion. decisions={decisions!r}"
     )
-    # Rounds 8..10 must refuse: composite is evaluable, but C is
-    # between 0.03 and 1.0 (grad_ratio still mid-decay). The
-    # EXACT fire round is 11 (the 12th call).
-    assert decisions[11] is True, (
-        f"composite must fire on round 11 (the 12th call, "
-        f"peak(C)=1.0, C=0.03, threshold=0.03); got "
-        f"decisions={decisions!r}"
-    )
-    # Pre-fire rounds (8..10) all refuse (sanity check the
-    # mid-decay behaviour).
-    assert decisions[8:11] == [False] * 3, (
-        f"composite must refuse during mid-decay (grad_ratio "
-        f"between 0.03 and 1.0 -> composite between 0.03 and "
-        f"1.0); got {decisions[8:11]!r}"
+    # Rounds 8..11 must all fire: C = 0.5*0.03*(1+0.5*grad_ratio),
+    # and grad_ratio (0.7575 -> 0.515 -> 0.2725 -> 0.03) only ever
+    # DECREASES from round 8 onward, so C only decreases too -- every
+    # value is already <= the 0.0225 threshold at round 8.
+    assert decisions[8:] == [True] * 4, (
+        f"composite must fire on EVERY round from 8 onward under the "
+        f"multiplicative formula (C = 0.0207, 0.0189, 0.0170, 0.0152 "
+        f"across rounds 8..11, all <= threshold 0.0225); got "
+        f"decisions[8:]={decisions[8:]!r}"
     )
 
 
@@ -221,43 +221,38 @@ def test_composite_fires_at_exactly_3pct_of_own_peak():
 # ---------------------------------------------------------------------------
 
 
-def test_composite_distinguishes_weighted_sum_from_and_gate():
-    """The canonical 0.03/0.03 fixture is symmetric: both the weighted
-    SUM (``w_loss=0.5`` * 0.03 + ``w_grad=0.5`` * 0.03 = 0.03) and an
-    AND gate (both ratios <= 0.03) fire on round 11. The auditor
-    flagged this as a failing-to-distinguish defect.
+def test_composite_distinguishes_multiplicative_modulation_from_and_gate():
+    """[2026-08-16 multiplicative redesign, renamed from `..._weighted_
+    sum_from_and_gate`] The composite must NOT collapse into an AND
+    gate (both ratios independently <= ratio_threshold) -- the
+    earlier council's AND-gate proposal was already falsified this
+    session (R2.3) and must not silently reappear.
 
-    A SECOND fixture is required to pin the weighted-sum semantics.
-    The chosen fixture:
-      - Uses ``w_loss=0.9, w_grad=0.1`` (NOT the default 0.5/0.5) so
-        the ratio of weights is detectable.
+    Fixture (``w_loss=0.9, w_grad=0.1``, so the weights are
+    detectable, not the 1.0/1.0 default):
       - Round 7 (first evaluable): loss_ratio = 1.0, grad_ratio = 1.0,
-        C = 0.9 + 0.1 = 1.0, peak(C) = 1.0.
-      - Round 11: loss_ratio = 0.01, grad_ratio = 0.1,
-        C = 0.9 * 0.01 + 0.1 * 0.1 = 0.009 + 0.01 = 0.019,
-        threshold = 0.03 * 1.0 = 0.03. 0.019 <= 0.03 -> FIRES.
-      - Equivalent AND gate at threshold 0.03: ``loss_ratio = 0.01``
-        passes but ``grad_ratio = 0.1 > 0.03`` FAILS the gate -> NO
-        FIRE.
+        C = 0.9*1.0*(1+0.1*1.0) = 0.99; peak(C) = 0.99.
+      - Round 8: loss_ratio = 0.01 (scripted from here on), grad_ratio
+        = 0.775 (mid-decay -- opening=1.0, recent window still mixes
+        3 old 1.0 observations with 1 new 0.1 observation),
+        C = 0.9*0.01*(1+0.1*0.775) = 0.0097, threshold =
+        0.03*0.99 = 0.0297. 0.0097 <= 0.0297 -> FIRES immediately.
+      - An AND gate at threshold 0.03 would REFUSE this same round:
+        grad_ratio = 0.775 > 0.03 fails the gate, even though
+        loss_ratio = 0.01 <= 0.03 passes it.
 
-    So this fixture is fired by the weighted SUM but refused by any
-    AND gate that independently requires BOTH ratios <= 0.03. A
-    mutation that silently substitutes an AND gate (the rejected
-    earlier-council proposal) makes this test fail with the round-11
-    fire assertion. The inner detector's threshold is set to 1.0 so
-    the inner side never independently gates the fire.
+    So this fixture is fired by the multiplicative composite while a
+    naive AND gate (independently requiring both ratios <= threshold)
+    would still be refusing -- grad_ratio doesn't even need to decay
+    NEAR the threshold for the composite to fire, because it only
+    MODULATES the (already-satisfied) loss-side decay, it does not
+    gate it. A mutation that silently substitutes an AND gate makes
+    this test fail at the round-8 fire assertion. The inner
+    detector's threshold is set to 1.0 so the inner side never
+    independently gates the fire.
     """
-    # Round 7 (first evaluable): loss_ratio = 1.0; rounds 8..11
-    # (post-evaluable) all carry the same scripted loss_ratio = 0.01.
-    # The script keeps the inner detector firing on every evaluable
-    # round (threshold = 1.0 > 0.01), so the composite's decision is
-    # NOT shadowed by the inner.
     rounds = 12
     loss_ratios = [None] * 7 + [1.0] + [0.01] * (rounds - 8)
-    # The grad_rms series is constructed so the smoothed
-    # recent / opening ratio = 0.1 at round 11 (opening = 1.0 the
-    # whole way; recent at round 11 is the average of obs[8:12] = 0.1,
-    # so we set obs[8:12] = [0.1] * 4).
     grad_rms_values = [1.0] * 8 + [0.1] * (rounds - 8)
     inner = _ScriptedLossDetector(loss_ratios, inner_threshold=1.0)
     grad_fn = _ScriptedGradFn(grad_rms_values)
@@ -270,34 +265,25 @@ def test_composite_distinguishes_weighted_sum_from_and_gate():
         smoothing=4,
     )
     decisions = _drive(composite, rounds)
-    # Round 7: C = 1.0, peak(C) = 1.0 -> refuse.
+    # Round 7: C = 0.99, peak(C) = 0.99, threshold = 0.0297 -> refuse.
     assert decisions[7] is False, (
         f"composite must refuse on round 7 (opening composite); "
         f"decisions={decisions!r}"
     )
-    # Rounds 8..10: C is between 0.0865 and 0.0415 (grad_ratio is
-    # mid-decay: 0.775, 0.55, 0.325, before settling to 0.1 at round
-    # 11). 0.0865 > 0.03 -> refuse. The FIRST post-evaluable round on
-    # which the weighted sum fires is round 11 (grad_ratio = 0.1,
-    # C = 0.9*0.01 + 0.1*0.1 = 0.019, threshold = 0.03*1.0 = 0.03).
-    # The CORRESPONDING AND gate (both ratios <= 0.03) would refuse
-    # on this round: grad_ratio = 0.1 > 0.03 -> FAIL.
-    assert decisions[11] is True, (
-        f"weighted-sum composite must fire on round 11: C = "
-        f"0.9*0.01 + 0.1*0.1 = 0.019, threshold = 0.03*1.0 = 0.03, "
-        f"0.019 <= 0.03 -> fire. An AND gate (both ratios <= 0.03) "
-        f"would refuse (grad_ratio = 0.1 > 0.03). decisions={decisions!r}"
+    # Round 8 onward: fires immediately and stays fired (C only
+    # decreases as grad_ratio keeps decaying toward 0.1).
+    assert decisions[8:] == [True] * 4, (
+        f"multiplicative composite must fire from round 8 onward: "
+        f"C = 0.9*0.01*(1+0.1*grad_ratio), grad_ratio = 0.775 at "
+        f"round 8 already gives C=0.0097 <= threshold=0.0297. An AND "
+        f"gate (grad_ratio <= 0.03 required independently) would "
+        f"still be refusing at round 8 (0.775 > 0.03). "
+        f"decisions[8:]={decisions[8:]!r}"
     )
-    # Pre-fire rounds (8..10) all refuse.
-    assert decisions[8:11] == [False] * 3, (
-        f"weighted-sum composite must refuse during mid-decay "
-        f"(grad_ratio 0.775 -> 0.55 -> 0.325 -> C between 0.0865 "
-        f"and 0.0415, all above 0.03); got {decisions[8:11]!r}"
-    )
-    # Sanity: the canonical 0.5/0.5 fixture ALSO fires -- this is a
-    # SECOND, distinguishing assertion. The combination proves the
-    # class is NOT an AND gate (an AND gate would refuse this
-    # 0.9/0.1 fixture because grad_ratio = 0.1 > 0.03).
+    # Sanity: the canonical 0.5/0.5 fixture ALSO fires (from round 8,
+    # per the canonical-fixture test) -- a SECOND, distinguishing
+    # assertion that the class is not an AND gate under a different
+    # weighting either.
     inner2 = _ScriptedLossDetector(_LOSS_RATIOS, inner_threshold=1.0)
     grad_fn2 = _ScriptedGradFn(_GRAD_RMS_VALUES)
     composite2 = CompositeLossGradTrigger(
@@ -309,8 +295,8 @@ def test_composite_distinguishes_weighted_sum_from_and_gate():
         smoothing=4,
     )
     decisions2 = _drive(composite2, _ROUNDS)
-    assert decisions2[11] is True, (
-        f"canonical 0.5/0.5 fixture must still fire on round 11; "
+    assert decisions2[8] is True, (
+        f"canonical 0.5/0.5 fixture must also fire from round 8; "
         f"decisions={decisions2!r}"
     )
 
@@ -369,25 +355,32 @@ def test_composite_peak_resets_on_note_growth_event():
     # If it equals segment 1's peak (~2.0 in the contrived
     # scenario), the peak leaked.
     # Build a segment-1 peak of 2.0:
+    # `[2026-08-16 multiplicative redesign]` C = w_loss*loss_ratio*
+    # (1+w_grad*grad_ratio). At round 7 (first evaluable): opening-
+    # grad = recent-grad = 1.0 -> grad_ratio = 1.0; loss_ratio = 2.0
+    # (scripted). C = 0.5*2.0*(1+0.5*1.0) = 1.5 -- segment 1's peak
+    # (coincidentally the SAME numeric value the old additive formula
+    # gave here, since 0.5*2.0+0.5*1.0 = 0.5*2.0*(1+0.5*1.0) = 1.5 --
+    # not true in general, just at this specific point).
     seg1_ratios = [None] * 7 + [2.0] + [0.03] * 4  # round 7: ratio=2.0 (peak)
     seg1_grad_rms = [1.0] * 8 + [0.015] * 4  # opening 1.0, recent 0.015 (grad_ratio=0.015)
-    # At round 7 (first evaluable): C = 0.5*2.0 + 0.5*1.0 = 1.5
-    # (not 2.0, because grad_ratio = 1.0 here). Let me think.
-    # Actually opening-grad = 1.0, recent-grad = 1.0, grad_ratio = 1.0
-    # at round 7. loss_ratio = 2.0 (scripted). C = 0.5*2.0 + 0.5*1.0
-    # = 1.5. That's segment 1's peak.
-    # Round 11: loss_ratio = 0.03, grad_ratio = 0.015. C = 0.5*0.03 +
-    # 0.5*0.015 = 0.015 + 0.0075 = 0.0225. Threshold = 0.03 * 1.5 =
-    # 0.045. 0.0225 <= 0.045 -> FIRE on round 11.
-    # So segment 1's peak is 1.5.
+    # Round 8 (first post-evaluable round -- fires immediately under
+    # the multiplicative form, unlike the additive form's round-11
+    # fire): loss_ratio = 0.03, grad_ratio mid-decay (opening=1.0,
+    # recent = mean of 3 remaining 1.0s + 1 new 0.015 = 0.75375).
+    # C = 0.5*0.03*(1+0.5*0.75375) = 0.02065... <= threshold
+    # 0.03*1.5 = 0.045 -> FIRE on round 8 (and every round after,
+    # since C only keeps decreasing as grad_ratio decays further
+    # toward 0.015).
+    #
     # Segment 2: loss_ratio = 1.0 at first evaluable, grad_ratio = 1.0
-    # throughout (constant). C = 0.5*1.0 + 0.5*1.0 = 1.0 at round 7.
-    # Segment 2's OWN peak should be 1.0. If leaked, it'd be 1.5,
-    # so the threshold would be 0.03 * 1.5 = 0.045. C = 1.0 at every
-    # round, 1.0 > 0.045 -> refuse. But that's the SAME decision as
-    # with segment-2's own threshold of 0.03 * 1.0 = 0.03 (1.0 > 0.03).
-    # So the leak is undetectable through DECISIONS alone; we have
-    # to inspect ``composite.composite_peak`` directly.
+    # throughout (constant). C = 0.5*1.0*(1+0.5*1.0) = 0.75 at round
+    # 7. Segment 2's OWN peak should be 0.75. If segment 1's peak
+    # (1.5) leaked, ``composite.composite_peak`` would read 1.5
+    # instead -- that's the property this test inspects directly
+    # (a "did it fire" comparison alone can't distinguish the two,
+    # since segment 2's C stays flat at 0.75 either way -- above
+    # BOTH its own threshold 0.0225 and a leaked threshold 0.045).
     rounds_seg = 12
     seg2_ratios = [None] * 7 + [1.0] + [1.0] * (rounds_seg - 8)
     seg2_grad_rms = [1.0] * rounds_seg
@@ -404,9 +397,10 @@ def test_composite_peak_resets_on_note_growth_event():
         smoothing=4,
     )
     decisions1 = _drive(composite, rounds_seg)
-    assert decisions1[11] is True, (
-        f"segment 1 must fire on round 11 (peak(C)=1.5, C=0.0225, "
-        f"threshold=0.045); got {decisions1!r}"
+    assert decisions1[8] is True, (
+        f"segment 1 must fire on round 8 (peak(C)=1.5, "
+        f"C=0.5*0.03*(1+0.5*0.75375)=0.020653125, threshold=0.045); "
+        f"got {decisions1!r}"
     )
     # Confirm segment 1's peak was 1.5.
     assert composite.composite_peak is not None
@@ -431,12 +425,12 @@ def test_composite_peak_resets_on_note_growth_event():
     grad1._values = seg2_grad_rms
     # Drive segment 2's first 8 rounds (enough to set its OWN peak).
     _drive(composite, 8)
-    # Segment 2's peak should be 1.0 (loss_ratio = 1.0, grad_ratio = 1.0).
+    # Segment 2's peak should be 0.75 (0.5*1.0*(1+0.5*1.0)).
     # If segment 1's peak (1.5) leaked, the peak would be 1.5.
     assert composite.composite_peak is not None
     seg2_peak = composite.composite_peak
-    assert abs(seg2_peak - 1.0) < 1e-9, (
-        f"segment 2 peak(C) must be 1.0 (own opening composite); "
+    assert abs(seg2_peak - 0.75) < 1e-9, (
+        f"segment 2 peak(C) must be 0.75 (own opening composite); "
         f"got {seg2_peak!r} -- segment-1 peak leaked through "
         f"note_growth_event"
     )
@@ -580,7 +574,8 @@ def test_grad_ratio_peak_uses_same_algorithm_as_loss_ratio():
     ``peak = max(opening_mean, current)`` on the FIRST evaluation;
     ``peak = max(peak, current)`` thereafter. Drive the canonical
     fixture and assert ``composite_peak`` was seeded from the
-    opening-window composite (1.0).
+    opening-window composite (0.75, under the multiplicative formula
+    -- [2026-08-16 multiplicative redesign]).
     """
     inner = _ScriptedLossDetector(_LOSS_RATIOS)
     grad_fn = _ScriptedGradFn(_GRAD_RMS_VALUES)
@@ -597,17 +592,17 @@ def test_grad_ratio_peak_uses_same_algorithm_as_loss_ratio():
     decisions = _drive(composite, 8)
     # Rounds 0..6 must refuse.
     assert decisions[:7] == [False] * 7
-    # Round 7: C = 1.0 > 0.03 -> refuse. (The composite has 8 grad
+    # Round 7: C = 0.75 > 0.0225 -> refuse. (The composite has 8 grad
     # observations all 2.0 -> grad_ratio = 1.0; loss_ratio = 1.0;
-    # C = 1.0.)
+    # C = 0.5*1.0*(1+0.5*1.0) = 0.75.)
     assert decisions[7] is False
     # Peak-tracker property: composite_peak was seeded on round 7
-    # at C = 1.0 (opening-composite: 0.5*1.0 + 0.5*1.0 = 1.0).
+    # at C = 0.75 (opening-composite: 0.5*1.0*(1+0.5*1.0)).
     assert composite.composite_peak is not None
-    assert abs(composite.composite_peak - 1.0) < 1e-9, (
+    assert abs(composite.composite_peak - 0.75) < 1e-9, (
         f"composite_peak must be seeded from opening-window composite "
-        f"= 1.0 (loss_ratio=1.0, grad_ratio=1.0); got "
-        f"{composite.composite_peak!r}"
+        f"= 0.75 (loss_ratio=1.0, grad_ratio=1.0, multiplicative "
+        f"formula); got {composite.composite_peak!r}"
     )
 
 
@@ -647,8 +642,9 @@ def test_grad_ratio_is_capped_at_one_and_does_not_inflate_the_peak():
     smoothed ratios of 1.0, 1.05, 1.1, 1.5, 1.4 across rounds 7..11 --
     and assert ``grad_peak_ratio`` stays pinned at exactly 1.0
     throughout (not 1.5), and ``composite_peak`` stays pinned at
-    exactly 1.0 too (not 1.25, since ``loss_ratio`` is a constant 1.0
-    and the capped ``grad_ratio`` never exceeds 1.0 either)."""
+    exactly 0.75 too (``[2026-08-16 multiplicative redesign]``:
+    0.5*1.0*(1+0.5*1.0), since ``loss_ratio`` is a constant 1.0 and
+    the capped ``grad_ratio`` never exceeds 1.0 either)."""
     obs = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2, 2.6, 0.6]
     rounds = len(obs)
     loss_ratios = [None] * 7 + [1.0] * (rounds - 7)
@@ -684,14 +680,14 @@ def test_grad_ratio_is_capped_at_one_and_does_not_inflate_the_peak():
         f"growing gradient RMS must never inflate its own peak"
     )
     # composite_peak: with loss_ratio=1.0 constant and grad_ratio
-    # capped at 1.0 throughout, C = 0.5*1.0 + 0.5*1.0 = 1.0 every
-    # evaluable round -- NOT 1.25 (the pre-fix value driven by the
-    # uncapped 1.5 grad_ratio spike).
+    # capped at 1.0 throughout, C = 0.5*1.0*(1+0.5*1.0) = 0.75 every
+    # evaluable round -- NOT the larger value an uncapped grad_ratio
+    # spike (raw peak 1.5) would have produced.
     assert composite.composite_peak is not None
-    assert abs(composite.composite_peak - 1.0) < 1e-9, (
-        f"[2026-08-16 fix] composite_peak must stay at 1.0 (0.5*1.0 "
-        f"+ 0.5*1.0-capped), not 1.25 (the pre-fix value an "
-        f"uncapped grad_ratio=1.5 spike would have produced); got "
+    assert abs(composite.composite_peak - 0.75) < 1e-9, (
+        f"[2026-08-16 fix] composite_peak must stay at 0.75 "
+        f"(0.5*1.0*(1+0.5*1.0-capped)), not a larger value driven "
+        f"by an uncapped grad_ratio spike; got "
         f"{composite.composite_peak!r}"
     )
 
@@ -755,40 +751,68 @@ def test_grad_ratio_cap_lets_genuine_decay_register_after_growth():
 
 
 # ---------------------------------------------------------------------------
-# [2026-08-16 weight re-derivation] structural invariant: w_grad must
-# stay comfortably under ratio_threshold, or the composite becomes
-# mathematically incapable of ever firing (see module docstring's
-# "weight re-derivation" note). This is a MECHANICAL guard against a
-# future default-weight edit silently reintroducing the proven-stalled
-# 0.5/0.5 split.
+# [2026-08-16 multiplicative redesign] structural invariant: under the
+# multiplicative composite, w_loss must stay strictly positive (a
+# required scale, not an optional weighted-sum term -- w_loss=0
+# collapses composite AND composite_peak to 0 identically, firing
+# trivially on the first evaluable round). w_grad has NO comparable
+# upper bound -- unlike the replaced additive SUM form, ANY
+# non-negative w_grad is safe (never creates an unreachable floor).
+# This is a MECHANICAL guard against a future default-weight edit
+# reintroducing a w_loss<=0 degenerate default, and a live replay
+# proving the defaults actually fire on a genuinely decaying
+# trajectory (not just a static assertion on the numbers).
 # ---------------------------------------------------------------------------
 
 
-def test_default_w_grad_stays_safely_under_default_ratio_threshold():
-    """[2026-08-16 weight re-derivation] Given grad_ratio's measured
-    floor of 1.0 (real GPU data, see the ``[2026-08-16 fix]`` cap
-    above), the composite's worst-case value is ``w_grad * 1.0``. For
-    the composite to remain capable of reaching
-    ``ratio_threshold * peak(C)`` (peak(C) seeded near 1.0), w_grad
-    must be strictly less than ratio_threshold -- at w_grad ==
-    ratio_threshold the composite is only reachable in the limit
-    (loss_ratio -> 0 exactly), and above it, never. Assert a real
-    safety margin (>= 2x), not just "less than", so this can't
-    regress to a borderline value that only works by luck on a
-    particular run's peak(C) seed."""
+def test_default_weights_are_valid_and_fire_on_a_decaying_trajectory():
+    """[2026-08-16 multiplicative redesign] ``w_loss`` must be
+    strictly positive (the required-positive-scale constructor
+    invariant); ``w_grad`` must be non-negative. Then, replaying the
+    DEFAULT weights against a scripted trajectory where loss_ratio
+    decays to a tiny value while grad_ratio stays PINNED at its 1.0
+    cap the entire time (the worst case measured on real GPU data --
+    gradient RMS that never decays) must still fire: this is exactly
+    the property the additive form was PROVEN to lack (see the module
+    docstring's "multiplicative redesign" note) and the multiplicative
+    form is guaranteed to have (C -> 0 as loss_ratio -> 0, regardless
+    of grad_ratio, whenever w_loss > 0)."""
     w_grad = _cgt_module._DEFAULT_W_GRAD
     w_loss = _cgt_module._DEFAULT_W_LOSS
     threshold = _cgt_module._DEFAULT_RATIO_THRESHOLD
-    assert abs((w_loss + w_grad) - 1.0) < 1e-9, (
-        f"w_loss + w_grad must sum to 1.0; got {w_loss} + {w_grad} = "
-        f"{w_loss + w_grad}"
+    assert w_loss > 0.0, (
+        f"w_loss must be strictly positive (required scale on the "
+        f"multiplicative composite); got {w_loss!r}"
     )
-    assert w_grad <= threshold / 2.0, (
-        f"[2026-08-16 weight re-derivation] w_grad ({w_grad}) must stay "
-        f"at or under HALF of ratio_threshold ({threshold}) -- a "
-        f"regression back toward equal weighting (0.5/0.5) was MEASURED "
-        f"on real GPU data to make the composite structurally incapable "
-        f"of ever firing, because grad_ratio's measured floor under "
-        f"this project's sf_normuon optimizer is 1.0 (see "
-        f"composite_loss_grad_trigger.py's grad_ratio cap)."
+    assert w_grad >= 0.0, f"w_grad must be non-negative; got {w_grad!r}"
+
+    # Worst case: grad_rms grows forever (never decays) -- grad_ratio
+    # stays pinned at its 1.0 cap for the entire drive. loss_ratio
+    # decays smoothly to a tiny value. If the composite can fire even
+    # here, it can fire under any real trajectory (a genuinely
+    # decaying grad_ratio only ACCELERATES firing relative to this).
+    rounds = 20
+    loss_ratios = [None] * 7 + [1.0] + [
+        max(0.001, 1.0 * (0.5 ** i)) for i in range(1, rounds - 7)
+    ]
+    grad_rms_growing = [float(2 + i) for i in range(rounds)]  # monotone growth
+    inner = _ScriptedLossDetector(loss_ratios, inner_threshold=1.0)
+    grad_fn = _ScriptedGradFn(grad_rms_growing)
+    composite = CompositeLossGradTrigger(
+        inner,
+        grad_rms_fn=grad_fn,
+        w_loss=w_loss,
+        w_grad=w_grad,
+        ratio_threshold=threshold,
+        smoothing=4,
+    )
+    decisions = _drive(composite, rounds)
+    assert any(decisions), (
+        f"[2026-08-16 multiplicative redesign] the DEFAULT weights "
+        f"(w_loss={w_loss}, w_grad={w_grad}) must fire at some point "
+        f"even in the worst case (grad_ratio permanently pinned at "
+        f"its 1.0 cap, never decaying) once loss_ratio has decayed "
+        f"enough -- this is exactly the property the replaced "
+        f"additive form was PROVEN (on real GPU data) to lack; got "
+        f"decisions={decisions!r}"
     )
