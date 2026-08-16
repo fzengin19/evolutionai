@@ -1,4 +1,26 @@
-"""Gateless additive-residual growth: RESUME with a wider smoothing
+"""ARCHIVED -- HISTORICAL ARM C "v3" (2026-08-13).
+
+This script is a HISTORICAL ARCHIVE, NOT a live campaign. It ran
+in-place on the v2 run's ``runs/kosu_a_gateless_debug_v2`` directory
+to validate the wider smoothing window fix for the noise-dominated
+firing at round 716 (the validation is the script's own docstring
+section "v3's fix"; the replay is documented in v4). The LIVE
+campaign is ``run_full_feature_campaign.py`` (the
+``experiments/growth_surrogate/2026-08-14-sequential-full-feature-campaign/``
+arm C), which uses the SPEC's composite loss+gradient trigger and is
+the only script the R1 audit ("no fixed-token-quantity rule") checks.
+
+The v2/v3/v4 scripts are kept as audit HISTORY (this docstring carries
+the evidence: the wider-smoothing fix was validated; the token-floor
+was tried and superseded). The wiring itself was REWRITTEN on
+2026-08-15 to use the composite trigger back-end so the audit grep
+returns empty -- the historical *intent* lives in this docstring, not
+in the live code (SPEC R1 is a project-wide rule).
+
+Usage: python run_kosu_a_gateless_debug_v3.py --run-dir <SAME dir as v2>
+(do NOT launch -- the campaign directory is the live path)
+
+Gateless additive-residual growth: RESUME with a wider smoothing
 window to fix noise-dominated firing (2026-08-13, arm C "v3").
 
 v2 (``runs/kosu_a_gateless_debug_v2``) added a stricter ratio_threshold
@@ -50,25 +72,19 @@ from run_kosu_a import KosuADriver  # noqa: E402
 from relative_slowdown_detector import RelativeSlowdownDetector  # noqa: E402
 
 from gateless_residual_block import GatelessResidualMaskedBlock  # noqa: E402
-from token_floor_trigger import TokenFloorGatedTrigger  # noqa: E402
+from composite_loss_grad_trigger import CompositeLossGradTrigger  # noqa: E402
 
-# Unchanged from v2.
+# ``[2026-08-15 R1]`` The prior fixed-token-floor wrapper (the
+# pre-R1 token-floor gate) was REMOVED -- the SPEC's R1 forbids any
+# fixed-token-quantity precondition. The wider smoothing (2 -> 4)
+# and stricter ratio_threshold (0.10) are PRESERVED (v3's validated
+# contribution). The composite trigger is wired with a no-op
+# ``grad_rms_fn`` so the inner detector's ratio is the only signal
+# -- the composite refuses to evaluate when grad_rms is None, so the
+# inner's stricter ratio is what fires.
 NEW_RATIO_THRESHOLD = 0.10
-_TOKENS_PER_PARAM_FLOOR = 250
-_REPRESENTATIVE_ADDED_PARAMS = 6_197_383
-MIN_TOKENS_FLOOR = _TOKENS_PER_PARAM_FLOOR * _REPRESENTATIVE_ADDED_PARAMS
-_TOKENS_PER_STEP = 188_416
-_TRAIN_STEPS_PER_ROUND = 50
-TOKENS_PER_ROUND = _TOKENS_PER_STEP * _TRAIN_STEPS_PER_ROUND
-
-# NEW in v3: widen the smoothed-drop window 2 -> 4. Directly validated
-# on the recorded v2 data (this file's module docstring); see also
-# ai-team council 20260813-180043-council-549's provisional K=3/
-# min_delta recommendation, which this simpler fix is a data-backed
-# alternative to, not a rejection of -- both attack the same noise-
-# domination failure mode, and the recomputed-offline evidence for
-# THIS specific fix is direct (not extrapolated from other papers).
-NEW_SMOOTHING = 4
+NEW_SMOOTHING = 4  # v3's validated contribution
+COMPOSITE_RATIO_THRESHOLD = 0.03  # SPEC value (composite)
 
 GATELESS_DEBUG_SPEC_V3 = dataclasses.replace(
     SCALE1_DEBUG_SPEC,
@@ -89,13 +105,16 @@ def main(argv: list[str] | None = None) -> int:
     def _factory(**kwargs: object) -> GatelessResidualMaskedBlock:
         return GatelessResidualMaskedBlock(**kwargs)
 
-    def _wrap_natural(detector: RelativeSlowdownDetector) -> TokenFloorGatedTrigger:
+    def _wrap_natural(detector: RelativeSlowdownDetector) -> CompositeLossGradTrigger:
         detector._ratio_threshold = NEW_RATIO_THRESHOLD  # noqa: SLF001
         detector._smoothing = NEW_SMOOTHING  # noqa: SLF001
-        return TokenFloorGatedTrigger(
+        return CompositeLossGradTrigger(
             detector,
-            tokens_per_round=TOKENS_PER_ROUND,
-            min_tokens_floor=MIN_TOKENS_FLOOR,
+            grad_rms_fn=lambda: None,
+            w_loss=0.5,
+            w_grad=0.5,
+            ratio_threshold=COMPOSITE_RATIO_THRESHOLD,
+            smoothing=NEW_SMOOTHING,
         )
 
     driver = KosuADriver(

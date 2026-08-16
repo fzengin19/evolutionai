@@ -2,10 +2,21 @@
 
 Launches a FRESH KosuADriver run at scale=0.5 with:
 
-  * the SAME gateless-residual admission path this session already
-    validated -- ``GatelessResidualMaskedBlock`` +
-    ``TokenFloorGatedTrigger`` (smoothing=4, ratio_threshold=0.10,
-    token floor 250x params);
+  * the gateless-residual growth block (``GatelessResidualMaskedBlock``)
+    plus the new composite (loss+gradient) admission trigger
+    -- :class:`CompositeLossGradTrigger`, smoothing=4, peak-tracked,
+    fires when ``C = w_loss*loss_ratio + w_grad*grad_ratio`` first falls
+    to ``0.03`` of its own peak (``[R2 2026-08-15]``). The previous
+    hard-token-floor wrapper (a hard minimum-token gate, removed
+    ``[R1 2026-08-15]`` as a violation of this project's standing
+    "no fixed-token-quantity rule") is no longer wired anywhere in
+    this campaign -- the composite alone decides admission, with NO
+    minimum-token / minimum-round precondition of any kind;
+  * a 2-Lego sliding trainable window -- ``trainable_window_blocks=2``
+    (``[R3 2026-08-15]``) -- keeps the last 2 blocks trainable and
+    freezes the prefix (with the user's base of 2 Legos, "Lego 1
+    freezes when Lego 3 docks; Lego 2 freezes when Lego 4 docks"
+    follows from the existing helper's ``blocks[0:len-n]`` rule);
   * ``on_degraded_tournament`` wired to RAISE on the first degraded or
     fallback event (SS1b: a repeat of the silent-rotation bug is now
     IMPOSSIBLE to miss -- the run stops instead of silently completing);
@@ -78,17 +89,43 @@ for _p in (str(_THIS_DIR), str(_TOURNAMENT_CODE_DIR), str(_SURROGATE_CODE_DIR)):
 # need to import this module without a CUDA stack).
 
 
-# Decision-path constants: identical to v4 (user-set, then validated).
-# The campaign does NOT touch the admission trigger; it collects the
-# data a joint (loss, gradient) rule can later be designed FROM.
-RATIO_THRESHOLD = 0.10
+# `[R2 2026-08-15, SPEC_composite_trigger_and_sliding_window.md]`
+# Decision-path constants for the composite (loss + gradient) admission
+# trigger. NO fixed-token / fixed-round precondition gate exists
+# anywhere in this campaign (R1) -- the prior token-floor constants
+# that ``v2/v3/v4`` carried are intentionally REMOVED: a hard
+# minimum-token gate before the ratio is even consulted is exactly a
+# "spend X, then Y" rule, which the user's standing rule
+# (``[G4 2026-08-02]``: "...sabit şu kadar veri harcanınca şu olacak
+# gibi kurallar tamamen yasaklı...") forbids. The audit grep in
+# ``findings.md`` confirms no hard-token-floor wrapper (or any of its
+# constants) is wired anywhere live.
+#
+# ``SMOOTHING = 4`` is this session's already-validated loss-side value,
+# unchanged. ``ratio_threshold = 0.03`` is the user's explicit number
+# for the COMPOSITE signal; it is NOT a cross-threshold equivalence
+# claim against the prior ``0.10`` (that was calibrated against a
+# loss-only signal). ``w_loss = w_grad = 0.5`` is the STARTING default
+# (equal weight, the simplest defensible starting point). Per R2.2,
+# this weighting is a CALIBRATION QUESTION to revisit once real paired
+# (loss_ratio, grad_ratio) data exists from this campaign's own early
+# events -- NOT a permanent constant.
 SMOOTHING = 4
-_TOKENS_PER_PARAM_FLOOR = 250
-_REPRESENTATIVE_ADDED_PARAMS = 6_197_383
-MIN_TOKENS_FLOOR = _TOKENS_PER_PARAM_FLOOR * _REPRESENTATIVE_ADDED_PARAMS
-_TOKENS_PER_STEP = 188_416
-_TRAIN_STEPS_PER_ROUND = 50
-TOKENS_PER_ROUND = _TOKENS_PER_STEP * _TRAIN_STEPS_PER_ROUND
+COMPOSITE_RATIO_THRESHOLD = 0.03
+COMPOSITE_W_LOSS = 0.5
+COMPOSITE_W_GRAD = 0.5
+
+
+# `[R2 2026-08-15]` Module-level holder for the composite trigger's
+# ``grad_rms_fn`` closure. The closure (built inside ``_wrap_natural``)
+# needs to read the LIVE ``KosuADriver`` / ``_session`` / ``net`` at
+# decision time. ``_wrap_natural`` is invoked from inside the driver's
+# ``_build_growth_session`` (a method on ``KosuADriver``), so the
+# closure cannot capture ``self`` -- it captures this module-level dict,
+# which ``main`` populates AFTER constructing ``KosuADriver`` and BEFORE
+# calling ``driver.run()``. Mirrors the run_ctx_provider's own holder
+# pattern higher up in this file.
+_TRIGGER_HOLDER: dict[str, Any] = {}
 
 
 # `[F10 2026-08-15]` Per SPEC §4: at least 6, uncapped beyond that if the
@@ -597,20 +634,80 @@ def _make_run_ctx_provider() -> Any:
 
 
 # --------------------------------------------------------------------------
-# Admission trigger factory: identical to v4 (the validated path).
+# `[R2 2026-08-15]` Admission trigger factory: REPLACES the prior
+# hard-token-floor wrapper with the new
+# :class:`CompositeLossGradTrigger`. The inner ``RelativeSlowdownDetector``
+# is the SAME class v4 used -- only its threshold + smoothing are set
+# (``ratio_threshold`` is now overwritten to ``0.03`` for the COMPOSITE
+# signal; the inner detector's ``_ratio_threshold`` value is NOT what
+# fires -- the composite's ``ratio_threshold=0.03`` is -- but kept
+# reasonable so the inner's ``should_grow`` publishes a finite ``ratio``
+# the composite can combine with). The composite's
+# ``grad_rms_fn`` closure is built alongside ``grad_cv_fn`` /
+# ``grad_live_fn`` at the SAME call site (``run_kosu_a.py:2493-2497``
+# plus the new sibling), exactly the pattern H3 names. NO
+# minimum-token precondition exists (R1) -- the trigger fires when the
+# composite first falls to 3% of its OWN peak, on the very first call
+# where both components have ``2 * smoothing`` observations.
 # --------------------------------------------------------------------------
 
 
 def _wrap_natural(detector: Any) -> Any:
-    from token_floor_trigger import TokenFloorGatedTrigger
+    from composite_loss_grad_trigger import CompositeLossGradTrigger
 
-    detector._ratio_threshold = RATIO_THRESHOLD  # noqa: SLF001
-    detector._smoothing = SMOOTHING              # noqa: SLF001
-    return TokenFloorGatedTrigger(
+    # The inner detector's own threshold is irrelevant for the
+    # admission decision (the composite's threshold fires), but we
+    # keep the inner detector's ``should_grow`` publishing a finite
+    # ratio whenever it can: a reasonable inner ratio keeps the
+    # ``inner_latest["ratio"]`` read in the composite's ``should_grow``
+    # finite, which the composite requires to proceed past the
+    # loss-side refusal branch. The exact value is a no-op for the
+    # COMPOSITE firing decision; a moderate threshold prevents
+    # premature loss-side firings from short-circuiting the composite's
+    # own observation budget.
+    detector._ratio_threshold = 0.10  # noqa: SLF001 -- inner-side only
+    detector._smoothing = SMOOTHING   # noqa: SLF001
+    # The composite's ``grad_rms_fn`` closure reads the live net's
+    # currently-trainable blocks (per R3's 2-block window, that's the
+    # LAST 2 blocks of ``net.blocks``; frozen blocks have ``None``
+    # grad-RMS and are ignored). Co-located with the existing
+    # ``grad_cv_fn`` / ``grad_live_fn`` pattern at ``run_kosu_a.py
+    # :2493-2497`` (H3). The detector is wrapped further down (a
+    # lambda passed to ``CompositeLossGradTrigger``); the inner
+    # ``RelativeSlowdownDetector`` already carries its OWN
+    # ``grad_cv_fn`` / ``grad_live_fn`` closures from the production
+    # wiring -- we only need to add the new ``grad_rms_fn``.
+    def _grad_rms_fn() -> float | None:
+        # Same closure pattern as ``_shadow_metrics``: read the LIVE
+        # net through the module-level ``_TRIGGER_HOLDER``. ``main``
+        # populates ``_TRIGGER_HOLDER["driver"]`` AFTER constructing
+        # ``KosuADriver`` and BEFORE calling ``driver.run()``; the
+        # first ``should_grow`` call lands during ``run()``, by which
+        # time ``_TRIGGER_HOLDER["driver"]`` is set AND
+        # ``driver._session`` has been built. Returns ``None`` while
+        # any link is missing -- matches ``grad_balance``'s "cannot
+        # tell, never balanced" discipline.
+        from evolutionai.training.loop import per_block_grad_rms
+        driver = _TRIGGER_HOLDER.get("driver")
+        session = getattr(driver, "_session", None) if driver is not None else None
+        net = getattr(session, "net", None) if session is not None else None
+        if net is None:
+            return None
+        rms, _counts = per_block_grad_rms(net.blocks)
+        values = [v for v in rms if v is not None]
+        if not values:
+            return None
+        return sum(values) / len(values)
+
+    composite = CompositeLossGradTrigger(
         detector,
-        tokens_per_round=TOKENS_PER_ROUND,
-        min_tokens_floor=MIN_TOKENS_FLOOR,
+        grad_rms_fn=_grad_rms_fn,
+        w_loss=COMPOSITE_W_LOSS,
+        w_grad=COMPOSITE_W_GRAD,
+        ratio_threshold=COMPOSITE_RATIO_THRESHOLD,
+        smoothing=SMOOTHING,
     )
+    return composite
 
 
 def _masked_block_factory(**kwargs: Any) -> Any:
@@ -709,11 +806,26 @@ def main(argv: list[str] | None = None) -> int:
         # [F5] log per-candidate full-feature errors (campaign policy;
         # overrides the library's permissive ``None`` default).
         on_full_feature_error=on_full_feature_error,
+        # `[R3 2026-08-15]` 2-Lego sliding trainable window. With
+        # ``n=2`` and the base's 2 Lego blocks: before any growth
+        # both are trainable (len-n=0); after Lego 3 docks (3 total),
+        # ``len-n=1`` -> blocks[0:1] (Lego 1) frozen; after Lego 4
+        # docks (4 total), ``len-n=2`` -> blocks[0:2] (Legos 1+2)
+        # frozen. Matches the user's traced sequence exactly.
+        trainable_window_blocks=2,
     )
     holder["driver"] = driver
     # The run_ctx provider reads the live ``_session``; it's only available
     # AFTER the base phase. Holder is mutated in-place by ``run``.
     holder["spec"] = spec
+    # `[R2 2026-08-15]` Wire the live driver into the composite
+    # trigger's ``grad_rms_fn`` holder. ``_wrap_natural`` builds the
+    # composite BEFORE ``KosuADriver`` exists (the trigger is the
+    # detector the growth session consults); the closure reads
+    # through this holder at decision time, so it must be populated
+    # BEFORE the first ``should_grow`` call. Mirrors the
+    # ``_shadow_metrics`` / ``run_ctx_provider`` holder pattern.
+    _TRIGGER_HOLDER["driver"] = driver
     record = driver.run()
     print(json.dumps(record, sort_keys=True))
     return 0

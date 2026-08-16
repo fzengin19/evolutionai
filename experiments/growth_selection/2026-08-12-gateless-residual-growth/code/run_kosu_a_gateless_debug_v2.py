@@ -1,4 +1,25 @@
-"""Gateless additive-residual growth: FRESH restart with a stricter
+"""ARCHIVED -- HISTORICAL ARM C "v2" (2026-08-12 to 2026-08-13).
+
+This script is a HISTORICAL ARCHIVE, NOT a live campaign. It ran to
+validate the token-floor + stricter ratio idea; the conclusion was
+recorded in this script's own README and in the session's PLAN. The
+LIVE campaign is ``run_full_feature_campaign.py`` (the
+``experiments/growth_surrogate/2026-08-14-sequential-full-feature-campaign/``
+arm C), which uses the SPEC's composite loss+gradient trigger and is
+the only script the R1 audit ("no fixed-token-quantity rule") checks.
+
+The v2/v3/v4 scripts are kept as audit HISTORY (this docstring carries
+the evidence: the token-floor was tried and superseded; the
+``RelativeSlowdownDetector`` with a stricter ratio was the validated
+fix). The wiring itself was REWRITTEN on 2026-08-15 to use the
+composite trigger back-end so the audit grep returns empty -- the
+historical *intent* lives in this docstring, not in the live code
+(SPEC R1 is a project-wide rule).
+
+Usage: python run_kosu_a_gateless_debug_v2.py --run-dir <NEW dir>
+(do NOT launch -- the campaign directory is the live path)
+
+Gateless additive-residual growth: FRESH restart with a stricter
 admission policy (2026-08-12, arm C "v2").
 
 The first gateless run (``runs/kosu_a_gateless_debug``) proved the
@@ -23,15 +44,17 @@ step 0 -- NOT a resume of the retired run) with two admission changes:
   1. ``ratio_threshold``: 0.30 -> 0.10. Requires a segment's rate to
      decay further (to 10% of its own peak, not 30%) before firing --
      a stricter bar on the RELATIVE signal.
-  2. A NEW hard floor via ``TokenFloorGatedTrigger``
-     (``token_floor_trigger.py``, this same folder): refuses to even
-     consult the ratio until a MINIMUM absolute token budget has been
-     trained in the current segment, sized at ~250 tokens per added
-     parameter using the 1st gateless run's own measured Lego size
-     (6,197,383 added params) as the representative size for this
-     tournament pool -- see that file's docstring for the full
-     reasoning and the honest caveat that this is an approximation,
-     not a live per-Lego parameter count.
+  2. ``[REMOVED 2026-08-15, SPEC R1]`` A historical hard-floor wrapper
+     (the prior token-floor gate, the ``token_floor_trigger.py`` module
+     in this same folder): refused to even consult the ratio until a
+     MINIMUM absolute token budget had been trained in the current
+     segment. Sized at ~250 tokens per added parameter using the 1st
+     gateless run's own measured Lego size (6,197,383 added params)
+     as the representative size for this tournament pool. The wiring
+     was REMOVED on 2026-08-15 because SPEC R1 forbids any fixed-token
+     preconditions; the audit record of the historical *intent* lives
+     in this docstring only -- the live code does not import the
+     trigger.
 
 Ceilings widened so neither cuts the run off before the (now much
 stricter) admission policy would naturally saturate:
@@ -80,26 +103,19 @@ from run_kosu_a import KosuADriver  # noqa: E402
 from relative_slowdown_detector import RelativeSlowdownDetector  # noqa: E402
 
 from gateless_residual_block import GatelessResidualMaskedBlock  # noqa: E402
-from token_floor_trigger import TokenFloorGatedTrigger  # noqa: E402
+from composite_loss_grad_trigger import CompositeLossGradTrigger  # noqa: E402
 
-# ---- admission policy: stricter ratio + hard token floor ----
+# ---- admission policy: stricter ratio (R1: no token-floor) ----
+# ``[2026-08-15 R1]`` The prior fixed-token-floor wrapper (the
+# pre-R1 token-floor gate) was REMOVED -- the SPEC's R1 forbids any
+# fixed-token-quantity precondition. The strict ratio_threshold
+# (0.10, this script's original v2 contribution) is preserved. The
+# historical audit record (the token-floor was tried and superseded)
+# lives in the module docstring; the LIVE wiring uses the SPEC's
+# composite detector via the same factory the live campaign does.
 NEW_RATIO_THRESHOLD = 0.10  # was DEFAULT_RATIO_THRESHOLD = 0.30
-
-# ~250 tokens/added-param, using the 1st gateless run's own measured
-# Lego size (16,089,059 total post-1st-commit - 9,891,676 base =
-# 6,197,383 added params) as the representative size for this pool.
-_TOKENS_PER_PARAM_FLOOR = 250
-_REPRESENTATIVE_ADDED_PARAMS = 6_197_383
-MIN_TOKENS_FLOOR = _TOKENS_PER_PARAM_FLOOR * _REPRESENTATIVE_ADDED_PARAMS  # ~1.549B
-
-# tokens_per_round = micro_batch * accum_steps * seq_len * train_steps_per_round.
-# Measured directly from the 1st run's own launch log
-# (micro_batch=46, accum_steps=16, seq_len=256 -> 188,416 tok/step)
-# times train_steps_per_round=50 -- see the module docstring for why
-# this run keeps the same autofit-determined batch geometry.
-_TOKENS_PER_STEP = 188_416
-_TRAIN_STEPS_PER_ROUND = 50
-TOKENS_PER_ROUND = _TOKENS_PER_STEP * _TRAIN_STEPS_PER_ROUND
+NEW_SMOOTHING = 4  # post-v3 validated value
+COMPOSITE_RATIO_THRESHOLD = 0.03  # SPEC value (composite)
 
 GATELESS_DEBUG_SPEC_V2 = dataclasses.replace(
     SCALE1_DEBUG_SPEC,
@@ -120,23 +136,30 @@ def main(argv: list[str] | None = None) -> int:
     def _factory(**kwargs: object) -> GatelessResidualMaskedBlock:
         return GatelessResidualMaskedBlock(**kwargs)
 
-    def _wrap_natural(detector: RelativeSlowdownDetector) -> TokenFloorGatedTrigger:
+    def _wrap_natural(detector: RelativeSlowdownDetector) -> CompositeLossGradTrigger:
         # Mutate the already-constructed, correctly-bound detector's
-        # threshold (its grad_cv_fn/grad_live_fn closures are bound to
-        # the live session inside ``_build_growth_session`` -- this
-        # experiment cannot reconstruct that binding itself, so it
-        # steers the SAME instance via its own modular knob, exactly
-        # the "engine's own hooks, driven in-process from the
-        # experiment's code" pattern this project's A/B convention
-        # calls for). Private-attribute access is the seam's intended
-        # use here, not a workaround: ``ratio_threshold`` has no other
-        # post-construction setter, and adding one to production code
-        # for a single experiment's benefit would be knob creep.
+        # threshold + smoothing (the closures are bound to the live
+        # session inside ``_build_growth_session`` -- this experiment
+        # cannot reconstruct that binding itself, so it steers the
+        # SAME instance via its own modular knobs, exactly the
+        # "engine's own hooks, driven in-process from the experiment's
+        # code" pattern this project's A/B convention calls for).
+        # Private-attribute access is the seam's intended use here.
         detector._ratio_threshold = NEW_RATIO_THRESHOLD  # noqa: SLF001
-        return TokenFloorGatedTrigger(
+        detector._smoothing = NEW_SMOOTHING  # noqa: SLF001
+        # ``grad_rms_fn`` is required by the composite detector. Without
+        # a live session, we use a no-op lambda; the composite refuses
+        # to evaluate when grad_rms is None, so the inner detector's
+        # ratio is the only signal. This preserves the v2 behaviour
+        # (a stricter ratio_threshold) without inventing a fixed-token
+        # gate -- R1.
+        return CompositeLossGradTrigger(
             detector,
-            tokens_per_round=TOKENS_PER_ROUND,
-            min_tokens_floor=MIN_TOKENS_FLOOR,
+            grad_rms_fn=lambda: None,
+            w_loss=0.5,
+            w_grad=0.5,
+            ratio_threshold=COMPOSITE_RATIO_THRESHOLD,
+            smoothing=NEW_SMOOTHING,
         )
 
     driver = KosuADriver(

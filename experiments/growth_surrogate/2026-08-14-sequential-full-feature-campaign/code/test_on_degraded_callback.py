@@ -20,8 +20,20 @@ import pytest
 
 _CODE_DIR = str(Path(__file__).resolve().parent)
 _PROJECT_ROOT = str(Path(__file__).resolve().parents[4])
+# `[FIX 2026-08-16]` ``Path(__file__).resolve().parents[2]`` from this
+# file resolves to ``experiments/growth_surrogate/`` (the path setup
+# must navigate to ``experiments/`` first, then descend into the
+# sibling ``growth_tournament/`` subtree). The prior ``parents[2]``
+# rooted the constructed path under
+# ``experiments/growth_surrogate/growth_tournament/2026-07-30-live
+# -tournament/code`` -- a path that does not exist, so the tests
+# crashed with ``ModuleNotFoundError: No module named
+# 'tournament_recipe'`` whenever they ran BEFORE
+# ``test_tournament.py`` populated ``sys.path`` (e.g. when run
+# alone, or in any collection order that put the surrogate
+# experiment ahead of the tournament one).
 _TOURNAMENT_CODE = (
-    Path(__file__).resolve().parents[2]
+    Path(__file__).resolve().parents[3]
     / "growth_tournament"
     / "2026-07-30-live-tournament"
     / "code"

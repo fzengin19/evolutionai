@@ -170,6 +170,35 @@ def grad_balance_cv(net: Any) -> float | None:
     return cv
 
 
+def _island_mean_grad_rms(net: Any) -> float | None:
+    """Mean grad-RMS across the CURRENTLY TRAINABLE blocks only.
+
+    The :func:`per_block_grad_rms` series has ``None`` for every frozen
+    block (see this session's own shadow-telemetry data, e.g.
+    ``[None, None, None, 3.2e-05]`` for a 1-block window, or
+    ``[None, None, val, val]`` for the 2-block window the user's
+    composite-trigger campaign adopts). MEAN, not sum (sum would scale
+    with window size, confounding a size-2 window against a size-1 one)
+    or max (max discards the weaker of the two trainable blocks'
+    signal, which the 2-block window's whole point -- training two
+    blocks together -- makes relevant).
+
+    Returns ``None`` when ``net`` is missing or every block has a
+    ``None`` grad-RMS (e.g. pre-session, or all-frozen under
+    ``trainable_window_blocks=0``). Mirrors :func:`grad_balance`'s
+    "cannot tell, never balanced" discipline.
+    """
+    from evolutionai.training.loop import per_block_grad_rms
+
+    if net is None:
+        return None
+    rms, _counts = per_block_grad_rms(net.blocks)
+    values = [v for v in rms if v is not None]
+    if not values:
+        return None
+    return sum(values) / len(values)
+
+
 class RelativeSlowdownDetector(SaturationDetector):
     """Grow when this segment's loss drop has decayed to a fraction of
     its own opening drop, and the gradients are balanced.

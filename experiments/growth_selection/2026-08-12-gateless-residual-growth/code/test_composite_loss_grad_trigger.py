@@ -1,0 +1,705 @@
+"""Unit tests for ``CompositeLossGradTrigger`` (2026-08-15, full-feature
+campaign, SPEC rev2 + rev3).
+
+Tier-1 tests, torch-free: the composite trigger wraps a fake inner
+detector (a ``_ScriptedLossDetector`` whose ``ratio`` is hand-crafted
+on every ``should_grow`` call) and a fake ``grad_rms_fn`` (a
+``_ScriptedGradFn`` whose value is hand-crafted). The expected fire
+round is hand-computed in each test and asserted EXACTLY (not "fires
+eventually"), per R5.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+# Module path bootstrap -- mirrors ``test_token_floor_trigger.py`` /
+# ``test_relative_slowdown_detector_nonfinite.py``.
+_THIS = Path(__file__).resolve().parent
+_TOURNAMENT_CODE = (
+    _THIS.parents[2]
+    / "growth_tournament" / "2026-07-30-live-tournament"
+    / "code"
+)
+for _p in (str(_THIS), str(_TOURNAMENT_CODE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from composite_loss_grad_trigger import CompositeLossGradTrigger  # noqa: E402
+from relative_slowdown_detector import (  # noqa: E402
+    _island_mean_grad_rms,
+)
+
+
+# ---------------------------------------------------------------------------
+# Fakes / fixtures
+# ---------------------------------------------------------------------------
+
+
+class _ScriptedLossDetector:
+    """Inner detector that publishes a hand-crafted ``latest`` dict on
+    every ``should_grow`` call. Mirrors what
+    :class:`RelativeSlowdownDetector` writes, but the test author
+    controls the values directly so the composite's COMBINATION
+    behaviour can be tested in isolation from the loss-side peak
+    machinery (the loss-side peak machinery has its own dedicated
+    tests; we do NOT re-test it here)."""
+
+    def __init__(self, ratios, inner_threshold=1.0):
+        self._ratios = list(ratios)
+        self._calls = 0
+        self.last_trigger = "natural"
+        self._inner_threshold = float(inner_threshold)
+
+    def should_grow(self, *, history):
+        idx = min(self._calls, len(self._ratios) - 1)
+        ratio = self._ratios[idx]
+        self._calls += 1
+        self._latest = {
+            "fired": False,
+            "reason": "scripted",
+            "reference_drop": 1.0 if ratio is not None else None,
+            "current_drop": ratio if ratio is not None else None,
+            "ratio": ratio,
+            "grad_cv": 0.0,
+            "grad_live_blocks": 2,
+            "nonpositive_streak": 0,
+            "gate_ready": True,
+            "gate_open_streak": 3,
+            "gate_confirmation_windows": 3,
+            "gate_diagnostics": None,
+        }
+        # Mirror RelativeSlowdownDetector's contract: refuse until a
+        # finite ``ratio`` exists; once it does, return True iff the
+        # ``ratio`` is below the inner threshold. ``inner_threshold``
+        # defaults to ``1.0`` so a finite ratio (typically in [0, 1])
+        # always fires.
+        if ratio is None:
+            return False
+        return float(ratio) <= self._inner_threshold
+
+    @property
+    def latest(self):
+        return dict(getattr(self, "_latest", {}))
+
+
+class _ScriptedGradFn:
+    """Fake ``grad_rms_fn`` returning a hand-crafted series."""
+
+    def __init__(self, values):
+        self._values = list(values)
+        self._calls = 0
+
+    def __call__(self):
+        idx = min(self._calls, len(self._values) - 1)
+        v = self._values[idx]
+        self._calls += 1
+        return v
+
+
+def _drive(trigger, rounds):
+    """Drive ``trigger.should_grow(history=...)`` ``rounds`` times."""
+    decisions = []
+    for _ in range(int(rounds)):
+        decisions.append(bool(trigger.should_grow(history=[1.0])))
+    return decisions
+
+
+# ---------------------------------------------------------------------------
+# Reference fixture: 12-round drive, peak(C)=1.0, fire round=11
+# ---------------------------------------------------------------------------
+#
+# ``rounds=12`` is the smallest count where the canonical
+# "both-ratios-decay-to-0.03-and-composite-fires-at-3%-of-own-peak"
+# scenario completes:
+#
+#   - 8 grad_rms observations of 2.0 (rounds 0..7) -> 8th call is
+#     the FIRST evaluable round; opening == recent == 2.0;
+#     grad_ratio = 1.0; loss_ratio at this round = 1.0 (scripted);
+#     C = 1.0; peak(C) seeded at 1.0.
+#   - 4 grad_rms observations of 0.06 (rounds 8..11) -> at the 12th
+#     call, recent = [0.06, 0.06, 0.06, 0.06] = 0.06; opening =
+#     [2, 2, 2, 2] = 2; grad_ratio = 0.03; loss_ratio = 0.03
+#     (scripted); C = 0.5*0.03 + 0.5*0.03 = 0.03; peak(C) = 1.0;
+#     threshold = 0.03; 0.03 <= 0.03 -> FIRE on the 12th call
+#     (round index 11).
+#
+# Rounds 0..6: composite refuses (inner publishes ``None`` ratio, or
+# the composite has fewer than 8 grad observations).
+#
+# Round 7: composite's first evaluable round; C = 1.0 > 0.03 -> refuse.
+#
+# Rounds 8..10: grad_ratio is mid-decay; C is between 0.03 and 1.0;
+# composite refuses.
+#
+# Round 11: fire.
+#
+_ROUNDS = 12
+_LOSS_RATIOS = [None] * 7 + [1.0] + [0.03] * (_ROUNDS - 8)
+_GRAD_RMS_VALUES = [2.0] * 8 + [0.06] * (_ROUNDS - 8)
+
+
+# ---------------------------------------------------------------------------
+# R2.3 / Criterion 1: composite fires at exactly 3% of its own peak
+# ---------------------------------------------------------------------------
+
+
+def test_composite_fires_at_exactly_3pct_of_own_peak():
+    """Hand-computed fixture: pin the EXACT fire round.
+
+    See ``_LOSS_RATIOS`` / ``_GRAD_RMS_VALUES`` above. The fire
+    round is exactly ``11`` (the 12th ``should_grow`` call); every
+    earlier call refuses. The first post-fire call (round 12 in a
+    longer drive) continues to fire, but the assertion is on the
+    FIRST fire.
+
+    Mutating the production code ANY of the following ways makes this
+    test fail:
+      - Round 7's "C = 1.0 > 0.03 -> refuse" branch returning True
+        (e.g. a compare flipped from ``>`` to ``<=``);
+      - The opening-seeded peak(C) being miscounted (e.g. an off-by-one
+        that puts the peak at 0.06 instead of 1.0, causing premature
+        fire on round 8 or 9);
+      - The recent-window read being truncated to fewer than 4 entries
+        (e.g. ``self._grad_observations[-self._smoothing + 1:]``),
+        which would make the 12th call's "recent" empty.
+    """
+    inner = _ScriptedLossDetector(_LOSS_RATIOS)
+    grad_fn = _ScriptedGradFn(_GRAD_RMS_VALUES)
+    composite = CompositeLossGradTrigger(
+        inner,
+        grad_rms_fn=grad_fn,
+        w_loss=0.5,
+        w_grad=0.5,
+        ratio_threshold=0.03,
+        smoothing=4,
+    )
+    decisions = _drive(composite, _ROUNDS)
+    # Rounds 0..6 must refuse: the inner publishes ``None`` ratio,
+    # so the composite refuses on the loss-side branch.
+    assert decisions[:7] == [False] * 7, (
+        f"composite must refuse for the first 7 rounds (only 6 "
+        f"loss observations, and grad has fewer than 8 obs); got "
+        f"{decisions[:7]!r}"
+    )
+    # Round 7 -- the FIRST evaluable round. Composite has 8 grad
+    # observations all == 2.0 -> grad_ratio = 1.0; loss_ratio = 1.0
+    # (scripted); C = 0.5 + 0.5 = 1.0; peak(C) seeded at 1.0; FIRE
+    # threshold 0.03 * 1.0 = 0.03. C > 0.03 -> MUST refuse. A
+    # mutation that flips the comparison (e.g. ``>`` to ``<=``) or
+    # that seeds an off-by-one peak (e.g. 0.999) makes this round
+    # fire prematurely -- the test fails HERE, before the fire round
+    # assertion can even be evaluated.
+    assert decisions[7] is False, (
+        f"composite must refuse on round 7 (the first evaluable "
+        f"round: C = 1.0, peak(C) = 1.0, threshold = 0.03 -> 1.0 > "
+        f"0.03 -> refuse); an early-fire mutation (e.g. ``>`` -> "
+        f"``<=`` or peak seeded at 0.999) trips this assertion. "
+        f"decisions={decisions!r}"
+    )
+    # Rounds 8..10 must refuse: composite is evaluable, but C is
+    # between 0.03 and 1.0 (grad_ratio still mid-decay). The
+    # EXACT fire round is 11 (the 12th call).
+    assert decisions[11] is True, (
+        f"composite must fire on round 11 (the 12th call, "
+        f"peak(C)=1.0, C=0.03, threshold=0.03); got "
+        f"decisions={decisions!r}"
+    )
+    # Pre-fire rounds (8..10) all refuse (sanity check the
+    # mid-decay behaviour).
+    assert decisions[8:11] == [False] * 3, (
+        f"composite must refuse during mid-decay (grad_ratio "
+        f"between 0.03 and 1.0 -> composite between 0.03 and "
+        f"1.0); got {decisions[8:11]!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# R2.3 / Criterion 1b: the canonical fixture MUST NOT be satisfied by an
+# AND gate -- the weighted-sum form is the SPEC's required semantics.
+# ---------------------------------------------------------------------------
+
+
+def test_composite_distinguishes_weighted_sum_from_and_gate():
+    """The canonical 0.03/0.03 fixture is symmetric: both the weighted
+    SUM (``w_loss=0.5`` * 0.03 + ``w_grad=0.5`` * 0.03 = 0.03) and an
+    AND gate (both ratios <= 0.03) fire on round 11. The auditor
+    flagged this as a failing-to-distinguish defect.
+
+    A SECOND fixture is required to pin the weighted-sum semantics.
+    The chosen fixture:
+      - Uses ``w_loss=0.9, w_grad=0.1`` (NOT the default 0.5/0.5) so
+        the ratio of weights is detectable.
+      - Round 7 (first evaluable): loss_ratio = 1.0, grad_ratio = 1.0,
+        C = 0.9 + 0.1 = 1.0, peak(C) = 1.0.
+      - Round 11: loss_ratio = 0.01, grad_ratio = 0.1,
+        C = 0.9 * 0.01 + 0.1 * 0.1 = 0.009 + 0.01 = 0.019,
+        threshold = 0.03 * 1.0 = 0.03. 0.019 <= 0.03 -> FIRES.
+      - Equivalent AND gate at threshold 0.03: ``loss_ratio = 0.01``
+        passes but ``grad_ratio = 0.1 > 0.03`` FAILS the gate -> NO
+        FIRE.
+
+    So this fixture is fired by the weighted SUM but refused by any
+    AND gate that independently requires BOTH ratios <= 0.03. A
+    mutation that silently substitutes an AND gate (the rejected
+    earlier-council proposal) makes this test fail with the round-11
+    fire assertion. The inner detector's threshold is set to 1.0 so
+    the inner side never independently gates the fire.
+    """
+    # Round 7 (first evaluable): loss_ratio = 1.0; rounds 8..11
+    # (post-evaluable) all carry the same scripted loss_ratio = 0.01.
+    # The script keeps the inner detector firing on every evaluable
+    # round (threshold = 1.0 > 0.01), so the composite's decision is
+    # NOT shadowed by the inner.
+    rounds = 12
+    loss_ratios = [None] * 7 + [1.0] + [0.01] * (rounds - 8)
+    # The grad_rms series is constructed so the smoothed
+    # recent / opening ratio = 0.1 at round 11 (opening = 1.0 the
+    # whole way; recent at round 11 is the average of obs[8:12] = 0.1,
+    # so we set obs[8:12] = [0.1] * 4).
+    grad_rms_values = [1.0] * 8 + [0.1] * (rounds - 8)
+    inner = _ScriptedLossDetector(loss_ratios, inner_threshold=1.0)
+    grad_fn = _ScriptedGradFn(grad_rms_values)
+    composite = CompositeLossGradTrigger(
+        inner,
+        grad_rms_fn=grad_fn,
+        w_loss=0.9,
+        w_grad=0.1,
+        ratio_threshold=0.03,
+        smoothing=4,
+    )
+    decisions = _drive(composite, rounds)
+    # Round 7: C = 1.0, peak(C) = 1.0 -> refuse.
+    assert decisions[7] is False, (
+        f"composite must refuse on round 7 (opening composite); "
+        f"decisions={decisions!r}"
+    )
+    # Rounds 8..10: C is between 0.0865 and 0.0415 (grad_ratio is
+    # mid-decay: 0.775, 0.55, 0.325, before settling to 0.1 at round
+    # 11). 0.0865 > 0.03 -> refuse. The FIRST post-evaluable round on
+    # which the weighted sum fires is round 11 (grad_ratio = 0.1,
+    # C = 0.9*0.01 + 0.1*0.1 = 0.019, threshold = 0.03*1.0 = 0.03).
+    # The CORRESPONDING AND gate (both ratios <= 0.03) would refuse
+    # on this round: grad_ratio = 0.1 > 0.03 -> FAIL.
+    assert decisions[11] is True, (
+        f"weighted-sum composite must fire on round 11: C = "
+        f"0.9*0.01 + 0.1*0.1 = 0.019, threshold = 0.03*1.0 = 0.03, "
+        f"0.019 <= 0.03 -> fire. An AND gate (both ratios <= 0.03) "
+        f"would refuse (grad_ratio = 0.1 > 0.03). decisions={decisions!r}"
+    )
+    # Pre-fire rounds (8..10) all refuse.
+    assert decisions[8:11] == [False] * 3, (
+        f"weighted-sum composite must refuse during mid-decay "
+        f"(grad_ratio 0.775 -> 0.55 -> 0.325 -> C between 0.0865 "
+        f"and 0.0415, all above 0.03); got {decisions[8:11]!r}"
+    )
+    # Sanity: the canonical 0.5/0.5 fixture ALSO fires -- this is a
+    # SECOND, distinguishing assertion. The combination proves the
+    # class is NOT an AND gate (an AND gate would refuse this
+    # 0.9/0.1 fixture because grad_ratio = 0.1 > 0.03).
+    inner2 = _ScriptedLossDetector(_LOSS_RATIOS, inner_threshold=1.0)
+    grad_fn2 = _ScriptedGradFn(_GRAD_RMS_VALUES)
+    composite2 = CompositeLossGradTrigger(
+        inner2,
+        grad_rms_fn=grad_fn2,
+        w_loss=0.5,
+        w_grad=0.5,
+        ratio_threshold=0.03,
+        smoothing=4,
+    )
+    decisions2 = _drive(composite2, _ROUNDS)
+    assert decisions2[11] is True, (
+        f"canonical 0.5/0.5 fixture must still fire on round 11; "
+        f"decisions={decisions2!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# R2 / Criterion 2: peak resets on note_growth_event
+# ---------------------------------------------------------------------------
+
+
+def test_composite_peak_resets_on_note_growth_event():
+    """Two segments back-to-back: segment 2's peak(C) must NOT
+    inherit segment 1's peak.
+
+    Symmetric with the existing loss-side peak-tracking discipline:
+    :class:`RelativeSlowdownDetector`'s ``_peak_drop`` is cleared on
+    ``note_growth_event``; this class clears ``_composite_peak`` and
+    ``_grad_peak_ratio`` on the same call.
+    """
+    # Segment 1 uses the canonical fixture (peak fires on round 11).
+    seg1 = _LOSS_RATIOS
+    seg1_grad = _GRAD_RMS_VALUES
+    # Segment 2 holds the opening composite at 1.0 (loss_ratio = 1.0
+    # at the first evaluable round, grad_ratio = 1.0 throughout).
+    # If peak(C) leaked from segment 1, threshold for segment 2
+    # would be 0.03 * (segment-1 peak = 1.0) = 0.03, so C = 1.0 would
+    # still refuse -- so we cannot detect a leak from a segment-1
+    # peak of 1.0 (same as segment-2's own peak). To detect the leak
+    # we need a different scenario: drive segment 1 to a peak HIGHER
+    # than segment 2's opening, then check that segment 2's threshold
+    # is NOT scaled to that higher peak.
+    #
+    # Simplest: drive segment 1 with a peak(C) of 2.0 (loss_ratio +
+    # grad_ratio both equal 1.0 -> C = 1.0 normally; force C = 2.0
+    # by using loss_ratio = 2.0 and grad_ratio = 2.0 for the first
+    # evaluable round, then decay both to 0.03). Then segment 2's
+    # opening C is 1.0 (loss_ratio = 1.0, grad_ratio = 1.0), so
+    # segment 2's OWN peak should be 1.0. If the peak leaked,
+    # segment 2's threshold would be 0.03 * 2.0 = 0.06 instead of
+    # 0.03 * 1.0 = 0.03 -- and segment 2's C = 1.0 > 0.06 would
+    # STILL refuse, so no observable difference either. The leak
+    # is detectable ONLY when the segment-2 C dips below 0.03 but
+    # above 0.06 -- which requires C to be in (0.03, 0.06).
+    #
+    # Easiest detection: have segment 2's C settle at 0.05 (just
+    # above the leaked threshold 0.06 but well below segment-2's
+    # own threshold 0.03 * 1.0 = 0.03... wait, 0.05 > 0.03, so
+    # segment 2's OWN threshold catches it as "above threshold =
+    # refuse"). Hmm.
+    #
+    # Actually, we want to prove peak(C) is RESET (i.e. observed
+    # afresh in segment 2), not that threshold goes UP/DOWN. The
+    # leak would manifest as: segment-2 peak(C) > segment-2's
+    # observed C. We directly assert ``composite.composite_peak``
+    # AFTER segment 2's first evaluable round -- if it equals
+    # segment 2's opening composite (~1.0), the peak was reset.
+    # If it equals segment 1's peak (~2.0 in the contrived
+    # scenario), the peak leaked.
+    # Build a segment-1 peak of 2.0:
+    seg1_ratios = [None] * 7 + [2.0] + [0.03] * 4  # round 7: ratio=2.0 (peak)
+    seg1_grad_rms = [1.0] * 8 + [0.015] * 4  # opening 1.0, recent 0.015 (grad_ratio=0.015)
+    # At round 7 (first evaluable): C = 0.5*2.0 + 0.5*1.0 = 1.5
+    # (not 2.0, because grad_ratio = 1.0 here). Let me think.
+    # Actually opening-grad = 1.0, recent-grad = 1.0, grad_ratio = 1.0
+    # at round 7. loss_ratio = 2.0 (scripted). C = 0.5*2.0 + 0.5*1.0
+    # = 1.5. That's segment 1's peak.
+    # Round 11: loss_ratio = 0.03, grad_ratio = 0.015. C = 0.5*0.03 +
+    # 0.5*0.015 = 0.015 + 0.0075 = 0.0225. Threshold = 0.03 * 1.5 =
+    # 0.045. 0.0225 <= 0.045 -> FIRE on round 11.
+    # So segment 1's peak is 1.5.
+    # Segment 2: loss_ratio = 1.0 at first evaluable, grad_ratio = 1.0
+    # throughout (constant). C = 0.5*1.0 + 0.5*1.0 = 1.0 at round 7.
+    # Segment 2's OWN peak should be 1.0. If leaked, it'd be 1.5,
+    # so the threshold would be 0.03 * 1.5 = 0.045. C = 1.0 at every
+    # round, 1.0 > 0.045 -> refuse. But that's the SAME decision as
+    # with segment-2's own threshold of 0.03 * 1.0 = 0.03 (1.0 > 0.03).
+    # So the leak is undetectable through DECISIONS alone; we have
+    # to inspect ``composite.composite_peak`` directly.
+    rounds_seg = 12
+    seg2_ratios = [None] * 7 + [1.0] + [1.0] * (rounds_seg - 8)
+    seg2_grad_rms = [1.0] * rounds_seg
+
+    # Drive segment 1.
+    inner1 = _ScriptedLossDetector(seg1_ratios)
+    grad1 = _ScriptedGradFn(seg1_grad_rms)
+    composite = CompositeLossGradTrigger(
+        inner1,
+        grad_rms_fn=grad1,
+        w_loss=0.5,
+        w_grad=0.5,
+        ratio_threshold=0.03,
+        smoothing=4,
+    )
+    decisions1 = _drive(composite, rounds_seg)
+    assert decisions1[11] is True, (
+        f"segment 1 must fire on round 11 (peak(C)=1.5, C=0.0225, "
+        f"threshold=0.045); got {decisions1!r}"
+    )
+    # Confirm segment 1's peak was 1.5.
+    assert composite.composite_peak is not None
+    seg1_peak = composite.composite_peak
+    assert abs(seg1_peak - 1.5) < 1e-9, (
+        f"segment 1 peak(C) must be 1.5 (0.5*2.0 + 0.5*1.0); "
+        f"got {seg1_peak!r}"
+    )
+    # Note a growth event -- this MUST reset the composite's peak
+    # tracking, identical to the inner detector's reset.
+    composite.note_growth_event(history_length=rounds_seg)
+    # Confirm the peak was cleared.
+    assert composite.composite_peak is None, (
+        f"composite_peak must be reset on note_growth_event; "
+        f"got {composite.composite_peak!r}"
+    )
+    # Reset the fake-inner's round counter so its scripted ratios
+    # align with segment 2.
+    inner1._calls = 0
+    inner1._ratios = seg2_ratios
+    grad1._calls = 0
+    grad1._values = seg2_grad_rms
+    # Drive segment 2's first 8 rounds (enough to set its OWN peak).
+    _drive(composite, 8)
+    # Segment 2's peak should be 1.0 (loss_ratio = 1.0, grad_ratio = 1.0).
+    # If segment 1's peak (1.5) leaked, the peak would be 1.5.
+    assert composite.composite_peak is not None
+    seg2_peak = composite.composite_peak
+    assert abs(seg2_peak - 1.0) < 1e-9, (
+        f"segment 2 peak(C) must be 1.0 (own opening composite); "
+        f"got {seg2_peak!r} -- segment-1 peak leaked through "
+        f"note_growth_event"
+    )
+
+
+# ---------------------------------------------------------------------------
+# R2.1 / Resolved 1 / Criterion 3: _island_mean_grad_rms ignores frozen
+# ---------------------------------------------------------------------------
+
+
+def test_island_mean_grad_rms_ignores_frozen_blocks():
+    """A fixture ``per_block_grad_rms`` return of ``[None, None, 0.1,
+    0.3]`` -> ``_island_mean_grad_rms`` returns ``0.2`` (mean of the
+    two non-None values), not ``0.1`` (sum/4) or ``0.3`` (max).
+
+    Pins the aggregation choice (MEAN, not SUM or MAX) -- the SPEC's
+    Resolved 1 paragraph.
+    """
+
+    class _FakeBlocks:
+        def __init__(self, rms_values):
+            self._rms_values = rms_values
+
+        def __iter__(self):
+            for _ in self._rms_values:
+                yield object()
+
+        def __len__(self):
+            return len(self._rms_values)
+
+    class _FakeNet:
+        def __init__(self, rms_values):
+            self._rms_values = list(rms_values)
+            self.blocks = _FakeBlocks(self._rms_values)
+
+    net = _FakeNet([None, None, 0.1, 0.3])
+    # Inject a fake ``evolutionai.training.loop`` module so the
+    # lazy import inside ``_island_mean_grad_rms`` resolves without
+    # pulling torch through ``evolutionai.training.__init__`` (the
+    # real package imports ``evolutionai.training.checkpoint`` at
+    # import time, which requires torch). The fake module exposes
+    # only ``per_block_grad_rms``; everything else the helper might
+    # need is absent, so the helper must call only this function.
+    import types
+    fake_loop = types.ModuleType("evolutionai.training.loop")
+
+    def _fake(blocks):
+        return [None, None, 0.1, 0.3], [0, 0, 1, 1]
+
+    fake_loop.per_block_grad_rms = _fake
+    sys.modules["evolutionai.training.loop"] = fake_loop
+    try:
+        result = _island_mean_grad_rms(net)
+    finally:
+        sys.modules.pop("evolutionai.training.loop", None)
+
+    assert result == 0.2, (
+        f"_island_mean_grad_rms must return MEAN of non-None "
+        f"values ((0.1+0.3)/2 = 0.2); got {result!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# H1 / Criterion 4: outer surface (.natural / .last_trigger) mirrors
+# the prior wrapper's pattern
+# ---------------------------------------------------------------------------
+
+
+class _AlwaysGrowInner:
+    def __init__(self):
+        self.calls = 0
+        self.last_trigger = "natural"
+
+    def should_grow(self, *, history):
+        self.calls += 1
+        return True
+
+    def note_growth_event(self, history_length):
+        pass
+
+    @property
+    def latest(self):
+        return {
+            "fired": False,
+            "reason": "always",
+            "reference_drop": None,
+            "current_drop": None,
+            "ratio": None,
+            "grad_cv": 0.0,
+            "grad_live_blocks": 2,
+            "nonpositive_streak": 0,
+            "gate_ready": True,
+            "gate_open_streak": 3,
+            "gate_confirmation_windows": 3,
+            "gate_diagnostics": None,
+        }
+
+
+def test_natural_property_falls_through_to_inner_when_inner_has_no_natural():
+    """Mirror the prior wrapper's ``test_natural_property_*``: when
+    ``inner.natural`` is absent, ``composite.natural`` returns the
+    inner object itself.
+    """
+    inner = _AlwaysGrowInner()
+    grad_fn = _ScriptedGradFn([1.0])
+    composite = CompositeLossGradTrigger(inner, grad_rms_fn=grad_fn)
+    assert composite.natural is inner
+
+
+def test_natural_property_delegates_when_inner_has_natural():
+    """When ``inner.natural`` is present, ``composite.natural``
+    delegates to it.
+    """
+
+    class _WithNatural:
+        natural = "the-real-detector"
+        last_trigger = "natural"
+
+        def should_grow(self, *, history):
+            return False
+
+        def note_growth_event(self, history_length):
+            pass
+
+    inner = _WithNatural()
+    grad_fn = _ScriptedGradFn([1.0])
+    composite = CompositeLossGradTrigger(inner, grad_rms_fn=grad_fn)
+    assert composite.natural == "the-real-detector"
+    assert composite.last_trigger == "natural"
+
+
+# ---------------------------------------------------------------------------
+# H2 / Criterion 5: grad_ratio peak-seeding is symmetric to loss_ratio
+# ---------------------------------------------------------------------------
+
+
+def test_grad_ratio_peak_uses_same_algorithm_as_loss_ratio():
+    """The ``grad_ratio`` peak-seeding uses the IDENTICAL algorithm
+    :class:`RelativeSlowdownDetector` uses for ``loss_ratio``: refuse
+    to evaluate before ``2 * smoothing`` observations exist; seed
+    ``peak = max(opening_mean, current)`` on the FIRST evaluation;
+    ``peak = max(peak, current)`` thereafter. Drive the canonical
+    fixture and assert ``composite_peak`` was seeded from the
+    opening-window composite (1.0).
+    """
+    inner = _ScriptedLossDetector(_LOSS_RATIOS)
+    grad_fn = _ScriptedGradFn(_GRAD_RMS_VALUES)
+    composite = CompositeLossGradTrigger(
+        inner,
+        grad_rms_fn=grad_fn,
+        w_loss=0.5,
+        w_grad=0.5,
+        ratio_threshold=0.03,
+        smoothing=4,
+    )
+    # Drive 8 calls (rounds 0..7). Round 7 is the FIRST evaluable
+    # round; composite_peak is seeded then.
+    decisions = _drive(composite, 8)
+    # Rounds 0..6 must refuse.
+    assert decisions[:7] == [False] * 7
+    # Round 7: C = 1.0 > 0.03 -> refuse. (The composite has 8 grad
+    # observations all 2.0 -> grad_ratio = 1.0; loss_ratio = 1.0;
+    # C = 1.0.)
+    assert decisions[7] is False
+    # Peak-tracker property: composite_peak was seeded on round 7
+    # at C = 1.0 (opening-composite: 0.5*1.0 + 0.5*1.0 = 1.0).
+    assert composite.composite_peak is not None
+    assert abs(composite.composite_peak - 1.0) < 1e-9, (
+        f"composite_peak must be seeded from opening-window composite "
+        f"= 1.0 (loss_ratio=1.0, grad_ratio=1.0); got "
+        f"{composite.composite_peak!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# R2 / Criterion 1c: grad_ratio peak tracking is INDEPENDENT of the
+# loss_ratio path. The composite_peak is a blended view; the
+# grad-only peak must be observable independently to verify the
+# grad-side peak tracker is actually working (not piggy-backing on
+# the loss-side buffer).
+# ---------------------------------------------------------------------------
+
+
+def test_grad_ratio_peak_tracks_independently_of_loss_ratio():
+    """Drive 12 rounds with a constant ``loss_ratio = 1.0`` and a
+    ``grad_rms`` series whose smoothed ``grad_ratio`` evolves as
+    1.0, 1.05, 1.1, 1.5, 1.4 across rounds 7..11. The
+    ``composite.grad_peak_ratio`` property must track the maximum
+    of THESE values independently, NOT shadow the loss_ratio or
+    the composite.
+
+    Hand-computed grad_rms sequence (smoothing=4):
+      - Opening-window (first 4 obs) is held at 1.0 throughout so
+        the opening_mean is 1.0 every round.
+      - Recent-window is the LAST 4 obs; the rounds 8..11 values
+        are designed so the recent-mean yields the desired
+        grad_ratio (1.05, 1.1, 1.5, 1.4).
+
+    Computed series
+    (rounds are 0-indexed; obs[0..7] = 1.0; obs[8..11] chosen):
+      Round 7 (8th obs): recent = [1.0, 1.0, 1.0, 1.0] -> 1.0; ratio = 1.0
+      Round 8 (9th obs): recent = [1.0, 1.0, 1.0, 1.2] -> 1.05; ratio = 1.05
+      Round 9 (10th obs): recent = [1.0, 1.0, 1.2, 1.2] -> 1.1; ratio = 1.1
+      Round 10 (11th obs): recent = [1.0, 1.2, 1.2, 2.6] -> 1.5; ratio = 1.5
+      Round 11 (12th obs): recent = [1.2, 1.2, 2.6, 0.6] -> 1.4; ratio = 1.4
+
+    Hence the SEQUENCE of grad_ratio values is [1.0, 1.05, 1.1, 1.5, 1.4]
+    over rounds 7..11. The peak must be 1.5 (rounds 10's max).
+    """
+    obs = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.2, 1.2, 2.6, 0.6]
+    rounds = len(obs)
+    # Constant loss_ratio = 1.0 from round 7 onward (rounds 0..6 are
+    # ``None`` so the composite refuses on the loss-side branch).
+    loss_ratios = [None] * 7 + [1.0] * (rounds - 7)
+    inner = _ScriptedLossDetector(loss_ratios, inner_threshold=1.0)
+    grad_fn = _ScriptedGradFn(obs)
+    composite = CompositeLossGradTrigger(
+        inner,
+        grad_rms_fn=grad_fn,
+        w_loss=0.5,
+        w_grad=0.5,
+        ratio_threshold=0.03,
+        smoothing=4,
+    )
+    # Drive the first 8 rounds (rounds 0..7). The first evaluable
+    # round is 7; grad_peak_ratio is seeded at 1.0 (opening = 1.0).
+    decisions_first8 = _drive(composite, 8)
+    assert decisions_first8[:7] == [False] * 7, (
+        f"first 7 rounds must refuse (loss side has < 2*smoothing "
+        f"observations); got {decisions_first8[:7]!r}"
+    )
+    assert composite.grad_peak_ratio is not None
+    assert abs(composite.grad_peak_ratio - 1.0) < 1e-9, (
+        f"grad_peak_ratio must be seeded at 1.0 on round 7 "
+        f"(opening = 1.0); got {composite.grad_peak_ratio!r}"
+    )
+    # Drive the remaining 4 rounds (rounds 8..11). The grad_ratio
+    # sequence is 1.05, 1.1, 1.5, 1.4. The peak must be 1.5 (round 10).
+    _drive(composite, 4)
+    assert composite.grad_peak_ratio is not None
+    assert abs(composite.grad_peak_ratio - 1.5) < 1e-9, (
+        f"grad_peak_ratio must be 1.5 (the max of the round 7..11 "
+        f"grad_ratio sequence: 1.0, 1.05, 1.1, 1.5, 1.4); got "
+        f"{composite.grad_peak_ratio!r}"
+    )
+    # The composite_peak is NOT the same as grad_peak_ratio (they
+    # are independent signals). Composite_peak is the maximum of
+    # C = 0.5*loss_ratio + 0.5*grad_ratio across rounds where the
+    # composite is evaluable. With loss_ratio = 1.0 throughout the
+    # evaluable window, composite_peak = max(0.5 + 0.5*grad_ratio) =
+    # 0.5 + 0.5*1.5 = 1.25 at round 10.
+    assert composite.composite_peak is not None
+    assert abs(composite.composite_peak - 1.25) < 1e-9, (
+        f"composite_peak must be 1.25 (0.5*1.0 + 0.5*1.5); got "
+        f"{composite.composite_peak!r}"
+    )
+    # Independence assertion: grad_peak_ratio and composite_peak are
+    # distinct values. A regression that makes grad_peak_ratio shadow
+    # composite_peak (or vice versa) flips this check.
+    assert (
+        abs(composite.grad_peak_ratio - composite.composite_peak) > 0.1
+    ), (
+        f"grad_peak_ratio ({composite.grad_peak_ratio}) and "
+        f"composite_peak ({composite.composite_peak}) must be "
+        f"distinct values; a regression that makes one shadow the "
+        f"other fails this assertion"
+    )

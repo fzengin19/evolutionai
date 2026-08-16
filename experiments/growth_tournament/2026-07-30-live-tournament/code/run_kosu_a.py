@@ -1759,6 +1759,19 @@ class KosuADriver:
         # per-candidate failure is at minimum logged (NOT silently
         # swallowed); the driver decides whether to raise.
         on_full_feature_error: Callable[[Exception, dict], None] | None = None,
+        # `[R3 2026-08-15]` Additive, ``None``-default trainable-window
+        # size. ``None`` (every existing arm A/B caller, including this
+        # session's prior gateless scripts) preserves the prior
+        # hardcoded ``trainable_window_blocks=1`` at the call site --
+        # byte-identical for every existing caller. The full-feature
+        # campaign driver passes ``trainable_window_blocks=2`` (the
+        # 2-Lego sliding window the user specified). The construction
+        # site (``_build_growth_session``) resolves ``None`` to the
+        # literal ``1`` BEFORE the ``GrowthRunConfig`` is built so a
+        # naive pass-through cannot silently give every existing caller
+        # ``trainable_window_blocks=2`` (the wiring's engine default,
+        # ``wiring.py:530-531``, would otherwise win).
+        trainable_window_blocks: int | None = None,
     ) -> None:
         self.run_dir = Path(run_dir)
         self.spec = spec
@@ -1801,6 +1814,14 @@ class KosuADriver:
         # driver wires a real callback; default None = library's
         # permissive swallow).
         self._on_full_feature_error = on_full_feature_error
+        # `[R3 2026-08-15]` Stored verbatim -- the construction site
+        # (``_build_growth_session``) resolves ``None`` to the literal
+        # ``1`` BEFORE the ``GrowthRunConfig`` is built so a naive
+        # pass-through cannot silently give every existing caller
+        # ``trainable_window_blocks=2`` (the wiring's engine default,
+        # ``wiring.py:530-531``, would otherwise win -- see test
+        # ``test_trainable_window_blocks_none_preserves_literal_one``).
+        self._trainable_window_blocks_requested = trainable_window_blocks
         # DI seam for the docked block's wrapper class -- threaded
         # verbatim into ``build_graph`` (below). ``None`` (production)
         # resolves inside ``GrowthControllerImpl`` to the real
@@ -2468,7 +2489,22 @@ class KosuADriver:
             # trainable. ``trainable_top_level=False`` below closes that
             # mismatch: candidate probes and live post-commit training now
             # both freeze the inherited embedding, final norm and tied head.
-            trainable_window_blocks=1,
+            #
+            # `[R3 2026-08-15]` Resolved HERE (BEFORE the
+            # ``GrowthRunConfig`` is constructed) so the call site does
+            # not rely on the wiring's engine-level default
+            # (``wiring.py:530-531`` is ``2``, NOT ``1``). ``None`` ->
+            # literal ``1`` preserves byte-identical behaviour for every
+            # existing arm A/B caller; the full-feature campaign driver
+            # passes ``trainable_window_blocks=2`` (R3's 2-Lego sliding
+            # window). Resolution happens at the wiring boundary so the
+            # audit / `_audit_config_plumbing` reports the EXACT value
+            # the engine receives -- not ``None`` or a stale literal.
+            trainable_window_blocks=(
+                int(self._trainable_window_blocks_requested)
+                if self._trainable_window_blocks_requested is not None
+                else 1
+            ),
             trainable_top_level=False,
             # The wiring computes the real catalog_hash via
             # ``compute_catalog_hash()`` at base-build time and

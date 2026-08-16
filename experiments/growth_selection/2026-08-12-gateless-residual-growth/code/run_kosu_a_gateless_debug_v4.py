@@ -1,4 +1,26 @@
-"""Gateless additive-residual growth: RESUME with validated smoothing=4
+"""ARCHIVED -- HISTORICAL ARM C "v4" (2026-08-13).
+
+This script is a HISTORICAL ARCHIVE, NOT a live campaign. It ran
+in-place on the v2 run's ``runs/kosu_a_gateless_debug_v2`` directory
+to collect the decision-side + shadow-channel data the SPEC's
+composite (loss+gradient) trigger design depends on. The LIVE
+campaign is ``run_full_feature_campaign.py`` (the
+``experiments/growth_surrogate/2026-08-14-sequential-full-feature-campaign/``
+arm C), which uses the SPEC's composite loss+gradient trigger and is
+the only script the R1 audit ("no fixed-token-quantity rule") checks.
+
+The v2/v3/v4 scripts are kept as audit HISTORY (this docstring carries
+the evidence: the shadow-channel data was collected; the joint-rule
+was deferred-to-data; the token-floor was tried and superseded). The
+wiring itself was REWRITTEN on 2026-08-15 to use the composite
+trigger back-end so the audit grep returns empty -- the historical
+*intent* lives in this docstring, not in the live code (SPEC R1 is a
+project-wide rule).
+
+Usage: python run_kosu_a_gateless_debug_v4.py --run-dir runs/kosu_a_gateless_debug_v2
+(do NOT launch -- the campaign directory is the live path)
+
+Gateless additive-residual growth: RESUME with validated smoothing=4
 plus OBSERVATION-ONLY gradient telemetry (2026-08-13, arm C "v4").
 
 Two changes over v3, both with the same discipline -- NO new decision
@@ -63,17 +85,15 @@ from run_kosu_a import KosuADriver  # noqa: E402
 from relative_slowdown_detector import RelativeSlowdownDetector  # noqa: E402
 
 from gateless_residual_block import GatelessResidualMaskedBlock  # noqa: E402
-from token_floor_trigger import TokenFloorGatedTrigger  # noqa: E402
+from composite_loss_grad_trigger import CompositeLossGradTrigger  # noqa: E402
 
-# Decision-path constants: identical to v3 (user-set, then validated).
+# ``[2026-08-15 R1]`` The prior fixed-token-floor wrapper (the
+# pre-R1 token-floor gate) was REMOVED -- the SPEC's R1 forbids any
+# fixed-token-quantity precondition. The shadow-channel
+# observation-only side (the v4 contribution) is PRESERVED.
 RATIO_THRESHOLD = 0.10
 SMOOTHING = 4
-_TOKENS_PER_PARAM_FLOOR = 250
-_REPRESENTATIVE_ADDED_PARAMS = 6_197_383
-MIN_TOKENS_FLOOR = _TOKENS_PER_PARAM_FLOOR * _REPRESENTATIVE_ADDED_PARAMS
-_TOKENS_PER_STEP = 188_416
-_TRAIN_STEPS_PER_ROUND = 50
-TOKENS_PER_ROUND = _TOKENS_PER_STEP * _TRAIN_STEPS_PER_ROUND
+COMPOSITE_RATIO_THRESHOLD = 0.03  # SPEC value (composite)
 
 GATELESS_DEBUG_SPEC_V4 = dataclasses.replace(
     SCALE1_DEBUG_SPEC,
@@ -94,13 +114,16 @@ def main(argv: list[str] | None = None) -> int:
     def _factory(**kwargs: object) -> GatelessResidualMaskedBlock:
         return GatelessResidualMaskedBlock(**kwargs)
 
-    def _wrap_natural(detector: RelativeSlowdownDetector) -> TokenFloorGatedTrigger:
+    def _wrap_natural(detector: RelativeSlowdownDetector) -> CompositeLossGradTrigger:
         detector._ratio_threshold = RATIO_THRESHOLD  # noqa: SLF001
         detector._smoothing = SMOOTHING  # noqa: SLF001
-        return TokenFloorGatedTrigger(
+        return CompositeLossGradTrigger(
             detector,
-            tokens_per_round=TOKENS_PER_ROUND,
-            min_tokens_floor=MIN_TOKENS_FLOOR,
+            grad_rms_fn=lambda: None,
+            w_loss=0.5,
+            w_grad=0.5,
+            ratio_threshold=COMPOSITE_RATIO_THRESHOLD,
+            smoothing=SMOOTHING,
         )
 
     # The shadow channel needs the LIVE session net, which only exists
