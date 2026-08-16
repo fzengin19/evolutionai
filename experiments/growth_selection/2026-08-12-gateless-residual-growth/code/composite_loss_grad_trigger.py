@@ -68,7 +68,14 @@ __all__ = ["CompositeLossGradTrigger"]
 _DEFAULT_W_LOSS = 0.5
 _DEFAULT_W_GRAD = 0.5
 # Default firing threshold (user-mandated: "top degerin %3'u").
-_DEFAULT_RATIO_THRESHOLD = 0.30
+# [2026-08-16 fix] was 0.30 (10x off from its own docstring/comment) --
+# a typo that never affected any real run: the live campaign
+# (run_full_feature_campaign.py's COMPOSITE_RATIO_THRESHOLD) and every
+# test in test_composite_loss_grad_trigger.py already pass
+# ratio_threshold=0.03 explicitly, so this default was never exercised.
+# Fixed so the constructor's default matches its own stated contract
+# for any future caller that omits the kwarg.
+_DEFAULT_RATIO_THRESHOLD = 0.03
 # Default smoothing window: 4 (same value this session already validated
 # for the loss-only detector). ``2 * smoothing`` observations are
 # required before either component evaluates; identical contract.
