@@ -29,15 +29,27 @@ delegates to the inner detector's own reset AND clears the
 ``grad_ratio`` peak, so peak(C) for the next segment is observed from
 scratch (no special-casing the first event -- finding 7).
 
-`[R2.2 / H2, SPEC rev3]` ``w_loss = w_grad = 0.5`` (equal weight) is
-the STARTING default. This is a CALIBRATION QUESTION, NOT a permanent
-constant -- once real paired ``(loss_ratio, grad_ratio)`` data exists
-from this campaign's own early events, the weight will be revisited.
-Documented here and reproduced in ``findings.md`` when the campaign
-lands. Do not change the starting default without measuring against
-data; equal weight is the simplest defensible starting point that
-requires NO threshold to be invented before evidence exists (the
-``[G4 2026-08-02]`` lesson).
+`[R2.2 / H2, SPEC rev3]` ``w_loss = w_grad = 0.5`` (equal weight) was
+the STARTING default -- a CALIBRATION QUESTION, NOT a permanent
+constant, to be revisited once real paired ``(loss_ratio, grad_ratio)``
+data existed. `[2026-08-16 weight re-derivation]` That data now
+exists: two independent real-GPU runs (700+ combined rounds) show
+per-block gradient RMS under this project's ``sf_normuon`` optimizer
+does not decay within any observed horizon under equal weighting --
+combined with ``grad_ratio``'s cap at 1.0 (below), the composite's
+worst-case floor is ``w_grad * 1.0``, so ``w_grad`` at 0.5 made the
+composite mathematically incapable of ever reaching
+``ratio_threshold * peak(C)``, regardless of how far ``loss_ratio``
+decayed -- MEASURED: loss_ratio alone decayed to 0.0014 by round 139
+with zero admission. The default is now ``w_grad = ratio_threshold /
+2 = 0.015`` (a 2x safety margin under the mathematically-necessary
+ceiling of ``ratio_threshold``), ``w_loss = 0.985``. The gradient
+term keeps real, measurable influence (a genuine decay still
+accelerates firing -- e.g. right after a fresh Lego docks, gradients
+sometimes DO decay fast, see the older run's segment 11) without
+being able to single-handedly block admission forever. Still not a
+permanent constant -- revisit if grad_rms's measured behaviour
+changes under a different architecture/optimizer.
 
 `[H1, SPEC rev3]` Outer surface mirrors the prior wrapper's
 EXACT pattern: ``.natural`` delegates to ``self._inner.natural`` if
@@ -64,9 +76,6 @@ from evolutionai.core.interfaces.growth import SaturationDetector
 __all__ = ["CompositeLossGradTrigger"]
 
 
-# Default starting weights. CALIBRATION QUESTION (see module docstring).
-_DEFAULT_W_LOSS = 0.5
-_DEFAULT_W_GRAD = 0.5
 # Default firing threshold (user-mandated: "top degerin %3'u").
 # [2026-08-16 fix] was 0.30 (10x off from its own docstring/comment) --
 # a typo that never affected any real run: the live campaign
@@ -76,6 +85,14 @@ _DEFAULT_W_GRAD = 0.5
 # Fixed so the constructor's default matches its own stated contract
 # for any future caller that omits the kwarg.
 _DEFAULT_RATIO_THRESHOLD = 0.03
+# Default weights. Re-derived 2026-08-16 from real GPU data -- see
+# module docstring's "weight re-derivation" note. w_grad is pinned to
+# HALF of ``_DEFAULT_RATIO_THRESHOLD`` (0.015), the mathematically-
+# necessary regime given grad_ratio's measured floor of 1.0: any
+# w_grad >= ratio_threshold would make the composite incapable of
+# ever firing, no matter how far loss_ratio decays.
+_DEFAULT_W_GRAD = _DEFAULT_RATIO_THRESHOLD / 2.0  # 0.015
+_DEFAULT_W_LOSS = 1.0 - _DEFAULT_W_GRAD  # 0.985
 # Default smoothing window: 4 (same value this session already validated
 # for the loss-only detector). ``2 * smoothing`` observations are
 # required before either component evaluates; identical contract.

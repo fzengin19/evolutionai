@@ -130,15 +130,40 @@ for _p in (
 # unchanged. ``ratio_threshold = 0.03`` is the user's explicit number
 # for the COMPOSITE signal; it is NOT a cross-threshold equivalence
 # claim against the prior ``0.10`` (that was calibrated against a
-# loss-only signal). ``w_loss = w_grad = 0.5`` is the STARTING default
-# (equal weight, the simplest defensible starting point). Per R2.2,
-# this weighting is a CALIBRATION QUESTION to revisit once real paired
-# (loss_ratio, grad_ratio) data exists from this campaign's own early
-# events -- NOT a permanent constant.
+# loss-only signal).
+#
+# `[2026-08-16 weight re-derivation]` ``w_loss = w_grad = 0.5`` was the
+# STARTING default per R2.2 ("a calibration question to revisit once
+# real paired data exists -- NOT a permanent constant"). That data now
+# exists: two independent real-GPU runs (this campaign's own v3/v4
+# launches, AND the older v4 shadow-telemetry run's segments 9/10,
+# 700+ combined rounds) show per-block gradient RMS under this
+# project's ``sf_normuon`` optimizer does not decay within any
+# observed horizon -- it climbs, sometimes for hundreds of rounds
+# straight, with zero turnover (a normalized optimizer keeps effective
+# update scale roughly constant by design, so raw grad RMS has no
+# general reason to shrink the way loss does). Combined with the
+# capped ``grad_ratio`` (``composite_loss_grad_trigger.py``'s
+# ``[2026-08-16 fix]``, floor of 1.0 when gradients are growing/
+# stable), the composite's WORST-CASE floor is exactly
+# ``w_grad * 1.0``. For the composite to remain CAPABLE of ever
+# reaching ``ratio_threshold * peak(C)`` (peak(C) is seeded near 1.0,
+# both ratios starting near their own opening baseline), ``w_grad``
+# must stay comfortably under ``ratio_threshold``. Set with a 2x
+# safety margin: ``w_grad = ratio_threshold / 2 = 0.015``. This still
+# gives the gradient term real, measurable influence (a genuine decay,
+# on the rare occasions grad_rms does decay -- e.g. right after a
+# fresh Lego docks, see the older run's segment 11 -- accelerates
+# firing), it just can no longer single-handedly block admission
+# forever the way an equal 0.5 weight was PROVEN to (measured: loss_
+# ratio alone decayed to 0.0014 by round 139 with zero admission on
+# the pre-fix 0.5/0.5 weighting). Not a permanent constant either --
+# revisit if a future architecture/optimizer change alters grad_rms's
+# measured behaviour.
 SMOOTHING = 4
 COMPOSITE_RATIO_THRESHOLD = 0.03
-COMPOSITE_W_LOSS = 0.5
-COMPOSITE_W_GRAD = 0.5
+COMPOSITE_W_GRAD = COMPOSITE_RATIO_THRESHOLD / 2.0  # 0.015
+COMPOSITE_W_LOSS = 1.0 - COMPOSITE_W_GRAD  # 0.985
 
 
 # `[R2 2026-08-15]` Module-level holder for the composite trigger's

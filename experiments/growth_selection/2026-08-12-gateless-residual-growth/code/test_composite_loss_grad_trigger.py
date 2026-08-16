@@ -25,6 +25,7 @@ for _p in (str(_THIS), str(_TOURNAMENT_CODE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import composite_loss_grad_trigger as _cgt_module  # noqa: E402
 from composite_loss_grad_trigger import CompositeLossGradTrigger  # noqa: E402
 from relative_slowdown_detector import (  # noqa: E402
     _island_mean_grad_rms,
@@ -750,4 +751,44 @@ def test_grad_ratio_cap_lets_genuine_decay_register_after_growth():
         "decay after a growth phase, the composite must still fire "
         "-- the earlier growth phase must not have permanently "
         f"inflated the peak; got the last 4 decisions: {decisions[-4:]!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# [2026-08-16 weight re-derivation] structural invariant: w_grad must
+# stay comfortably under ratio_threshold, or the composite becomes
+# mathematically incapable of ever firing (see module docstring's
+# "weight re-derivation" note). This is a MECHANICAL guard against a
+# future default-weight edit silently reintroducing the proven-stalled
+# 0.5/0.5 split.
+# ---------------------------------------------------------------------------
+
+
+def test_default_w_grad_stays_safely_under_default_ratio_threshold():
+    """[2026-08-16 weight re-derivation] Given grad_ratio's measured
+    floor of 1.0 (real GPU data, see the ``[2026-08-16 fix]`` cap
+    above), the composite's worst-case value is ``w_grad * 1.0``. For
+    the composite to remain capable of reaching
+    ``ratio_threshold * peak(C)`` (peak(C) seeded near 1.0), w_grad
+    must be strictly less than ratio_threshold -- at w_grad ==
+    ratio_threshold the composite is only reachable in the limit
+    (loss_ratio -> 0 exactly), and above it, never. Assert a real
+    safety margin (>= 2x), not just "less than", so this can't
+    regress to a borderline value that only works by luck on a
+    particular run's peak(C) seed."""
+    w_grad = _cgt_module._DEFAULT_W_GRAD
+    w_loss = _cgt_module._DEFAULT_W_LOSS
+    threshold = _cgt_module._DEFAULT_RATIO_THRESHOLD
+    assert abs((w_loss + w_grad) - 1.0) < 1e-9, (
+        f"w_loss + w_grad must sum to 1.0; got {w_loss} + {w_grad} = "
+        f"{w_loss + w_grad}"
+    )
+    assert w_grad <= threshold / 2.0, (
+        f"[2026-08-16 weight re-derivation] w_grad ({w_grad}) must stay "
+        f"at or under HALF of ratio_threshold ({threshold}) -- a "
+        f"regression back toward equal weighting (0.5/0.5) was MEASURED "
+        f"on real GPU data to make the composite structurally incapable "
+        f"of ever firing, because grad_ratio's measured floor under "
+        f"this project's sf_normuon optimizer is 1.0 (see "
+        f"composite_loss_grad_trigger.py's grad_ratio cap)."
     )
