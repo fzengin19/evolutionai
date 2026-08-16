@@ -251,21 +251,23 @@ def _make_full_feature_spec() -> dataclasses.dataclass:
     audit checked (that audit only looked for the removed
     ``TokenFloorGatedTrigger`` construct).
 
-    Fix: shrink ``base_tokens_target`` to exactly one training step
-    (``tokens_per_step = base_micro_batch * base_accum_steps *
-    base_seq_len = 64*2*256 = 32768``) -- the smallest value
-    ``steps_for_budget``'s ``ceil()`` accepts, i.e. the structural
-    floor of "run just enough real forward/backward to materialize a
-    non-synthetic, resumable checkpoint," not an invented number. This
-    is the SAME overridable field the file's own ``TINY_SPEC`` already
-    uses for the identical purpose on its CPU test seam
-    (``base_tokens_target=64``, ``run_kosu_a.py:306``) -- reusing an
-    existing, intended seam, not adding a new one. Every meaningful
-    round of the 2-Lego base's OWN training now happens under phase 1's
+    `[2026-08-16 R1 REAL fix]` The first attempt shrank
+    ``base_tokens_target`` to one training step (32,768 tokens) --
+    STILL a fixed, nonzero token quantity gating the phase-0-to-
+    phase-1 handoff, which does not satisfy the user's categorical
+    rule ("sabit token limiti tamamen yasakli" -- shrink is not the
+    same as remove). ``base_tokens_target`` is set to ``0`` here
+    ONLY as an honest provenance value (it flows into the 136-field
+    row's ``base_context.base_tokens`` metadata) -- it has ZERO
+    functional effect, because ``main()`` wires
+    ``base_runner=_zero_step_base_runner`` (see that function's own
+    module comment), which REPLACES ``train_base.main()``'s token-
+    bounded loop entirely rather than shrinking it. Every meaningful
+    round of the 2-Lego base's OWN training happens under phase 1's
     round loop, where ``CompositeLossGradTrigger`` is consulted from
-    round 1 onward with NO precondition of any kind -- matching "ilk
-    legoyu takmak icin de boyle olacak" for real, not just in the
-    trigger class's own unit tests.
+    round 1 with NO token precondition of any kind -- matching "ilk
+    legoyu takmak icin de boyle olacak, sabit token limiti olmayacak"
+    literally, not approximately.
     """
     from run_kosu_a_scale1_debug import SCALE1_DEBUG_SPEC
 
@@ -276,8 +278,11 @@ def _make_full_feature_spec() -> dataclasses.dataclass:
         total_ceiling_seconds=7 * 24 * 3600.0,   # same wall-clock budget as v4
         # Per-round intermediate checkpoints: same as v4 / scale1 debug.
         debug_ckpt_round_interval=10,
-        # `[2026-08-16 R1 gap fix]` see docstring above.
-        base_tokens_target=32_768,
+        # `[2026-08-16 R1 REAL fix]` Honest provenance value only --
+        # see docstring above. ``main()``'s ``base_runner`` seam makes
+        # this field functionally inert (train_base.main() is never
+        # called for this campaign).
+        base_tokens_target=0,
     )
 
 
@@ -829,6 +834,98 @@ def _make_run_ctx_provider() -> Any:
 # --------------------------------------------------------------------------
 
 
+# --------------------------------------------------------------------------
+# `[2026-08-16 R1 real fix]` ``base_tokens_target`` (previously shrunk to
+# one step, 32,768 tokens) was STILL a fixed token quantity gating the
+# handoff from phase 0 to phase 1 -- the user's standing rule
+# ("sabit veri oranı/token limiti tamamen yasaklı") is categorical, not
+# "make it small". The ONLY way to satisfy it literally is to remove
+# phase 0's separate, token-bounded training entirely: this callable
+# REPLACES ``KosuADriver._run_base_phase`` (via the ``base_runner``
+# constructor seam -- ``self._base_runner = base_runner if base_runner
+# is not None else self._run_base_phase``) with a ZERO-TRAINING-STEP
+# base build. It builds the 2-Lego network + optimizer EXACTLY the way
+# ``scripts/train_base.py`` does (same ``build_base_network``,
+# ``torch.manual_seed(base_spec.torch_seed)``, ``SFNorMuonFactory``
+# with the same lr/weight_decay/warmup), then writes ``base_closing.pt``
+# directly via the SAME ``AtomicCheckpointStore`` format
+# ``KosuADriver._restore_base_into_session`` reads -- WITHOUT running
+# ``train_base.main()``'s token-bounded training loop at all. Zero
+# tokens are consumed; there is no number here to shrink further.
+#
+# Every meaningful training round for the 2-Lego base -- including
+# what used to be "phase 0's warmup" -- now happens under phase 1's
+# growth-controller round loop, where CompositeLossGradTrigger is
+# consulted from round 1 (refusing only until its OWN algorithmic
+# ``2*smoothing`` observation requirement is met -- an algorithmic
+# minimum every segment has, not a token quantity anyone chose).
+#
+# Consequence for ``_restore_base_into_session``'s hard-stop comment
+# ("growing from a randomly-initialised network would silently
+# invalidate the whole run"): that guard is about a MISSING checkpoint
+# being silently treated as fine. This checkpoint is not missing --
+# it is deliberately, explicitly a step-0 (freshly-initialised)
+# snapshot, written through the exact same store the guard trusts, so
+# the growth phase's round 0 legitimately starts from random init and
+# the composite trigger governs everything from there, exactly as the
+# user specified ("2 lego basladi model ... bilesik deger maxin %3'u
+# oldugu an ... ilk lego donacak" -- describing THIS segment's own
+# training, not a separate pre-trained starting point).
+# --------------------------------------------------------------------------
+
+
+def _zero_step_base_runner() -> None:
+    """Replace ``train_base.main()``'s token-bounded phase-0 loop with a
+    zero-step base build. See the module comment above for the full
+    rationale. Reads the live driver via ``_TRIGGER_HOLDER`` (populated
+    by ``main()`` right after ``KosuADriver`` construction, before
+    ``driver.run()`` is called -- the same timing ``_wrap_natural``'s
+    ``grad_rms_fn`` closure relies on)."""
+    import torch as _torch
+
+    from run_kosu_a import build_run_a_base_spec
+    from evolutionai.orchestration.wiring import build_base_network
+    from evolutionai.training.checkpoint import AtomicCheckpointStore
+    from evolutionai.training.optimizer.sf_normuon import SFNorMuonFactory
+
+    driver = _TRIGGER_HOLDER["driver"]
+    driver.base_spec = build_run_a_base_spec(driver.spec)
+    if driver.spec.base_expected_param_count is None:
+        # Mirrors ``_run_base_phase``'s test-path fallback: build once
+        # to measure, then pin the spec's expected count. Production
+        # (this campaign) already carries a frozen, matching count, so
+        # this branch is not expected to fire -- kept only as the same
+        # safety net the replaced code had.
+        net_probe = build_base_network(driver.base_spec)
+        built = int(sum(p.numel() for p in net_probe.parameters()))
+        driver.base_spec = dataclasses.replace(
+            driver.base_spec, expected_param_count=built,
+        )
+    ckpt_dir = driver.run_dir / driver.spec.checkpoint_dir_name
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+
+    _torch.manual_seed(int(driver.base_spec.torch_seed))
+    net = build_base_network(driver.base_spec).to("cuda")
+    if int(net.num_params) != int(driver.base_spec.expected_param_count):
+        raise RuntimeError(
+            f"_zero_step_base_runner: built network has {net.num_params} "
+            f"params, spec expects {driver.base_spec.expected_param_count} "
+            f"-- architecture drift, refusing (mirrors train_base.py's own "
+            f"guard)."
+        )
+    factory = SFNorMuonFactory(warmup=int(driver.base_spec.warmup_steps))
+    optimizer = factory.build(
+        net,
+        lr=float(driver.base_spec.lr),
+        new_params=None,
+        weight_decay=float(driver.base_spec.weight_decay),
+    )
+    closing_dst = driver.run_dir / driver.spec.base_ckpt_name
+    AtomicCheckpointStore().save(
+        closing_dst, net, optimizer, scaler=None, step=0, extra={},
+    )
+
+
 def _wrap_natural(detector: Any) -> Any:
     from composite_loss_grad_trigger import CompositeLossGradTrigger
 
@@ -994,6 +1091,12 @@ def main(argv: list[str] | None = None) -> int:
         # bounds -- see the constants' own comment above.
         tournament_min_total_trainable_params=TOURNAMENT_MIN_TOTAL_TRAINABLE_PARAMS,
         tournament_max_total_trainable_params=TOURNAMENT_MAX_TOTAL_TRAINABLE_PARAMS,
+        # `[2026-08-16 R1 real fix]` Zero-token base build -- see
+        # ``_zero_step_base_runner``'s own module comment. Replaces
+        # ``train_base.main()``'s token-bounded phase-0 loop entirely;
+        # the composite trigger governs the 2-Lego base's own training
+        # from round 1 of phase 1, no fixed token quantity anywhere.
+        base_runner=_zero_step_base_runner,
     )
     holder["driver"] = driver
     # The run_ctx provider reads the live ``_session``; it's only available

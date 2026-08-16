@@ -179,21 +179,67 @@ def test_launcher_sys_path_makes_composite_trigger_importable():
 
 @pytest.mark.unit
 def test_launcher_base_tokens_target_is_not_the_150m_production_default():
-    """[R1 gap fix] ``base_tokens_target`` must be shrunk to the smallest
-    structural floor (one training step), not left at ``_KosuASpec``'s
-    150,000,000 class default -- confirms the composite trigger governs
-    the FIRST Lego's candidacy from (as close to) round 1 as this
-    architecture structurally allows, with no separate fixed-token
-    warmup gating it. Asserts the property (well below the production
-    default), not a hardcoded exact value, so a future re-tune of
-    micro_batch/accum_steps/seq_len doesn't make this test brittle."""
+    """[R1 REAL fix] ``base_tokens_target`` must be exactly ``0`` --
+    NOT merely "small" (an earlier fix shrank it to one training step,
+    32,768 tokens, which the user correctly rejected: a categorical
+    "no fixed token quantity" rule is not satisfied by a smaller fixed
+    quantity). The field is a functionally-inert provenance value now
+    (see ``test_launcher_uses_zero_step_base_runner_not_train_base``
+    for the actual functional guarantee: ``train_base.main()``'s
+    token-bounded loop is never called for this campaign at all)."""
     launcher = _import_launcher()
     spec = launcher._make_full_feature_spec()
-    assert spec.base_tokens_target < 1_000_000, (
-        "base_tokens_target must be shrunk to a near-zero structural "
-        "floor so phase 0 does not act as a fixed-token precondition "
-        f"before the composite trigger is ever consulted; got "
-        f"{spec.base_tokens_target}"
+    assert spec.base_tokens_target == 0, (
+        "base_tokens_target must be exactly 0 (a categorical 'no fixed "
+        "token quantity' rule is not satisfied by any nonzero value, "
+        f"however small); got {spec.base_tokens_target}"
+    )
+
+
+@pytest.mark.unit
+def test_launcher_uses_zero_step_base_runner_not_train_base():
+    """[R1 REAL fix] The launcher's ``KosuADriver`` construction MUST
+    wire ``base_runner=_zero_step_base_runner`` -- the ACTUAL
+    functional guarantee that ``train_base.main()``'s token-bounded
+    phase-0 loop is never invoked for this campaign, replacing it with
+    a zero-training-step base build (same network/optimizer
+    construction as train_base.py, written directly via
+    AtomicCheckpointStore -- zero tokens consumed, not a small number
+    of tokens). Verified via source inspection (no torch needed): the
+    launcher module's source must reference
+    ``base_runner=_zero_step_base_runner`` at the ``KosuADriver(...)``
+    call site, and must NOT call ``train_base.main`` anywhere for the
+    production path (the retired v2/v3/v4 scripts are exempt -- this
+    check is scoped to this module's own source only)."""
+    launcher = _import_launcher()
+    import inspect
+
+    source = inspect.getsource(launcher)
+    assert "base_runner=_zero_step_base_runner" in source, (
+        "run_full_feature_campaign.py's KosuADriver(...) construction "
+        "must wire base_runner=_zero_step_base_runner -- without this, "
+        "KosuADriver defaults to _run_base_phase, which calls "
+        "train_base.main()'s token-bounded loop"
+    )
+    assert hasattr(launcher, "_zero_step_base_runner"), (
+        "run_full_feature_campaign._zero_step_base_runner must exist"
+    )
+    # ``_zero_step_base_runner`` must build via the SAME production
+    # seam ``train_base.py`` itself uses (``build_base_network``), not
+    # reimplement network construction independently -- and must
+    # never import the ``scripts.train_base`` module (its own
+    # docstring/comments legitimately DISCUSS "train_base.main()" by
+    # name for documentation, so a raw substring check on that phrase
+    # is unreliable; checking the IMPORT is not).
+    runner_source = inspect.getsource(launcher._zero_step_base_runner)
+    assert "build_base_network" in runner_source, (
+        "_zero_step_base_runner must build the network via "
+        "build_base_network (the same production construction site "
+        "train_base.py itself uses), not reimplement it"
+    )
+    assert "import train_base" not in runner_source, (
+        "_zero_step_base_runner must never import the scripts.train_base "
+        "module -- that module IS the token-bounded loop this fix removes"
     )
 
 
