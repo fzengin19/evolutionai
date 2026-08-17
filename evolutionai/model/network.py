@@ -605,8 +605,23 @@ class MindNetwork(Network):
             # No frozen base; the full block loop runs under autograd.
             # Mirror ``forward`` verbatim so the head + post-norm
             # tail path is shared with the no-grad island split (one
-            # source of truth for that small tail).
-            return self.forward(tokens, checkpoint_blocks=checkpoint_blocks)
+            # source of truth for that small tail). ``return_hidden``
+            # MUST be forwarded here too: ``forward_and_loss``'s
+            # ``perf_fast`` branch requests the pre-``lm_head`` hidden
+            # state so the fused Liger CE kernel can apply the head
+            # itself. Dropping the flag (pre-fix) silently returned
+            # full ``(tokens x vocab)`` logits instead, which the
+            # fused kernel then tried to re-multiply by
+            # ``lm_head.weight.t()`` -- a shape mismatch
+            # (``vocab x hidden`` @ ``hidden x vocab``) that only
+            # surfaces the first time a growth commit rotates the
+            # base down to ``island_start_idx == 0`` (frozen_count=0,
+            # e.g. a trainable-window-capped topology).
+            return self.forward(
+                tokens,
+                return_hidden=return_hidden,
+                checkpoint_blocks=checkpoint_blocks,
+            )
         if island_start_idx < -1 or island_start_idx >= self.n_layers:
             raise IndexError(
                 f"island_start_idx {island_start_idx} out of range for "

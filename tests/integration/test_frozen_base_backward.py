@@ -266,6 +266,59 @@ def test_forward_and_loss_split_perf_fast_fused_ce() -> None:
 
 
 @pytest.mark.integration
+def test_forward_and_loss_split_perf_fast_fused_ce_island_start_zero() -> None:
+    """§2.5 regression: ``island_start_idx == 0`` (the "whole net is the
+    island" branch -- e.g. a trainable-window-capped topology where a
+    growth commit rotates ``frozen_count`` down to zero) must ALSO route
+    ``return_hidden`` through to the plain ``forward`` it delegates to.
+
+    Pre-fix, ``forward_split_for_backward``'s ``island_start_idx == 0``
+    branch called ``self.forward(tokens, checkpoint_blocks=...)`` without
+    forwarding ``return_hidden``, silently returning full ``(tokens x
+    vocab)`` LOGITS instead of the post-norm HIDDEN the ``perf_fast``
+    fused-CE caller requested. The fused kernel then tried to re-apply
+    ``lm_head`` to the already-projected logits -- a
+    ``(tokens x vocab) @ (dim x vocab)`` shape mismatch. This crash was
+    invisible to ``test_frozen_base_byte_exact_forward_island_zero``
+    (idx=0, but ``return_hidden`` defaults False) and to
+    ``test_forward_and_loss_split_perf_fast_fused_ce`` (``return_hidden=
+    True``, but idx=``N_LAYERS - 1``, never 0) -- this test is the first
+    to combine both, the exact gap the real campaign hit.
+    """
+    import pytest
+
+    if not torch.cuda.is_available():
+        pytest.skip("fused linear-CE requires CUDA")
+    from evolutionai.training.loop import forward_and_loss
+    from evolutionai.training.losses import CrossEntropyLoss
+
+    torch.manual_seed(0)
+    net = _build_island_docked_network().cuda()
+    net.train()
+    x = _token_batch().cuda()
+    y = _token_batch().cuda()
+
+    out, hidden = forward_and_loss(
+        net, x, y, perf_fast=True, loss_fn=CrossEntropyLoss(),
+        autocast_dtype=None, device="cuda", island_start_idx=0,
+    )
+    loss = out.scalar_tensor
+    assert torch.isfinite(loss).all(), "island_start_idx=0 split loss must be finite"
+    assert hidden.shape[-1] == net.dim, (
+        "split perf_fast at island_start_idx=0 must return post-norm "
+        "hidden (dim), not logits (vocab) -- the §2.5 return_hidden drop"
+    )
+    ref_logits = net.forward_split_for_backward(x, 0, return_hidden=False)
+    ref = CrossEntropyLoss()(
+        ref_logits.reshape(-1, VOCAB_SIZE), y.reshape(-1)
+    ).scalar_tensor
+    assert torch.allclose(loss, ref, rtol=1e-2, atol=1e-2), (
+        f"fused split loss {loss.item()} != plain split loss {ref.item()}"
+    )
+    loss.backward()
+
+
+@pytest.mark.integration
 def test_island_only_optimizer_step() -> None:
     """After ``GrowthController._freeze_base_params`` flips the
     base to ``requires_grad=False``, ``optimizer.step()`` moves
