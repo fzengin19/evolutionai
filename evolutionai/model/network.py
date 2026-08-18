@@ -34,6 +34,7 @@ position or a wrong-dim tap.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Callable
 
 import torch
 import torch.nn as nn
@@ -203,8 +204,25 @@ class MindNetwork(Network):
         block_specs: Sequence[dict] | None = None,
         cross_specs: Sequence[dict] | None = None,
         lego_specs: Sequence[dict | None] | None = None,
+        masked_block_factory: Callable[..., MaskedBlock] | None = None,
     ) -> None:
         super().__init__()
+        # DI seam for the docked block's wrapper class (same shape as
+        # ``GrowthControllerImpl``'s ``masked_block_factory`` -- see
+        # ``growth_controller.py:_append_lego``). ``None`` (the default)
+        # resolves to the real ``MaskedBlock``, byte-identical to the
+        # pre-seam behaviour. This lets a rebuild-from-``ArchitectureRecord``
+        # (``StateStoreImpl.restore`` Path B / ``model/record.py:rebuild``)
+        # reconstruct a dock with a CUSTOM wrapper (e.g. a campaign's
+        # ``GatelessResidualMaskedBlock``) instead of always falling back
+        # to plain ``MaskedBlock`` -- the pre-fix gap that made a rebuilt
+        # shell's state_dict keys disagree with the captured snapshot's
+        # (missing ``residual_proj.weight``, wrong ``mask`` shape) the
+        # first time an architecture-changed rollback/probe-restore hit a
+        # net grown with a non-default block factory.
+        self._masked_block_factory: Callable[..., MaskedBlock] = (
+            masked_block_factory or MaskedBlock
+        )
         if n_blocks is not None:
             if n_layers is not None and int(n_layers) != int(n_blocks):
                 raise ValueError(f"n_blocks={n_blocks} conflicts with n_layers={n_layers}")
@@ -475,7 +493,13 @@ class MindNetwork(Network):
         # gate (§C.2), so the rebuild MUST reconstruct it -- otherwise the
         # resumed net's ``mask`` is a plain buffer while the live-grown
         # net's is a Parameter, and the byte-exact resume contract breaks.
-        return MaskedBlock(
+        # ``self._masked_block_factory`` (default ``MaskedBlock``) mirrors
+        # whatever wrapper class actually built the live dock -- a
+        # rebuild-from-record for a net grown with an injected wrapper
+        # (e.g. ``GatelessResidualMaskedBlock``) MUST use that same
+        # factory or the rebuilt shell's state_dict keys disagree with
+        # the captured snapshot's (see class-level DI-seam note above).
+        return self._masked_block_factory(
             base=identity_base, new=new_block, learnable_gate=True
         )
 

@@ -16,7 +16,7 @@ Phase 9a delta (plan section A.1 / A.3):
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from evolutionai.core.types.records import ArchitectureRecord
 from evolutionai.model.network import MindNetwork
@@ -173,6 +173,7 @@ def capture(network: MindNetwork) -> ArchitectureRecord:
 def _build_network_from_record(
     record: ArchitectureRecord,
     registry: AxisRegistry,
+    masked_block_factory: Callable[..., Any] | None = None,
 ) -> MindNetwork:
     """Build a fresh ``MindNetwork`` from a captured record.
 
@@ -186,6 +187,13 @@ def _build_network_from_record(
     round-trips per-block. The legacy single-triplet fallback (which
     silently coerced every block to the first spec and broke
     heterogeneous architectures) is intentionally removed.
+
+    ``masked_block_factory``: same DI seam as ``MindNetwork.__init__`` /
+    ``GrowthControllerImpl`` -- ``None`` (the default) resolves to the
+    real ``MaskedBlock``. A caller whose live net grew a Lego dock with
+    a custom wrapper (e.g. a campaign's ``GatelessResidualMaskedBlock``)
+    must pass the SAME factory here so the rebuilt shell's state_dict
+    keys match the captured snapshot's.
     """
     return MindNetwork(
         dim=record.dim,
@@ -200,12 +208,14 @@ def _build_network_from_record(
         qk_norm=bool(getattr(record, "qk_norm", False)),
         ffn_mult=int(getattr(record, "ffn_mult", 4)),
         lego_specs=record.lego_specs,
+        masked_block_factory=masked_block_factory,
     )
 
 
 def rebuild(
     record: ArchitectureRecord,
     registry: AxisRegistry | None = None,
+    masked_block_factory: Callable[..., Any] | None = None,
 ) -> MindNetwork:
     """Rebuild a network shell from an ``ArchitectureRecord``.
 
@@ -221,7 +231,13 @@ def rebuild(
     present in ``record.block_specs`` / ``record.cross_specs``, so a
     registry with extra kinds works transparently as long as every kind
     referenced by the record is registered.
+
+    ``masked_block_factory``: forwarded verbatim to ``MindNetwork`` --
+    see ``_build_network_from_record``'s docstring. ``None`` (the
+    default) is byte-identical to the pre-seam behaviour.
     """
     if registry is None:
         registry = AxisRegistry.default()
-    return _build_network_from_record(record, registry)
+    return _build_network_from_record(
+        record, registry, masked_block_factory=masked_block_factory
+    )

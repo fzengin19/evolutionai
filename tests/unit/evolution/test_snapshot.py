@@ -768,6 +768,122 @@ def test_round_trip_across_real_depth_add_mutation() -> None:
         )
 
 
+class _ResidualProjMaskedBlock(MaskedBlock):
+    """Minimal stand-in for a campaign-injected dock wrapper (e.g. a
+    ``GatelessResidualMaskedBlock``): a ``MaskedBlock`` subclass that
+    registers ONE extra submodule beyond the plain form. Exercises the
+    exact bug class the ``masked_block_factory`` DI seam fixes -- a
+    Path B rebuild that does not know about this extra submodule
+    reconstructs a plain ``MaskedBlock`` instead, and
+    ``load_state_dict(strict=True)`` then raises on the missing
+    ``residual_proj.weight`` key (an "unexpected key" from the
+    snapshot's point of view).
+    """
+
+    def __init__(self, *, base, new, learnable_gate: bool = False) -> None:
+        super().__init__(base=base, new=new, learnable_gate=learnable_gate)
+        self.residual_proj = torch.nn.Linear(new.dim, new.dim, bias=False)
+
+
+def _append_residual_proj_dock(net: MindNetwork) -> None:
+    """Live-append a ``_ResidualProjMaskedBlock`` dock, mirroring
+    ``GrowthControllerImpl._append_lego``'s real sequence (LegoBlockImpl
+    + IdentityBlock base + learnable_gate + resync), but through the
+    injected-factory call shape instead of the hardcoded ``MaskedBlock``.
+    """
+    from evolutionai.config.growth import resolve_lego_preset
+    from evolutionai.model.lego.block import LegoBlockImpl
+    from evolutionai.model.lego.spec import build_lego_spec
+    from evolutionai.model.wrappers.masked_cross import MaskedCross
+
+    preset = resolve_lego_preset("dev")
+    spec = build_lego_spec(preset)
+    new_block = LegoBlockImpl(
+        spec, dim=net.dim, n_heads=net.n_heads, head_dim=net.head_dim,
+    )
+    wrapped = _ResidualProjMaskedBlock(
+        base=IdentityBlock(dim=net.dim), new=new_block, learnable_gate=True,
+    )
+    net.blocks.append(wrapped)
+    net.cross_connections.append(
+        MaskedCross(
+            base=net._registry.build_cross("none", dim=net.dim),
+            new=net._registry.build_cross("none", dim=net.dim),
+        )
+    )
+    net._resync_cached_topology()
+
+
+def test_path_b_restore_uses_injected_masked_block_factory_for_docked_block() -> None:
+    """Regression: a Path B rebuild must reconstruct a dock with the
+    SAME wrapper class the live net was grown with, not always plain
+    ``MaskedBlock`` (the bug that surfaced in the real Kosu A campaign:
+    a ``GatelessResidualMaskedBlock`` dock's ``residual_proj.weight``
+    became an "unexpected key" and its ``mask`` a shape mismatch the
+    first time an architecture-changed restore fired mid-tournament).
+    """
+    torch.manual_seed(0)
+    net = _build_network(n_blocks=2)
+    _append_residual_proj_dock(net)
+    dock_idx = len(net.blocks) - 1
+    assert isinstance(net.blocks[dock_idx], _ResidualProjMaskedBlock)
+
+    optim = _build_optimizer(net)
+    store = StateStoreImpl(masked_block_factory=_ResidualProjMaskedBlock)
+    snap = store.capture(net, optim)
+    captured_residual_proj = (
+        net.blocks[dock_idx].residual_proj.weight.detach().clone()
+    )
+    assert any(
+        k == f"blocks.{dock_idx}.residual_proj.weight" for k in snap.net_state
+    ), "snapshot must capture the custom wrapper's extra submodule"
+
+    # Force Path B: mutate the live architecture AFTER capture (a
+    # further, throwaway append) so restore's captured_keys != live_keys.
+    extra = MaskedBlock(base=IdentityBlock(dim=net.dim), new=IdentityBlock(dim=net.dim))
+    net.blocks.append(extra)
+    net._resync_cached_topology()
+    assert len(net.blocks) == dock_idx + 2
+
+    store.restore(net, optim, snap, optim_factory=_SGDFactory())
+
+    assert len(net.blocks) == dock_idx + 1, (
+        "restore must rebuild the captured (pre-mutation) topology"
+    )
+    rebuilt_dock = net.blocks[dock_idx]
+    assert isinstance(rebuilt_dock, _ResidualProjMaskedBlock), (
+        f"Path B rebuilt the dock as {type(rebuilt_dock).__name__}, not "
+        "the injected _ResidualProjMaskedBlock -- the masked_block_factory "
+        "seam was not threaded into the rebuild path"
+    )
+    assert torch.equal(rebuilt_dock.residual_proj.weight, captured_residual_proj), (
+        "the custom wrapper's extra submodule must round-trip byte-exactly"
+    )
+
+
+def test_path_b_restore_without_masked_block_factory_raises_on_custom_dock() -> None:
+    """Documents the pre-fix failure mode: a Path B rebuild for a net
+    grown with a custom dock wrapper, but WITHOUT the matching
+    ``masked_block_factory`` injected, must fail loudly (not silently
+    produce a wrong-shaped model) -- pins the exact real-campaign crash
+    so a future refactor that drops the seam is caught here first.
+    """
+    torch.manual_seed(0)
+    net = _build_network(n_blocks=2)
+    _append_residual_proj_dock(net)
+
+    optim = _build_optimizer(net)
+    store = StateStoreImpl()  # no masked_block_factory injected
+    snap = store.capture(net, optim)
+
+    extra = MaskedBlock(base=IdentityBlock(dim=net.dim), new=IdentityBlock(dim=net.dim))
+    net.blocks.append(extra)
+    net._resync_cached_topology()
+
+    with pytest.raises(RuntimeError, match="residual_proj"):
+        store.restore(net, optim, snap, optim_factory=_SGDFactory())
+
+
 @pytest.mark.integration
 def test_restore_then_re_capture_then_rebuild_round_trip() -> None:
     """After ``StateStoreImpl.restore`` re-builds the live topology

@@ -3475,7 +3475,17 @@ class KosuADriver:
         net = self._session.net
         train_loop = self._session.train_loop
         optim = self._session.optimizer
-        state_store = StateStoreImpl(step=int(event_index))
+        # The tournament's probe-restore cycle can hit an
+        # architecture-changed rebuild (Path B) mid-round -- the
+        # rebuilt shell must use the SAME docked-block wrapper the
+        # live net was actually grown with, or the rebuild's
+        # state_dict keys disagree with the captured snapshot's
+        # (missing/unexpected keys, mask-shape mismatch). See
+        # StateStoreImpl's masked_block_factory docstring.
+        state_store = StateStoreImpl(
+            step=int(event_index),
+            masked_block_factory=self._masked_block_factory,
+        )
         # `[G2-FIX 2026-08-02]` The tournament builds ISLAND optimisers
         # for its candidates. They must use the run's optimiser, not
         # AdamW -- otherwise every candidate is ranked under a different

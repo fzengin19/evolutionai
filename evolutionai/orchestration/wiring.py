@@ -434,7 +434,14 @@ def build_graph(
             # pre-configure the factory by passing
             # ``optimizer_factory=...``).
             pass
-    state_store: StateStore = StateStoreImpl(step=0)
+    # The state_store's rebuild-from-record path (Path B, an
+    # architecture-changed restore) must reconstruct docked blocks
+    # with the SAME wrapper the live net was grown with, or the
+    # rebuilt shell's state_dict keys disagree with the captured
+    # snapshot's (see StateStoreImpl's masked_block_factory docstring).
+    state_store: StateStore = StateStoreImpl(
+        step=0, masked_block_factory=masked_block_factory,
+    )
     # Phase 10 §C.2: the production growth method is the LEARNABLE-GATE
     # dock (no forced mask ramp; the gate trains in the island and the
     # model decides how far to open the new block). ``MaskRampIntegration``

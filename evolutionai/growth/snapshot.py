@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import copy
 import warnings
+from typing import Any, Callable
 
 import torch
 
@@ -96,12 +97,31 @@ class StateStoreImpl(StateStore):
             captured snapshot. ``capture`` stamps it on the returned
             ``Snapshot``; ``restore`` does not advance it (the live
             loop owns the step counter).
+        masked_block_factory: DI seam threaded into the Path B
+            architecture-rebuild (``_rebuild_live_network_in_place`` ->
+            ``model/record.py:rebuild``). ``None`` (the default)
+            resolves to the real ``MaskedBlock`` -- byte-identical to
+            the pre-seam behaviour. A caller whose live net grows Lego
+            docks with a custom wrapper (e.g. a campaign's injected
+            ``GatelessResidualMaskedBlock``, same shape as
+            ``GrowthControllerImpl``'s ``masked_block_factory``) MUST
+            pass the same factory here, or an architecture-changed
+            restore (a rollback / tournament probe-revert after the
+            live topology diverges from the snapshot's) rebuilds the
+            shell with the WRONG wrapper class and
+            ``load_state_dict(strict=True)`` raises on the missing /
+            unexpected keys.
     """
 
-    def __init__(self, step: int = 0) -> None:
+    def __init__(
+        self,
+        step: int = 0,
+        masked_block_factory: Callable[..., Any] | None = None,
+    ) -> None:
         if step < 0:
             raise ValueError(f"StateStoreImpl step must be >= 0; got {step}")
         self._step = int(step)
+        self._masked_block_factory = masked_block_factory
 
     def capture(
         self,
@@ -288,7 +308,10 @@ class StateStoreImpl(StateStore):
             # ArchitectureRecord. The new shell has the captured
             # topology bit-exactly; we then load the captured state
             # strictly (key-for-key match by construction).
-            _rebuild_live_network_in_place(net, snap.arch_record)
+            _rebuild_live_network_in_place(
+                net, snap.arch_record,
+                masked_block_factory=self._masked_block_factory,
+            )
             net.load_state_dict(snap.net_state, strict=True)
             new_optim = optim_factory.build(net, lr=optim.defaults.get("lr", 0.0))  # type: ignore[attr-defined]
             if load_optim:
@@ -453,6 +476,7 @@ def _safe_capture_architecture(net: torch.nn.Module) -> object | None:
 def _rebuild_live_network_in_place(
     net: torch.nn.Module,
     record: object,
+    masked_block_factory: Callable[..., Any] | None = None,
 ) -> None:
     """Replace ``net``'s sub-modules in place with a fresh shell from ``record``.
 
@@ -470,12 +494,21 @@ def _rebuild_live_network_in_place(
     its own new branch, with no key collision against the
     captured state because the inserted block is simply absent.
 
+    ``masked_block_factory`` is forwarded verbatim to
+    ``model.record.rebuild`` -- ``None`` (the default) is
+    byte-identical to the pre-seam behaviour (plain ``MaskedBlock``);
+    a caller whose live net used an injected wrapper for its dock
+    MUST pass the same factory or the rebuilt shell's state_dict
+    keys disagree with the captured snapshot's.
+
     We delegate the actual children-swap to ``_swap_mindnetwork_children``
     so the MindNetwork-specific field names stay in one place.
     """
     from evolutionai.model.record import rebuild as record_rebuild
 
-    new_shell = record_rebuild(record)  # type: ignore[arg-type]
+    new_shell = record_rebuild(  # type: ignore[arg-type]
+        record, masked_block_factory=masked_block_factory,
+    )
     _swap_mindnetwork_children(net, new_shell)
 
 

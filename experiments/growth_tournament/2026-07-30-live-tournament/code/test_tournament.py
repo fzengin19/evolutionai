@@ -2366,6 +2366,23 @@ def test_engine_untouched_except_permitted_abc() -> None:
         # permitted engine change for the Kosu A run driver; without
         # it the tournament recipe cannot be injected.
         "evolutionai/orchestration/wiring.py",
+        # [2026-08-18] masked_block_factory DI seam threaded through
+        # the architecture-record REBUILD path (Path B of
+        # StateStoreImpl.restore, used by both a mid-round rollback
+        # and the tournament's probe-restore cycle). Pre-fix, a
+        # net grown with an injected block wrapper (e.g. a campaign's
+        # GatelessResidualMaskedBlock, injected exactly like
+        # GrowthControllerImpl's existing masked_block_factory seam)
+        # could not be rebuilt from its ArchitectureRecord: the
+        # rebuild always constructed a plain MaskedBlock, so
+        # load_state_dict(strict=True) raised on missing/unexpected
+        # keys (residual_proj.weight) and a mask-shape mismatch the
+        # first time an architecture-changed restore fired for such a
+        # net. Same shape as the existing masked_block_factory seam --
+        # None (default) is byte-identical to the pre-seam behaviour.
+        "evolutionai/model/network.py",
+        "evolutionai/model/record.py",
+        "evolutionai/growth/snapshot.py",
     }
     assert changed_paths <= allowed_paths, (
         f"evolutionai/ has unexpected changes: {sorted(changed_paths - allowed_paths)!r}; "
