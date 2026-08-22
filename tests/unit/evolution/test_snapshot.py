@@ -1164,3 +1164,74 @@ def test_legacy_record_without_flags_keeps_uniform_factory_behaviour() -> None:
     assert all(
         isinstance(blk, _ResidualProjMaskedBlock) for blk in rebuilt.blocks
     )
+
+
+def test_path_b_restore_preserves_optimizer_momentum_positionally() -> None:
+    """[2026-08-23] THE real v9 crash #3 root cause: a Path-B rebuild
+    creates FRESH parameter storages, so the data_ptr-keyed optimiser-
+    state transfer matched nothing -- 37 momentum buffers dropped to 2
+    (allocator reuse luck). Every tournament probe AFTER the first
+    architecture-changed restore then cold-started SFNorMuon on a
+    converged plateau and diverged with an identical ~-0.31 loss jump;
+    candidate_idx 0 (pre-any-restore) stayed clean. The transfer now
+    falls back to FLAT POSITIONAL identity for unmatched slots (valid:
+    Path B rebuild is deterministic from the same record+factory), so
+    every buffer survives byte-exactly."""
+    torch.manual_seed(0)
+    net = _mixed_net()  # plain embedded Legos + custom dock appended below
+    _append_residual_proj_dock(net)
+
+    x = torch.randint(0, 64, (4, 16))
+    tgt = torch.randint(0, 64, (4, 16))
+    optim = torch.optim.SGD(net.parameters(), lr=0.1, momentum=0.9)
+    for _ in range(5):
+        optim.zero_grad()
+        logits = net(x)
+        loss = torch.nn.functional.cross_entropy(
+            logits.float().view(-1, 64), tgt.view(-1)
+        )
+        loss.backward()
+        optim.step()
+
+    store = StateStoreImpl(masked_block_factory=_ResidualProjMaskedBlock)
+    snap = store.capture(net, optim)
+
+    def sig(o):
+        return {
+            (gi, pi): (
+                None
+                if o.state.get(p, {}).get("momentum_buffer") is None
+                else float(o.state[p]["momentum_buffer"].abs().sum())
+            )
+            for gi, g in enumerate(o.param_groups)
+            for pi, p in enumerate(g["params"])
+        }
+
+    pre_sig = sig(optim)
+    n_pre = sum(1 for v in pre_sig.values() if v is not None)
+    assert n_pre > 10, "test premise: training must populate most buffers"
+
+    # Force Path B with a throwaway append.
+    extra = MaskedBlock(
+        base=IdentityBlock(dim=net.dim), new=IdentityBlock(dim=net.dim)
+    )
+    net.blocks.append(extra)
+    net._resync_cached_topology()
+
+    class _Factory:
+        def build(self, net_, lr, *, new_params=None):
+            return torch.optim.SGD(net_.parameters(), lr=lr, momentum=0.9)
+
+    store.restore(net, optim, snap, optim_factory=_Factory())
+
+    post_sig = sig(optim)
+    n_post = sum(1 for v in post_sig.values() if v is not None)
+    assert n_post == n_pre, (
+        f"Path-B restore dropped momentum buffers: pre={n_pre} post={n_post}"
+    )
+    identical = sum(
+        1
+        for k, v in pre_sig.items()
+        if v is not None and post_sig.get(k) == v
+    )
+    assert identical == n_pre, "buffers must round-trip byte-exactly"
