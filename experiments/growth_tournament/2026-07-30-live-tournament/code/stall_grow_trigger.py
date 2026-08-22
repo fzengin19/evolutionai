@@ -143,6 +143,12 @@ class StallGrowTrigger(SaturationDetector):
     # belong to the inner detector's retired decision sentence).
     publishes_own_verdict = True
 
+    # Run-identity label surfaced by the driver's status record: a run
+    # that switches admission policy mid-campaign is no longer a
+    # single-policy arm, and that fact must be IN the run's own data
+    # (PLAN_STALL_GROW_TRIGGER.md rev2, wiring section).
+    ADMISSION_POLICY = "stall_grow_k3_r10_v1"
+
     def __init__(
         self,
         inner: SaturationDetector,
