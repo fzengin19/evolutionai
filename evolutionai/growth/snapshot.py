@@ -387,64 +387,91 @@ def _transfer_optim_state(
     saved_ptrs: list[int] | None = saved_state.get("_param_data_ptrs")
 
     if saved_ptrs:
-        ptr_to_entry: dict[int, dict] = {}
+        ptr_to_entry: dict[int, tuple[int, dict]] = {}
         for idx, entry in saved_state["state"].items():
             try:
                 pos = int(idx)
             except (TypeError, ValueError):
                 continue
             if 0 <= pos < len(saved_ptrs):
-                ptr_to_entry[saved_ptrs[pos]] = entry
-        for p in new_flat_params:
+                ptr_to_entry[saved_ptrs[pos]] = (pos, entry)
+        # `[2026-08-23 fix]` A Path-B rebuild constructs FRESH parameter
+        # storages, so captured ``data_ptr``s can never match the rebuilt
+        # optimizer's params -- ptr-matching alone dropped every momentum
+        # buffer (real v9 campaign: 37 -> 2 surviving buffers; every
+        # tournament probe after the first architecture-changed restore
+        # then cold-started SFNorMuon on a plateau-converged model and
+        # diverged with an identical ~-0.31 loss jump). Fallback for
+        # unmatched slots: FLAT POSITIONAL identity. Valid because a
+        # Path-B rebuild is deterministic from the SAME ArchitectureRecord
+        # through the SAME factory, so the rebuilt optimizer's flat param
+        # order equals the captured order. Each saved slot is consumable
+        # once (ptr matches win over positional); the trailing-dim guard
+        # below still rejects genuinely stale entries.
+        positional_fallback = len(saved_ptrs) == len(new_flat_params)
+        consumed_positions: set[int] = set()
+        for flat_idx, p in enumerate(new_flat_params):
             data = getattr(p, "data", p)
             ptr = data.data_ptr() if hasattr(data, "data_ptr") else id(data)
-            if ptr in ptr_to_entry:
-                entry = ptr_to_entry[ptr]
-                # 11d Stage 2 shape guard: schedule-free
-                # optimizers (SFNorMuon) carry broadcast state
-                # buffers whose shape is NOT identical to the
-                # live ``p.data.shape`` but is still compatible:
-                #   ``s``: scalar shape ``()``
-                #   ``v`` (2D path): row-broadcast shape ``(1, n)``
-                #   ``v`` (1D path): shape ``(n,)``
-                # A guard that drops anything not exactly equal
-                # to ``data.shape`` would silently wipe the
-                # per-param scalars + broadcast rows, leaving
-                # ``new_optim.state[p]`` empty -- the next
-                # ``optimizer.step()`` would then re-initialise
-                # the state on the CPU first (the wiring builds
-                # ``session.net`` on CPU before ``.to(device)``)
-                # and the live autograd graph on ``cuda:0`` would
-                # raise ``Expected all tensors to be on the same
-                # device, but found at least two devices,
-                # cuda:0 and cpu!``.
-                #
-                # The correct guard rejects ONLY entries whose
-                # trailing dim disagrees with the live param's
-                # trailing dim (i.e. genuine staleness from a
-                # different model shape). Broadcast rows
-                # ``(1, n)`` and scalars ``()`` are accepted.
-                pruned_entry: dict = {}
-                for k, v in entry.items():
-                    if (
-                        isinstance(v, torch.Tensor)
-                        and hasattr(v, "shape")
-                        and v.ndim > 0
-                        and data.ndim > 0
-                        and v.shape[-1] != data.shape[-1]
-                    ):
-                        _warn(
-                            f"StateStoreImpl.restore: skipping "
-                            f"state[{k!r}] for param ptr={ptr} "
-                            f"-- trailing-dim mismatch "
-                            f"(saved={tuple(v.shape)}, "
-                            f"live={tuple(data.shape)}); "
-                            f"the saved snapshot is from a "
-                            f"different model shape."
-                        )
-                        continue
-                    pruned_entry[k] = v
-                new_optim.state[p] = pruned_entry
+            entry = None
+            hit = ptr_to_entry.get(ptr)
+            if hit is not None:
+                pos, entry = hit
+                consumed_positions.add(pos)
+            elif positional_fallback:
+                pos_entry = saved_state["state"].get(flat_idx)
+                if pos_entry is None:
+                    continue
+                entry = pos_entry
+            else:
+                continue
+            if entry is None:
+                continue
+            # 11d Stage 2 shape guard: schedule-free
+            # optimizers (SFNorMuon) carry broadcast state
+            # buffers whose shape is NOT identical to the
+            # live ``p.data.shape`` but is still compatible:
+            #   ``s``: scalar shape ``()``
+            #   ``v`` (2D path): row-broadcast shape ``(1, n)``
+            #   ``v`` (1D path): shape ``(n,)``
+            # A guard that drops anything not exactly equal
+            # to ``data.shape`` would silently wipe the
+            # per-param scalars + broadcast rows, leaving
+            # ``new_optim.state[p]`` empty -- the next
+            # ``optimizer.step()`` would then re-initialise
+            # the state on the CPU first (the wiring builds
+            # ``session.net`` on CPU before ``.to(device)``)
+            # and the live autograd graph on ``cuda:0`` would
+            # raise ``Expected all tensors to be on the same
+            # device, but found at least two devices,
+            # cuda:0 and cpu!``.
+            #
+            # The correct guard rejects ONLY entries whose
+            # trailing dim disagrees with the live param's
+            # trailing dim (i.e. genuine staleness from a
+            # different model shape). Broadcast rows
+            # ``(1, n)`` and scalars ``()`` are accepted.
+            pruned_entry: dict = {}
+            for k, v in entry.items():
+                if (
+                    isinstance(v, torch.Tensor)
+                    and hasattr(v, "shape")
+                    and v.ndim > 0
+                    and data.ndim > 0
+                    and v.shape[-1] != data.shape[-1]
+                ):
+                    _warn(
+                        f"StateStoreImpl.restore: skipping "
+                        f"state[{k!r}] for param ptr={ptr} "
+                        f"-- trailing-dim mismatch "
+                        f"(saved={tuple(v.shape)}, "
+                        f"live={tuple(data.shape)}); "
+                        f"the saved snapshot is from a "
+                        f"different model shape."
+                    )
+                    continue
+                pruned_entry[k] = v
+            new_optim.state[p] = pruned_entry
     else:
         for key, entry in saved_state["state"].items():
             try:
