@@ -8015,3 +8015,124 @@ def test_growth_health_failed_does_not_hold_on_loss_alone_when_gradient_healthy(
     # detector's own gate is a strict "<", not "<="): must hold.
     driver._trigger = _Trigger({"nonpositive_streak": 2, "grad_cv": 0.5})
     assert driver._growth_health_failed() is True
+
+
+# ---------------------------------------------------------------------------
+# [2026-08-22 rev2] StallGrowTrigger wiring: RoundLogger must honour the
+# wrapper's own verdict; the driver's HOLD check reads the wrapper's
+# symmetric hold_streak; the status record carries admission_policy.
+# ---------------------------------------------------------------------------
+
+
+def test_round_logger_prefers_own_verdict_wrapper_latest(tmp_path):
+    """A wrapper declaring publishes_own_verdict=True owns the row's
+    fired/reason/ratio -- reading through natural.latest there would
+    attribute the INNER detector's retired decision text to a decision
+    it did not make."""
+    import json
+
+    from relative_slowdown_detector import RelativeSlowdownDetector
+    from round_logger import RoundLogger
+    from stall_grow_trigger import StallGrowTrigger
+
+    inner = RelativeSlowdownDetector(
+        smoothing=1, grad_cv_fn=lambda: 0.3, grad_live_fn=lambda: 2,
+    )
+    trigger = StallGrowTrigger(
+        inner, grad_rms_fn=lambda: 1e-3, smoothing=1,
+    )
+    run_dir = tmp_path / "ownverdict"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    logger = RoundLogger(trigger, run_dir=run_dir)
+    # Feed a clean stall sequence (drop-level precision via smoothing=1).
+    history: list[float] = []
+    fired = False
+    for loss in (10.0, 9.5, 9.0, 8.5, 8.499, 8.498, 8.497):
+        history.append(loss)
+        fired = logger.should_grow(history=list(history)) or fired
+    assert fired is True
+    rows = [
+        json.loads(line)
+        for line in (run_dir / "round_log.jsonl").read_text(
+            encoding="utf-8"
+        ).splitlines()
+        if line.strip()
+    ]
+    fire_rows = [r for r in rows if r["should_grow"]]
+    assert len(fire_rows) == 1
+    row = fire_rows[0]
+    # The reason text belongs to the WRAPPER's verdict sentence.
+    assert "loss stalled" in row["reason"]
+    assert row["reason_code"] == "fired"
+    # Audit columns landed in the schema.
+    for key in (
+        "grow_streak", "hold_streak", "grad_rms",
+        "grad_rms_floor_effective", "reference_confirmed",
+        "windows_since_reference", "grace_fired",
+    ):
+        assert key in row, f"missing audit column {key}"
+    assert row["grad_rms"] == pytest.approx(1e-3)
+    assert row["grace_fired"] is False
+
+
+def test_round_logger_reason_codes_for_new_wrapper_verdicts():
+    from round_logger import _classify_reason_code
+    from stall_grow_trigger import StallGrowTrigger  # noqa: F401 -- surface pin
+
+    assert _classify_reason_code(
+        "gradient evidence mixed under loss stall (healthy 1/3)", False
+    ) == "gradient_evidence_mixed"
+    assert _classify_reason_code(
+        "loss stall 1 of 3 with healthy gradient -- accumulating", False
+    ) == "stall_accumulating"
+    assert _classify_reason_code(
+        "broken run: loss stalled 3x with unhealthy gradient "
+        "(cv 0.9000, needs < 0.5)", False
+    ) == "hold_evidence_broken"
+    assert _classify_reason_code(
+        "no positive drop seen yet this segment (grace 3/20)", False
+    ) == "reference_not_positive"
+
+
+def test_growth_health_failed_reads_wrapper_hold_streak_symmetric_k():
+    """rev2: HOLD uses the SAME K discipline as GROW -- read from the
+    wired wrapper's own latest, not the inner's legacy streak."""
+
+    class _Wrapper:
+        publishes_own_verdict = True
+        ADMISSION_POLICY = "stall_grow_k3_r10_v1"
+        stall_k = 3
+
+        def __init__(self, latest_dict):
+            self._latest = latest_dict
+
+        @property
+        def latest(self):
+            return dict(self._latest)
+
+    driver = KosuADriver.__new__(KosuADriver)
+    # 2 unhealthy stall windows: NOT enough to hold (old code held at 2).
+    driver._trigger = type("RL", (), {"_wrapped": _Wrapper({"hold_streak": 2})})()
+    assert driver._growth_health_failed() is False
+    # 3 consecutive: hold.
+    driver._trigger = type("RL", (), {"_wrapped": _Wrapper({"hold_streak": 3})})()
+    assert driver._growth_health_failed() is True
+
+
+def test_admission_policy_label_from_wired_wrapper():
+    driver = KosuADriver.__new__(KosuADriver)
+
+    class _Wrapper:
+        ADMISSION_POLICY = "stall_grow_k3_r10_v1"
+
+    class _Logger:
+        _wrapped = _Wrapper()
+
+    driver._trigger = _Logger()
+    assert driver._admission_policy() == "stall_grow_k3_r10_v1"
+
+    class _LegacyLogger:
+        pass
+
+    driver._trigger = _LegacyLogger()
+    assert driver._admission_policy() == "legacy_natural_or_composite"

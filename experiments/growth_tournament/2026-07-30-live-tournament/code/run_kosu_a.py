@@ -2285,36 +2285,39 @@ class KosuADriver:
         self._newest_gate_seen_optimizer_state = False
 
     def _growth_health_failed(self) -> bool:
-        """HOLD requires two non-positive loss windows AND an unhealthy
+        """HOLD requires K consecutive stall windows AND an unhealthy
         gradient -- loss alone stalling is not proof of a broken run.
 
         `[2026-08-21 fix]` Previously this method read only
         ``nonpositive_streak`` from the natural (loss-only) detector,
-        completely bypassing the gradient signal -- even though the
-        composite admission trigger (``composite_loss_grad_trigger.py``)
-        exists specifically so a loss plateau with a still-healthy
-        gradient does NOT get treated the same as a genuine break. That
-        module's own docstring states the intended reading: "loss
-        plateaus but gradient flow is still healthy" should mean "don't
-        grow yet," not "something is broken, stop the whole run." A real
-        v9 campaign HOLD (round 623, grad_cv=0.45, grad_live_blocks=2 --
-        gradients demonstrably alive) exposed the gap: the run stopped
-        on loss alone while its own already-computed gradient-health
-        signal said otherwise.
+        completely bypassing the gradient signal. A real v9 campaign
+        HOLD (round 623, grad_cv=0.45, grad_live_blocks=2 --
+        gradients demonstrably alive) exposed the gap.
 
-        Reuses ``DEFAULT_GRAD_CV_MAX`` (0.5) -- the SAME threshold the
-        inner ``RelativeSlowdownDetector.should_grow`` already uses to
-        decide "is the gradient healthy" (see its ``grad_cv <
-        self._grad_cv_max`` gate) -- rather than inventing a new
-        threshold. ``grad_cv`` is published in the SAME ``latest`` dict
-        this method already reads ``nonpositive_streak`` from, so no new
-        wiring or seam is needed.
-
-        ``grad_cv is None`` (no measurable gradient stream yet, e.g. a
-        fully frozen base) keeps the prior conservative behaviour: hold,
-        since a break cannot be ruled out without the signal.
+        `[2026-08-22 rev2]` When the admission wrapper publishes its
+        own verdict (``StallGrowTrigger``, PLAN_STALL_GROW_TRIGGER.md),
+        this method reads the wrapper's SYMMETRIC hold evidence:
+        ``hold_streak >= stall_k`` (K consecutive stall windows with a
+        dead/unbalanced gradient). Same K discipline as GROW, so the
+        old race -- HOLD at streak 2 killing the run before GROW ever
+        reached 3 while grad_cv oscillated near its 0.5 threshold --
+        cannot recur. ``grad_cv=None`` during those windows counts as
+        unhealthy: a break cannot be ruled out without the signal.
+        Wrappers without ``hold_streak`` (bare detectors in tests,
+        legacy composite) fall back to the original two-window +
+        gradient-health check below, unchanged.
         """
         trigger = getattr(self, "_trigger", None)
+        wrapped = getattr(trigger, "_wrapped", None)
+        latest = getattr(wrapped, "latest", None)
+        if callable(latest):
+            latest = latest()
+        if isinstance(latest, dict) and "hold_streak" in latest:
+            k = getattr(wrapped, "stall_k", 3)
+            try:
+                return int(latest.get("hold_streak", 0)) >= int(k)
+            except (TypeError, ValueError):
+                return True
         natural = getattr(trigger, "natural", trigger)
         latest = getattr(natural, "latest", {})
         if callable(latest):
@@ -4173,6 +4176,20 @@ class KosuADriver:
             growth_controller=self._session.growth_controller,
         )
 
+    def _admission_policy(self) -> str:
+        """Label of the admission rule that governed this run.
+
+        Read from the wired trigger chain (the campaign's wrapper
+        declares ``ADMISSION_POLICY``); ``None`` anywhere yields the
+        honest legacy label rather than a guessed modern one.
+        """
+        trigger = getattr(self, "_trigger", None)
+        for source in (getattr(trigger, "_wrapped", None), trigger):
+            policy = getattr(source, "ADMISSION_POLICY", None)
+            if policy:
+                return str(policy)
+        return "legacy_natural_or_composite"
+
     def _build_status(
         self,
         *,
@@ -4248,6 +4265,11 @@ class KosuADriver:
             "docked_legos": int(committed_records),
             "commits": int(commits),
             "rollbacks": int(rollbacks),
+            # `[2026-08-22 rev2]` Which admission rule governed this
+            # run. A campaign that resumes under a different trigger is
+            # no longer a single-policy arm; the regime change must be
+            # part of the run's own identity data, not session lore.
+            "admission_policy": self._admission_policy(),
             "wall_clock_seconds": float(time.perf_counter() - self._started_at),
             "base_status": str(base_status),
             # §4.55 deliverable #1: the audit is reportable so the

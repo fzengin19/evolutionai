@@ -58,6 +58,13 @@ _REASON_CODE_TABLE: tuple[tuple[str, str], ...] = (
     ("current loss drop is non-positive", "nonpositive_loss_drop"),
     ("newest Lego gate is not terminally open", "gate_closed"),
     ("gate inspection failed:", "gate_inspection_error"),
+    # `[StallGrowTrigger 2026-08-22]` Verdicts published by the
+    # stall&grow admission wrapper (PLAN_STALL_GROW_TRIGGER.md rev2).
+    # The FIRE reason ("loss stalled Nx ... -- grow") never reaches the
+    # table: `fired` is checked before prefixes and maps to ``fired``.
+    ("gradient evidence mixed", "gradient_evidence_mixed"),
+    ("loss stall ", "stall_accumulating"),
+    ("broken run:", "hold_evidence_broken"),
 )
 
 
@@ -256,7 +263,14 @@ class RoundLogger(SaturationDetector):
         # complete interval between detector invocations.
         call_time = float(self._clock())
         decision = self._wrapped.should_grow(history=history)
-        # Read telemetry. The production harness wraps the OUTER
+        # Read telemetry. `[StallGrowTrigger 2026-08-22]` A wrapper that
+        # declares ``publishes_own_verdict = True`` owns the decision
+        # sentence -- its OWN ``latest`` (``fired``/``reason``/ratios)
+        # is the source of truth for the row. Reading through
+        # ``natural.latest`` there would attribute the INNER detector's
+        # retired verdict text to a decision it did not make. Wrappers
+        # without the flag keep the historical seam exactly as before:
+        # the production harness wraps the OUTER
         # ``NaturalOrBackstopTrigger`` (SPEC R1-2): the OUTER has
         # ``.natural`` (the inner ``RelativeSlowdownDetector``) and
         # ``.last_trigger`` -- but the OUTER itself has no ``.latest``.
@@ -268,7 +282,18 @@ class RoundLogger(SaturationDetector):
         # below handles that case without breaking the SPEC seam.
         # If the wrapped object has neither attribute, the row
         # carries nulls: the wrapper does NOT silently guess.
-        if hasattr(self._wrapped, "natural"):
+        if getattr(self._wrapped, "publishes_own_verdict", False) and hasattr(
+            self._wrapped, "latest"
+        ):
+            try:
+                latest = _latest_telemetry(self._wrapped)
+            except Exception as exc:  # noqa: BLE001 -- strict production must stop
+                if self._strict_io:
+                    raise RuntimeError(
+                        "RoundLogger: strict telemetry extraction failed"
+                    ) from exc
+                latest = {}
+        elif hasattr(self._wrapped, "natural"):
             try:
                 inner = self._wrapped.natural  # type: ignore[attr-defined]
                 latest = _latest_telemetry(inner)
@@ -391,6 +416,36 @@ class RoundLogger(SaturationDetector):
             ),
             "nonpositive_streak": (
                 _json_safe(latest.get("nonpositive_streak")) if latest else None
+            ),
+            # `[StallGrowTrigger 2026-08-22]` Audit columns for the
+            # admission wrapper's symmetric-K verdicts. Null on legacy
+            # wrappers (absent key), so the schema only grows.
+            "grow_streak": (
+                _json_safe(latest.get("grow_streak")) if latest else None
+            ),
+            "hold_streak": (
+                _json_safe(latest.get("hold_streak")) if latest else None
+            ),
+            "grad_rms": (
+                _json_safe(latest.get("grad_rms")) if latest else None
+            ),
+            "grad_rms_floor_effective": (
+                _json_safe(latest.get("grad_rms_floor_effective"))
+                if latest
+                else None
+            ),
+            "reference_confirmed": (
+                _json_safe(latest.get("reference_confirmed"))
+                if latest
+                else None
+            ),
+            "windows_since_reference": (
+                _json_safe(latest.get("windows_since_reference"))
+                if latest
+                else None
+            ),
+            "grace_fired": (
+                _json_safe(latest.get("grace_fired")) if latest else None
             ),
             "wall_clock_s": _safe_float(wall_clock_s),
             "round_seconds": _safe_float(round_seconds),
