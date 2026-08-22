@@ -15,6 +15,8 @@ Round-trip contract:
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 import torch
 from evolutionai.core.types.records import Snapshot
@@ -1042,3 +1044,123 @@ def test_swap_mindnetwork_children_syncs_per_cross_kind_tuples() -> None:
     # And the next tag-axis call must succeed without IndexError --
     # this is the exact failure mode Gate 3 saw at network.py:803.
     net._tag_axis_kinds()
+
+
+# ---------------------------------------------------------------------------
+# [2026-08-22] Per-block wrapper fidelity (custom_wrapper_flags).
+#
+# Real v9 campaign crash #2, the MIRROR of 93d28be: the campaign's BASE
+# itself carries EMBEDDED Legos (lego_specs dicts) built PLAIN, plus one
+# gateless DOCK built through the factory. The post-93d28be rebuild
+# routed EVERY Lego-spec block through the factory -- phantom
+# ``residual_proj`` on the plain embedded Legos, strict-load fails with
+# MISSING keys ("blocks.0.residual_proj.weight"). The record now
+# captures per-block wrapper usage and the rebuild honours it exactly.
+# ---------------------------------------------------------------------------
+
+
+def _embedded_lego_dict(name: str) -> dict:
+    """Minimal lego_specs payload in the canonical ``{"spec": {...}}``
+    shape consumed by ``MindNetwork._build_block``."""
+    return {
+        "spec": {
+            "name": name,
+            "layers": [
+                {
+                    "position": "rope",
+                    "attention": "softmax",
+                    "ffn": "swiglu",
+                    "norm": "pre_rms",
+                    "cross": "none",
+                }
+            ],
+            "hyper_ports": [],
+            "gate_type": "plastic",
+            "exit_gate": False,
+            "exit_gate_max_iters": 2,
+            "extras": {},
+        }
+    }
+
+
+def _mixed_net() -> MindNetwork:
+    """Base with TWO embedded (plain-built) Legos -- the v9 scale-0.5
+    base shape -- ready for a custom-factory dock append."""
+    torch.manual_seed(0)
+    return MindNetwork(
+        dim=16, vocab_size=64, max_seq_len=16, n_heads=2, head_dim=8,
+        n_blocks=2, position_kind="rope", attention_kind="softmax",
+        ffn_kind="swiglu", norm_kind="pre_rms", cross_kind="none",
+        registry=AxisRegistry.default(), factorized_emb_rank=0,
+        lego_specs=(
+            _embedded_lego_dict("base_lego_1"),
+            _embedded_lego_dict("base_lego_2"),
+        ),
+    )
+
+
+def test_path_b_embedded_base_legos_stay_plain_dock_gets_factory() -> None:
+    """THE real-crash repro: capture a mixed net (plain embedded base
+    Legos + one custom-factory dock), rebuild through Path B WITH the
+    factory, and strict-load must succeed. Pre-fix, the rebuild wrapped
+    blocks 0/1 too -> phantom residual_proj -> Missing keys."""
+    net = _mixed_net()
+    assert all(
+        type(blk) is MaskedBlock for blk in net.blocks
+    ), "test premise: embedded base Legos are plain MaskedBlocks"
+    _append_residual_proj_dock(net)
+    dock_idx = len(net.blocks) - 1
+
+    optim = _build_optimizer(net)
+    store = StateStoreImpl(masked_block_factory=_ResidualProjMaskedBlock)
+    snap = store.capture(net, optim)
+
+    record = record_module.capture(net)
+    assert record.custom_wrapper_flags == (
+        False, False, True,
+    ), "capture must infer per-block wrapper usage from live classes"
+
+    rebuilt = record_module.rebuild(
+        record, AxisRegistry.default(),
+        masked_block_factory=_ResidualProjMaskedBlock,
+    )
+    assert type(rebuilt.blocks[0]) is MaskedBlock
+    assert type(rebuilt.blocks[1]) is MaskedBlock
+    assert isinstance(rebuilt.blocks[dock_idx], _ResidualProjMaskedBlock)
+    # The exact operation that killed the real campaign round 978.
+    rebuilt.load_state_dict(snap.net_state, strict=True)
+
+
+def test_rebuild_raises_when_flags_mark_custom_but_no_factory() -> None:
+    """A flags-carrying record whose custom block is rebuilt WITHOUT the
+    factory refuses LOUDLY at build time (the message names the missing
+    key family), instead of a deep load_state_dict failure."""
+    net = _mixed_net()
+    _append_residual_proj_dock(net)
+    optim = _build_optimizer(net)
+    store = StateStoreImpl(masked_block_factory=_ResidualProjMaskedBlock)
+    snap = store.capture(net, optim)  # noqa: F841 -- evidence parity
+    record = record_module.capture(net)
+
+    with pytest.raises(RuntimeError, match="residual_proj"):
+        record_module.rebuild(record, AxisRegistry.default())
+
+
+def test_legacy_record_without_flags_keeps_uniform_factory_behaviour() -> None:
+    """Snapshots captured before the flags field existed must keep the
+    post-93d28be semantics: every Lego-form block goes through the
+    injected factory (their fixtures were all-custom by construction)."""
+    net = _mixed_net()
+    _append_residual_proj_dock(net)
+    record = record_module.capture(net)
+    legacy = dataclasses.replace(record, custom_wrapper_flags=None)
+
+    rebuilt = record_module.rebuild(
+        legacy, AxisRegistry.default(),
+        masked_block_factory=_ResidualProjMaskedBlock,
+    )
+    # Uniform: ALL THREE Lego-form blocks (including the two plain
+    # embedded ones) come back through the injected factory.
+    assert all(
+        isinstance(blk, _ResidualProjMaskedBlock) for blk in rebuilt.blocks
+    )
