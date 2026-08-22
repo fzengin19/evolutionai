@@ -52,6 +52,20 @@ class ArchitectureRecord:
     # Length MUST equal ``n_blocks`` when not ``None``. Absent in older
     # snapshots; ``rebuild`` defaults to ``None`` for backwards-compat.
     lego_specs: tuple[dict | None, ...] | None = None
+    # Per-block wrapper fidelity (2026-08-22, real v9 campaign crash).
+    # ``True`` at index ``i`` means block ``i`` was built through the
+    # injected ``masked_block_factory`` (its class differs from plain
+    # ``MaskedBlock``, e.g. a campaign's ``GatelessResidualMaskedBlock``
+    # dock) -- the rebuild MUST route exactly that block through the
+    # same factory. ``False`` = plain ``MaskedBlock`` even when the
+    # block carries a Lego spec (a base's EMBEDDED Legos are built
+    # plain; uniformly factory-wrapping them adds phantom submodules
+    # like ``residual_proj.weight`` and strict-load fails with missing
+    # keys). ``None`` = legacy snapshot without the field; rebuild then
+    # keeps the post-93d28be uniform behaviour (every Lego-form block
+    # through the factory). Length MUST equal ``n_blocks`` when not
+    # ``None``.
+    custom_wrapper_flags: tuple[bool, ...] | None = None
 
 
 class VerdictKind(StrEnum):

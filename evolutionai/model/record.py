@@ -167,6 +167,15 @@ def capture(network: MindNetwork) -> ArchitectureRecord:
         qk_norm=bool(getattr(network, "qk_norm", False)),
         ffn_mult=int(getattr(network, "ffn_mult", 4)),
         lego_specs=lego_specs_captured,
+        # `[2026-08-22]` Per-block wrapper fidelity, inferred from the
+        # LIVE classes: any block whose exact type differs from plain
+        # ``MaskedBlock`` was built through an injected factory (a
+        # campaign's dock wrapper). Class-identity is the generic,
+        # state-shape-agnostic signal -- any wrapper that changes the
+        # state_dict keys is by construction not plain ``MaskedBlock``.
+        custom_wrapper_flags=tuple(
+            type(block) is not MaskedBlock for block in network.blocks
+        ),
     )
 
 
@@ -194,6 +203,12 @@ def _build_network_from_record(
     a custom wrapper (e.g. a campaign's ``GatelessResidualMaskedBlock``)
     must pass the SAME factory here so the rebuilt shell's state_dict
     keys match the captured snapshot's.
+
+    ``record.custom_wrapper_flags`` (2026-08-22): when present, the
+    rebuild routes EXACTLY the flagged blocks through the factory --
+    a base's embedded Legos stay plain even though they carry Lego
+    specs. ``None`` keeps the legacy uniform behaviour for old
+    snapshots.
     """
     return MindNetwork(
         dim=record.dim,
@@ -209,6 +224,9 @@ def _build_network_from_record(
         ffn_mult=int(getattr(record, "ffn_mult", 4)),
         lego_specs=record.lego_specs,
         masked_block_factory=masked_block_factory,
+        per_block_custom_wrapper=getattr(
+            record, "custom_wrapper_flags", None
+        ),
     )
 
 

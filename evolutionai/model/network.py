@@ -205,6 +205,7 @@ class MindNetwork(Network):
         cross_specs: Sequence[dict] | None = None,
         lego_specs: Sequence[dict | None] | None = None,
         masked_block_factory: Callable[..., MaskedBlock] | None = None,
+        per_block_custom_wrapper: Sequence[bool] | None = None,
     ) -> None:
         super().__init__()
         # DI seam for the docked block's wrapper class (same shape as
@@ -376,11 +377,43 @@ class MindNetwork(Network):
                     )
                 )
 
+        # `[2026-08-22]` Per-block wrapper fidelity for rebuilds. When
+        # the record carries ``custom_wrapper_flags``, EXACTLY those
+        # blocks are routed through the injected factory -- a base's
+        # embedded Legos stay plain even though they carry Lego specs
+        # (uniformly wrapping them adds phantom submodules such as
+        # ``residual_proj.weight`` and strict-load fails with missing
+        # keys; the real v9 campaign crash). ``None`` = legacy snapshot
+        # without the field: keep the post-93d28be uniform behaviour
+        # (every Lego-form block through the injected factory).
+        if per_block_custom_wrapper is not None:
+            wrapper_flags: tuple[bool, ...] = tuple(
+                bool(flag) for flag in per_block_custom_wrapper
+            )
+            if len(wrapper_flags) != len(resolved_lego_specs):
+                raise ValueError(
+                    f"per_block_custom_wrapper length {len(wrapper_flags)} "
+                    f"does not match n_blocks {len(resolved_lego_specs)}"
+                )
+        else:
+            custom_available = self._masked_block_factory is not MaskedBlock
+            wrapper_flags = tuple(
+                (lego_spec is not None) and custom_available
+                for lego_spec in resolved_lego_specs
+            )
+
         self.blocks = nn.ModuleList(
             [
-                self._build_block(kinds, lego_spec)
-                for kinds, lego_spec in zip(
-                    per_block_kinds, resolved_lego_specs, strict=True
+                self._build_block(
+                    kinds, lego_spec, index=index, wrapper_used=flag
+                )
+                for index, (kinds, lego_spec, flag) in enumerate(
+                    zip(
+                        per_block_kinds,
+                        resolved_lego_specs,
+                        wrapper_flags,
+                        strict=True,
+                    )
                 )
             ]
         )
@@ -425,6 +458,9 @@ class MindNetwork(Network):
         self,
         kinds: tuple[str, str, str, str, str],
         lego_spec: dict | None,
+        *,
+        index: int,
+        wrapper_used: bool,
     ) -> MaskedBlock:
         """Build a single ``MaskedBlock`` for one layer.
 
@@ -435,8 +471,25 @@ class MindNetwork(Network):
         ``mask=0`` produces ``base(x) = x`` byte-exact (plan
         invariant #2; depth_add insertion machine at
         evolutionai/mutation/operators/depth_add.py:79-81).
+
+        ``wrapper_used`` (2026-08-22): whether THIS block must be built
+        through the injected ``masked_block_factory``. For rebuilds the
+        value comes from the record's ``custom_wrapper_flags``; for
+        legacy flag-less records the caller derives it uniformly from
+        ``lego_spec is not None`` (post-93d28be behaviour). A plain
+        block flagged as custom is a corrupt record; a custom-flagged
+        Lego WITHOUT an injected factory is the exact pre-93d28be
+        silent-corruption shape -- both refuse loudly.
         """
         if lego_spec is None:
+            if wrapper_used:
+                raise ValueError(
+                    "architecture record marks block "
+                    f"{index} as built through a custom masked-block "
+                    "factory, but the block carries NO Lego spec (plain "
+                    "blocks are never factory-built) -- corrupt record, "
+                    "refusing"
+                )
             hidden_dim = self.ffn_mult * self.dim
             # FULL-ACTIVE base (2026-07-05 redesign): the base branch is a
             # parameterless IdentityBlock, NOT a duplicate Block. At mask=1
@@ -499,6 +552,23 @@ class MindNetwork(Network):
         # (e.g. ``GatelessResidualMaskedBlock``) MUST use that same
         # factory or the rebuilt shell's state_dict keys disagree with
         # the captured snapshot's (see class-level DI-seam note above).
+        #
+        # `[2026-08-22]`` The wrapper decision is PER BLOCK now: a base's
+        # embedded Legos carry specs too but were built plain, so only
+        # ``wrapper_used=True`` blocks go through the factory. A custom
+        # flag without an injected factory refuses loudly instead of
+        # silently producing an un-loadable shell.
+        if wrapper_used and self._masked_block_factory is MaskedBlock:
+            raise RuntimeError(
+                "architecture record marks block "
+                f"{index} as built through a CUSTOM masked-block wrapper "
+                "(its captured state_dict carries extra entries such as "
+                f"'blocks.{index}.residual_proj.weight'), but no "
+                "masked_block_factory was provided to the rebuild -- "
+                "refusing to silently produce a wrong-shaped model"
+            )
+        if not wrapper_used:
+            return MaskedBlock(base=identity_base, new=new_block, learnable_gate=True)
         return self._masked_block_factory(
             base=identity_base, new=new_block, learnable_gate=True
         )
