@@ -66,6 +66,7 @@ for _p in (str(_REPO), str(_THIS), str(_THIS.parents[2] / "growth_surrogate" / "
 # loops; it drives the engine through its documented seams.
 # ---------------------------------------------------------------------------
 from relative_slowdown_detector import (  # noqa: E402
+    DEFAULT_GRAD_CV_MAX,
     GateAwareNaturalTrigger,
     NaturalOrBackstopTrigger,
     RelativeSlowdownDetector,
@@ -2284,16 +2285,56 @@ class KosuADriver:
         self._newest_gate_seen_optimizer_state = False
 
     def _growth_health_failed(self) -> bool:
-        """Require two consecutive non-positive windows before HOLD."""
+        """HOLD requires two non-positive loss windows AND an unhealthy
+        gradient -- loss alone stalling is not proof of a broken run.
+
+        `[2026-08-21 fix]` Previously this method read only
+        ``nonpositive_streak`` from the natural (loss-only) detector,
+        completely bypassing the gradient signal -- even though the
+        composite admission trigger (``composite_loss_grad_trigger.py``)
+        exists specifically so a loss plateau with a still-healthy
+        gradient does NOT get treated the same as a genuine break. That
+        module's own docstring states the intended reading: "loss
+        plateaus but gradient flow is still healthy" should mean "don't
+        grow yet," not "something is broken, stop the whole run." A real
+        v9 campaign HOLD (round 623, grad_cv=0.45, grad_live_blocks=2 --
+        gradients demonstrably alive) exposed the gap: the run stopped
+        on loss alone while its own already-computed gradient-health
+        signal said otherwise.
+
+        Reuses ``DEFAULT_GRAD_CV_MAX`` (0.5) -- the SAME threshold the
+        inner ``RelativeSlowdownDetector.should_grow`` already uses to
+        decide "is the gradient healthy" (see its ``grad_cv <
+        self._grad_cv_max`` gate) -- rather than inventing a new
+        threshold. ``grad_cv`` is published in the SAME ``latest`` dict
+        this method already reads ``nonpositive_streak`` from, so no new
+        wiring or seam is needed.
+
+        ``grad_cv is None`` (no measurable gradient stream yet, e.g. a
+        fully frozen base) keeps the prior conservative behaviour: hold,
+        since a break cannot be ruled out without the signal.
+        """
         trigger = getattr(self, "_trigger", None)
         natural = getattr(trigger, "natural", trigger)
         latest = getattr(natural, "latest", {})
         if callable(latest):
             latest = latest()
         try:
-            return int(dict(latest).get("nonpositive_streak", 0)) >= 2
+            latest_dict = dict(latest)
         except (TypeError, ValueError):
             return False
+        if int(latest_dict.get("nonpositive_streak", 0)) < 2:
+            return False
+        grad_cv = latest_dict.get("grad_cv")
+        if grad_cv is None:
+            return True
+        try:
+            grad_cv_value = float(grad_cv)
+        except (TypeError, ValueError):
+            return True
+        return not (
+            math.isfinite(grad_cv_value) and grad_cv_value < DEFAULT_GRAD_CV_MAX
+        )
 
     # ---- phase 1: growth ----
     def _build_growth_session(

@@ -7962,3 +7962,56 @@ def test_faz6_13_masked_block_factory_seam_stored_and_threaded(
         f"build_graph(...) under that exact kwarg name; got kwargs="
         f"{sorted(captured_kwargs.keys())!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# [2026-08-21] Regression: HOLD must consult the gradient signal, not just
+# loss. See `_growth_health_failed`'s own docstring for the real v9 incident
+# (round 623: nonpositive_streak=2, grad_cv=0.45 -- gradients demonstrably
+# alive -- the run HELD anyway because the old check read loss alone).
+# ---------------------------------------------------------------------------
+def test_growth_health_failed_does_not_hold_on_loss_alone_when_gradient_healthy():
+    from run_kosu_a import KosuADriver
+
+    class _Natural:
+        def __init__(self, latest_dict):
+            self._latest_dict = latest_dict
+
+        @property
+        def latest(self):
+            return dict(self._latest_dict)
+
+    class _Trigger:
+        def __init__(self, latest_dict):
+            self.natural = _Natural(latest_dict)
+
+    driver = KosuADriver.__new__(KosuADriver)
+
+    # Real v9 HOLD numbers: two non-positive windows, but grad_cv=0.45
+    # is BELOW DEFAULT_GRAD_CV_MAX=0.5 -- the SAME threshold the inner
+    # detector's own should_grow already treats as "healthy." Must NOT
+    # hold.
+    driver._trigger = _Trigger({"nonpositive_streak": 2, "grad_cv": 0.45})
+    assert driver._growth_health_failed() is False, (
+        "a healthy gradient (grad_cv < 0.5) must not be treated as a "
+        "break just because loss alone plateaued"
+    )
+
+    # Genuinely noisy/unhealthy gradient alongside the loss plateau:
+    # this IS the "something is actually broken" case -- must hold.
+    driver._trigger = _Trigger({"nonpositive_streak": 2, "grad_cv": 0.9})
+    assert driver._growth_health_failed() is True
+
+    # Streak below 2 never holds, regardless of gradient health.
+    driver._trigger = _Trigger({"nonpositive_streak": 1, "grad_cv": 0.9})
+    assert driver._growth_health_failed() is False
+
+    # No measurable gradient stream (e.g. fully frozen base): conservative,
+    # unchanged prior behaviour -- hold, since a break cannot be ruled out.
+    driver._trigger = _Trigger({"nonpositive_streak": 2, "grad_cv": None})
+    assert driver._growth_health_failed() is True
+
+    # Exactly at the threshold (grad_cv == 0.5) is NOT healthy (the inner
+    # detector's own gate is a strict "<", not "<="): must hold.
+    driver._trigger = _Trigger({"nonpositive_streak": 2, "grad_cv": 0.5})
+    assert driver._growth_health_failed() is True
