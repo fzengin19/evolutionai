@@ -96,8 +96,7 @@ _SURROGATE_CODE_DIR = (
 # "exception"``) and by noting the diagnostic repro script that DID
 # work had this directory added to ``sys.path`` by hand.
 _SELECTION_CODE_DIR = (
-    _THIS_DIR.parents[2]
-    / "growth_selection" / "2026-08-12-gateless-residual-growth" / "code"
+    _THIS_DIR.parents[2] / "growth_selection" / "2026-08-12-gateless-residual-growth" / "code"
 )
 for _p in (
     str(_THIS_DIR), str(_TOURNAMENT_CODE_DIR), str(_SURROGATE_CODE_DIR),
@@ -158,6 +157,26 @@ for _p in (
 # effective required loss decay); ``w_loss=1.0`` is a neutral scale
 # (required positive, has no effect on WHEN the trigger fires).
 SMOOTHING = 4
+# `[2026-08-22 rev2]` ACTIVE admission policy: StallGrowTrigger (the
+# user's law -- K=3 consecutive stall windows with a healthy gradient
+# grow; stall + dead gradient hold). Constants live HERE, not in the
+# run spec, deliberately: the resume fingerprint covers the training
+# contract only, so resuming a campaign under the new admission rule
+# stays a legal operation while ``admission_policy`` in the status
+# record records the regime change.
+STALL_K = 3
+STALL_RATIO = 0.10
+GRAD_RMS_REL_FLOOR_RATIO = 0.01
+MIN_WINDOWS_IN_SEGMENT = 4
+NO_REF_GRACE_WINDOWS = 20
+REFERENCE_CONFIRM_WINDOWS = 2
+# `[LEGACY 2026-08-22]` The multiplicative composite
+# (C = w_loss*loss_ratio*(1+w_grad*grad_ratio), fire at <=3% of peak)
+# governed this campaign through v9. It is RETIRED, not deleted: it
+# structurally could never fire on a true plateau (the inner detector
+# hard-refuses non-positive drops and the composite ends with
+# ``fired and inner_fired``), which is exactly where v9 spun for its
+# last ~30 rounds before HOLD. Files stay for archaeology.
 COMPOSITE_RATIO_THRESHOLD = 0.03
 COMPOSITE_W_GRAD = 1.0
 COMPOSITE_W_LOSS = 1.0
@@ -927,27 +946,29 @@ def _zero_step_base_runner() -> None:
 
 
 def _wrap_natural(detector: Any) -> Any:
-    from composite_loss_grad_trigger import CompositeLossGradTrigger
+    """Wrap the natural detector with the ACTIVE admission policy.
 
-    # The inner detector's own threshold is irrelevant for the
-    # admission decision (the composite's threshold fires), but we
-    # keep the inner detector's ``should_grow`` publishing a finite
-    # ratio whenever it can: a reasonable inner ratio keeps the
-    # ``inner_latest["ratio"]`` read in the composite's ``should_grow``
-    # finite, which the composite requires to proceed past the
-    # loss-side refusal branch. The exact value is a no-op for the
-    # COMPOSITE firing decision; a moderate threshold prevents
-    # premature loss-side firings from short-circuiting the composite's
-    # own observation budget.
-    detector._ratio_threshold = 0.10  # noqa: SLF001 -- inner-side only
-    detector._smoothing = SMOOTHING   # noqa: SLF001
-    # The composite's ``grad_rms_fn`` closure reads the live net's
+    `[2026-08-22 rev2]` Returns a :class:`StallGrowTrigger` (the user's
+    law: K=3 consecutive stall windows with a healthy gradient grow;
+    stall + dead gradient hold). The retired
+    ``CompositeLossGradTrigger`` construction is kept below as
+    documentation of what it replaced -- do not re-enable it without
+    new evidence (see the legacy constants' comment).
+    """
+    from stall_grow_trigger import StallGrowTrigger
+
+    # The inner detector keeps its OWN drop bookkeeping, gate keys and
+    # ``grad_cv_fn``/``grad_live_fn`` closures; the wrapper reads those
+    # closures directly for its gradient evidence (never the inner's
+    # ``latest`` snapshot, which carries ``grad_cv=None`` on exactly
+    # the refusal paths plateaus live in).
+    # The ``grad_rms_fn`` closure reads the live net's
     # currently-trainable blocks (per R3's 2-block window, that's the
     # LAST 2 blocks of ``net.blocks``; frozen blocks have ``None``
     # grad-RMS and are ignored). Co-located with the existing
     # ``grad_cv_fn`` / ``grad_live_fn`` pattern at ``run_kosu_a.py
     # :2493-2497`` (H3). The detector is wrapped further down (a
-    # lambda passed to ``CompositeLossGradTrigger``); the inner
+    # lambda passed to ``StallGrowTrigger``); the inner
     # ``RelativeSlowdownDetector`` already carries its OWN
     # ``grad_cv_fn`` / ``grad_live_fn`` closures from the production
     # wiring -- we only need to add the new ``grad_rms_fn``.
@@ -973,15 +994,32 @@ def _wrap_natural(detector: Any) -> Any:
             return None
         return sum(values) / len(values)
 
-    composite = CompositeLossGradTrigger(
+    return StallGrowTrigger(
         detector,
         grad_rms_fn=_grad_rms_fn,
-        w_loss=COMPOSITE_W_LOSS,
-        w_grad=COMPOSITE_W_GRAD,
-        ratio_threshold=COMPOSITE_RATIO_THRESHOLD,
+        stall_k=STALL_K,
+        stall_ratio=STALL_RATIO,
+        grad_rms_rel_floor_ratio=GRAD_RMS_REL_FLOOR_RATIO,
+        min_windows_in_segment=MIN_WINDOWS_IN_SEGMENT,
+        no_ref_grace_windows=NO_REF_GRACE_WINDOWS,
+        reference_confirm_windows=REFERENCE_CONFIRM_WINDOWS,
         smoothing=SMOOTHING,
     )
-    return composite
+    # RETIRED composite construction (2026-08-15 .. 2026-08-22), kept
+    # verbatim minus execution for archaeology:
+    #
+    # from composite_loss_grad_trigger import CompositeLossGradTrigger
+    # detector._ratio_threshold = 0.10  # noqa: SLF001 -- inner-side only
+    # detector._smoothing = SMOOTHING   # noqa: SLF001
+    # composite = CompositeLossGradTrigger(
+    #     detector,
+    #     grad_rms_fn=_grad_rms_fn,
+    #     w_loss=COMPOSITE_W_LOSS,
+    #     w_grad=COMPOSITE_W_GRAD,
+    #     ratio_threshold=COMPOSITE_RATIO_THRESHOLD,
+    #     smoothing=SMOOTHING,
+    # )
+    # return composite
 
 
 def _masked_block_factory(**kwargs: Any) -> Any:

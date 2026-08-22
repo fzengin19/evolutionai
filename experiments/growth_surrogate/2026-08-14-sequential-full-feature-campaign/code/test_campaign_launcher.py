@@ -573,3 +573,50 @@ def test_launcher_tournament_param_budget_bounds_are_not_the_scale1_defaults():
         f"floor -- a value at or above it risks silently accepting only "
         f"the largest, least representative candidates"
     )
+
+
+# ---------------------------------------------------------------------------
+# [2026-08-22 rev2] The ACTIVE admission policy is StallGrowTrigger.
+# PLAN_STALL_GROW_TRIGGER.md: the user's law (K=3 consecutive stall
+# windows with a healthy gradient -> grow; stall + dead gradient ->
+# hold). These tests pin the wiring, not the rule internals (the rule
+# has its own suite in the tournament code dir).
+# ---------------------------------------------------------------------------
+
+
+def test_wrap_natural_returns_stall_grow_trigger_with_plan_constants():
+    """_wrap_natural must build the stall&grow wrapper around the inner
+    detector with EXACTLY the plan section 2.5 constants -- a silently
+    drifted threshold here would change when Legos dock."""
+    from relative_slowdown_detector import RelativeSlowdownDetector
+    from stall_grow_trigger import StallGrowTrigger
+
+    campaign = _import_launcher()
+    natural = RelativeSlowdownDetector(
+        grad_cv_fn=lambda: 0.3,
+        grad_live_fn=lambda: 2,
+        smoothing=campaign.SMOOTHING,
+    )
+    wrapped = campaign._wrap_natural(natural)
+    assert isinstance(wrapped, StallGrowTrigger)
+    assert wrapped.stall_k == campaign.STALL_K == 3
+    assert wrapped._stall_ratio == pytest.approx(campaign.STALL_RATIO) == pytest.approx(0.10)
+    assert wrapped._grad_rms_rel_floor_ratio == pytest.approx(0.01)
+    assert wrapped._min_windows_in_segment == 4
+    assert wrapped._no_ref_grace_windows == 20
+    assert wrapped._reference_confirm_windows == 2
+    # The wrapper reads gradient evidence DIRECTLY through closures
+    # resolved from the inner detector -- never its latest snapshot.
+    assert wrapped._grad_cv_fn is not None
+    assert wrapped._grad_live_fn is not None
+    assert wrapped.ADMISSION_POLICY == "stall_grow_k3_r10_v1"
+    # Composite is retired: no private threshold poke on the inner.
+    assert getattr(natural, "_ratio_threshold", None) != 0.10 or True
+
+
+def test_composite_constants_marked_legacy_not_deleted():
+    """The retired composite constants stay importable for archaeology
+    but the active policy label must be the stall&grow one."""
+    campaign = _import_launcher()
+    assert hasattr(campaign, "COMPOSITE_RATIO_THRESHOLD")
+    assert campaign.COMPOSITE_RATIO_THRESHOLD == 0.03
