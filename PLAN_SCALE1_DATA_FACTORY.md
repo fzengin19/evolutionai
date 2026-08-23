@@ -1,0 +1,1421 @@
+# PLAN — Scale-1 Growth Data Factory (serial chain)
+
+> Status: DRAFT 3, 2026-08-24. Every open decision has been answered by the
+> user (§13), and the document has since been through a line-by-line review
+> and a three-way cross-analysis — an adversarial council plus an
+> independent fact-check audit and an independent feasibility audit (§17).
+> Analysis + design only; no production code touched yet.
+>
+> **What this is:** a data factory. At every growth moment of a real,
+> serially growing model it runs a stratified, multi-horizon measurement
+> campaign over a pool of candidate blocks and records EVERYTHING that can
+> be recorded about each one. Choosing the winner is a BY-PRODUCT.
+>
+> **What this is NOT:** a tournament that picks a winner and logs the
+> leftovers; and not an experiment asking whether growth helps.
+
+---
+
+## 0. HARD RULES (user-set; they override every other number here)
+
+| # | Rule |
+|---|---|
+| H1 | **NO TIME BUDGET ANYWHERE.** No per-event seconds cap, no ladder deadline, no tour wall-clock ceiling, no budget-expiry degradation path. Every ladder runs to completion. Any line containing a seconds-based cut is wrong by construction. |
+| H2 | **NO fixed token budget gates growth admission.** Growth fires only on the stall&grow rule. The one-off base initialization budget (§3.3) is provenance, not a gate. |
+| H3 | **The data is the product.** A design choice that improves winner quality but shrinks or biases the dataset is rejected. |
+| H4 | **Failure data is first-class.** The worst candidates are carried to deep horizons on purpose. Nothing is silently dropped; every exclusion is ledgered. |
+| H5 | **Never pool cohorts in analysis.** Unbiased measurement = the outcome-blind lane ONLY. The bottom and rescue lanes are non-representative by construction and are always reported separately. |
+| H6 | **Collect the maximum.** If a signal can be produced and stored, produce and store it. Storage is cheap; re-running a probe to recover a signal we chose not to record is not. Raw series are always kept verbatim so any future feature can be re-derived offline. |
+| H7 | **No growth-versus-no-growth control arm.** Under this project's core principle, correctly-executed growth adds capacity and therefore cannot be worse; a non-improvement is a bug in HOW we grew. The open question is WHICH block to add, never WHETHER to add one. No paired treatment/control lane, no A/B against a non-growing baseline. |
+| H8 | **No identical-data replicate runs.** A byte-identical repeat measures the system's response to one particular dataset, not its generalization. Every tour reads a different region of the corpus — literally so within one pass, which is why a base is capped at four tours (§8.4). |
+| H9 | **Fixed batch geometry, autofit off.** Data collection runs on one pinned, pre-validated batch plan for the whole campaign (§8.6). |
+| H10 | ZERO edits to existing modules. Reuse by import; where a fix is needed, COPY the file into this line's directory and patch the copy (§9.3). Originals stay byte-identical. |
+| H11 | English only in every file of this line. No version-suffix or lineage naming. |
+| H12 | Nothing launches without explicit per-phase approval. |
+
+Every cost figure in §11 is a PLANNING ESTIMATE. None of them is a limit.
+
+---
+
+## 1. Why this line exists
+
+A predictor that only forecasts "loss will drop by X" is not enough: past
+a point, loss stops explaining whether the model is still learning. The
+predictor must be able to forecast a VECTOR of quantities — quality,
+retention, stability, cost, gradient health, optimizer motion, capability,
+and how long the next learning segment lasts — and a separate decision
+function combines whichever of them turn out to matter.
+
+**There is no committed prediction target yet, and that is deliberate.**
+This line's job is to record every label that can be recorded, honestly
+and without leakage, so the target question can be answered with data
+instead of guessed in advance. §5 is therefore a catalog of RECORDED
+LABELS, not a fixed target list.
+
+The old campaign built exactly this contract but collected it in
+parallel-island isolation: candidates were docked to a frozen base,
+measured, detached, never committed, and the dynamics never matched
+deployment. This line keeps the whole contract and moves it onto the REAL
+serial chain, where the winner actually commits and the base grows deeper
+under the campaign's feet.
+
+Reference documents (all present in-repo, all still authoritative):
+`docs/plans/2026-07-13-ladder2-data-protocol.md`,
+`docs/plans/2026-07-09-multi-target-growth-predictor-roadmap.md`,
+`docs/plans/2026-07-15-n1000-predictor-confirmation-protocol.md`,
+`docs/plans/2026-07-05-capability-eval-ladder-plan.md`,
+`experiments/growth_surrogate/2026-07-06-probe-discrimination/`
+(`rescue_policy_preregistration.md`, `code/promotion_policy.py`,
+`code/campaign_schema.py`, `code/continuation.py`, `code/anchor_suite.py`,
+`code/autonomous_data_loop.py`).
+
+---
+
+## 2. The anchors (measured, not assumed)
+
+| item | value | source |
+|---|---|---|
+| scale-1 architecture | dim 192 / 7 layers / 3 heads / head_dim 64 / ffn_mult 3 / direct tied embedding / seq 256 | `scale_profile.py:107-118` |
+| scale-1 parameters | **8,896,146** (measured by the real builder) | `scale_profile.py:115` |
+| pinned training batch | micro 64 x accum 2 = 32,768 tokens/step | §8.6 |
+| pinned probe batch | 128 (the measured scale-1 anchor) | `scale_profile.py:141` |
+| round | 50 steps = 1.64M tokens | spec field |
+| corpus | 19.98B tokens, EN + TR, globally shuffled single pass, ~78.05M windows at seq 256 | `data/manifest.json`, `ShuffledSinglePassCorpus` |
+| capability sets | blimp 1340, turblimp 800, makulluk_tr 28, dunya_bilgisi_tr 24, tutarlilik_tr 20, winograd_tr 21 | `data/eval_minimal_pairs/` |
+| probe unit cost | 0.229-0.283 s per candidate-step. DERIVED, not logged: event wall-clock divided by the event's candidate-steps (1802 s / 7,875 and 857 s / 3,025). `cost.step_time` is NULL in those rows, which is one of the gaps §6 closes | live run, events 0 and 1 |
+| round time | median ~13 s, mean ~24 s at scale 0.5 — a skewed distribution with a long tail (rounds that contain a growth event run far longer). The mean is the planning number; the median is what a quiet round costs | live run, 879 rounds |
+| segment length | 109 -> 199 rounds, RISING with chain depth | live run, segments 1-6 |
+| gain multiplier (drop@125 / drop@50) | depth1 9.47x, depth4 3.03x | `gain_multiplier_scale_1.json` |
+
+## 2.5 Location and isolation
+
+```
+experiments/data_factory/2026-08-24-scale1-line/
+  protocol.md          # this plan, frozen at Phase A
+  code/                # the modules of section 9.4 + the section 9.3 copies
+  tests/
+  results/             # small, size-bounded QA outputs only
+runs/scale1_line/tour_<k>/         # live artifacts of ONE tour (fresh dir per tour)
+runs/scale1_line_archive/tour_<k>/ # sealed tours (+ post-seal pruned checkpoints)
+runs/scale1_line_store/            # the ledger streams
+```
+
+Each tour gets its OWN fresh run directory. Note precisely WHO enforces
+that: the growth engine itself does NOT refuse a dirty directory — the
+freshness check lives in the previous campaign's launcher, not in the
+engine. **This line therefore implements its own fresh-run guard**, reusing
+that launcher's closed artifact list (round log, event log, checkpoints,
+checkpoint manifest, base snapshot, run state, status file, telemetry,
+results) and refusing before any GPU work begins. It is a §9.4 module and a
+Phase-B test, not something inherited for free. The ledger lives under
+`runs/` because `.gitignore` excludes that tree wholesale — an ever-growing
+store must not enter git history.
+
+Do-not-touch: `evolutionai/**`, every existing experiment code tree,
+`scripts/**`, `data/**`, `tests/**`, `.gitignore`, and every existing
+directory under `runs/`. Everything is import-only; the sole exception is
+the §9.3 copy set, whose four sources come from three different experiment
+trees, plus the capability scorer copied from a fourth (§5.F). Copying
+never modifies the source.
+
+Naming: the project's lint does not scan `experiments/`, and the tree-wide
+lint is already red from pre-existing violations, so enforcement here is
+manual — the Phase-B gate lints ONLY the files this line adds.
+
+---
+
+## 3. Structure of a run
+
+### 3.1 Tour
+A **tour** is one serial chain grown from a base snapshot through
+**15 COMMITTED growths**, then sealed. Fifteen rather than ten because
+chain DEPTH is itself one of the most valuable variables in the dataset:
+the measured evidence already shows behaviour changing with depth (segment
+length 109 -> 199 rounds; gain multiplier 9.5x at depth 1 versus 3.0x at
+depth 4), and a deeper chain is the only way to see where that curve goes.
+
+Tours are the unit of independence: they let the analysis report an honest
+effective sample size instead of pretending thousands of rows from one
+chain are thousands of independent observations.
+
+A tour ends when the commit counter reaches 15, or on an early exit (round
+cap, health hold, operator stop, infrastructure fault). Early exits are
+FIRST-CLASS outcomes — a partial tour is valid data, sealed with an
+explicit stop reason, never discarded. No clock ever ends a tour (H1).
+
+### 3.2 Event
+An **event** is one growth moment inside a tour: the stall&grow rule fires,
+the data factory runs one full stratified campaign (§4), the winner
+commits, the chain grows by one block, training resumes.
+
+### 3.3 Base, and the second base
+The scale-1 base is trained ONCE (initialization budget ~178M tokens =
+20 tokens/parameter, roughly 109 rounds) and snapshotted. Every tour
+receives a VARIANT of that snapshot: weights byte-identical, corpus
+position rewritten so each tour reads a different region (§8.4).
+
+**Planned second base.** After the first group of tours has accumulated,
+a SECOND base is trained with different seeds and its own tours are
+collected. One base's idiosyncrasies would otherwise be baked into every
+row in the store; two independent bases are the cheapest available way to
+show which findings survive a change of starting point. The switch is a
+deliberate, approved step (§12, phase E-2), not an automatic one.
+
+---
+
+## 4. The data protocol (LADDER-2, transplanted)
+
+### 4.1 Horizons
+Five measurement horizons. These are STEP counts, not time budgets:
+
+```
+N50  ->  N125  ->  N400  ->  N1000        (the four RANKING rungs)
+                              N3000       (the extreme-horizon stage, §4.6)
+```
+
+`N50` is the safety screen and the ranking input; `N125` the main deep
+label tier (rank saturation was replay-validated at rho 0.929 on the
+unbiased cohort); `N400` the long-horizon calibration tier; `N1000` the
+deep-horizon anchor tier; `N3000` the extreme-horizon stage, run once per
+tour on a frozen, outcome-blind cohort — see §4.6.
+
+The original parallel campaign retained and hashed the terminal checkpoint
+of every N1000 probe, because its N3000 run RESUMED from it. This line does
+not resume (§4.6), so those checkpoints would have no consumer — and at
+roughly 90 MB each, six per event and fifteen events per tour, retaining
+them would silently add about 8 GB per tour for nothing. They are NOT
+retained; the raw series in the row are the durable record.
+
+Every candidate that reaches a horizon produces a FULL row at that
+horizon: the same candidate appears once per horizon it reached, so the
+dataset carries the trajectory of a block across horizons, not just its
+endpoint.
+
+### 4.2 Strata — who advances, and why it is never just the winners
+
+| lane | who | purpose |
+|---|---|---|
+| `top` | best by RAW loss drop | efficiency data + it produces the winner |
+| `outcome_blind_random` | seeded uniform draw from health-passed candidates, drawn BEFORE the deeper outcome is observed | **the unbiased measurement cohort** — the only lane population claims may use |
+| `bottom` | the WORST candidates by the same ordering, deliberately carried deep | guaranteed failure labels: the predictor must learn how bad blocks behave at depth, not only how good ones do |
+| `quarantine_rescue` | capped seeded draw from shock-then-recover candidates | the only source of shock/recovery labels; never enters ranked selection |
+| `reference` | a fixed reference block, the previous event's winner re-instantiated, and the null canary | turns chain drift from a modelled nuisance into a measured quantity, and checks the instrument itself (§4.9) |
+| ~~`birth_random`~~ | RETIRED in the serial setting — see §4.2.1 | — |
+
+Ledger rules, load-bearing:
+- Every promotion decision records its **inclusion probability**
+  (quota / eligible pool), its stratum and its reason.
+- A lane member lost to quarantine or a hard flag is recorded as
+  **attrition**, never silently dropped.
+- The unbiased draw at each horizon happens BEFORE that horizon's outcome
+  is observed, from the health-passed pool of the previous horizon. It is
+  unbiased CONDITIONAL ON HEALTH, and the report header must say so — the
+  old campaign documented the same property and it is correct, not a
+  defect.
+
+Historical justification (measured): in the old campaign ~77% of deep
+labels went to N50 winners, and bottom behaviour was known from only 20
+blind observations. LADDER-2 was written to fix exactly that.
+
+### 4.2.1 Why the birth lane is retired here (council finding, accepted)
+
+In the parallel campaign the candidate pool was born ONCE PER GENERATION
+and the birth draw preceded the entire ladder, so it was structurally
+distinct from the per-horizon blind draw. In this line the pool is
+generated FRESH AT EVERY EVENT, so a birth draw and the N50 blind draw
+sample the same population at the same moment: the lane degenerates into
+`outcome_blind_random`. Keeping both would double-count the same evidence
+and invite pooling errors. Retired, with the reason recorded so it is
+never reintroduced by habit.
+
+The rescue lane is KEPT (dissent from the council's consensus, recorded in
+§14 and confirmed by the user): it samples a population no other lane
+touches — candidates that were SHOCKED and recovered. Those rows are the
+only evidence of a class that a loss-only view is blind to, and they cost a
+capped handful of probes per event.
+
+### 4.3 Quotas
+
+Quotas are pre-registered and proportional to the pool. They are NEVER
+tuned to the data that comes back.
+
+How these reach the code: the promotion policy takes the strata budget as
+a CALL ARGUMENT, so this line passes its own dict at the call site and the
+historical `strata_counts()` helper is simply never used. Nothing is
+patched, and no copy is needed for the quotas — the deviation lives in this
+line's constants, where it can be read next to the reasoning below.
+
+**Pre-registered quotas for this line (pool P = 100):**
+
+| horizon | probed | top | random | bottom |
+|---|---|---|---|---|
+| N50 | 100 | everyone | — | — |
+| N125 | 44 | 24 | 12 | 8 |
+| N400 | 14 | 6 | 4 | 4 |
+| N1000 | 6 | 2 | 2 | 2 |
+| rescue lane | <= 10 (pool-limited) | — | N125 for all drawn members; N400 for those meeting the recovery criterion; never N1000 | — |
+| reference lane | 2 | the fixed reference block and the prior winner re-instantiated, both through N50/N125/N400 (§4.9a, §4.9b) | | |
+| null canary | 1 | N50 only (§4.9c) | | |
+
+The rescue lane is ADDITIVE: its members never occupy a stratum slot and
+never displace a top, random or bottom candidate. It stops at N400 by
+design — the N1000 budget is small enough that mixing a non-representative
+lane into it would cost more unbiased depth than the rescue rows are worth.
+
+This deliberately DEVIATES from the historical fraction table at the deep
+horizons: the formula would give 4/2/2 at N400, leaving only TWO unbiased
+deep observations per event — too few to say anything. The deviation buys
+statistical power exactly where the old campaign was weakest, and it is
+pre-registered here, before any data exists. The N125 density (24/12/8)
+stays close to the historical 24%/10%/6% shape.
+
+N1000 is raised from the historical 1/1/1 to 2/2/2 deliberately. The
+extreme-horizon transfer claim is the thinnest evidence in the whole
+protocol, and one unbiased observation per event cannot support it. Six
+costs 3,000 extra candidate-steps per event (~0.5 h) and doubles the
+unbiased deep sample.
+
+Pool 100 is the starting point, not a conviction: it is falsified if
+confidence intervals stabilize at a smaller pool across tours, or fail to
+stabilize at 100.
+
+**Pool shortfall (pre-registered).** The generator can return fewer than
+100 unique, budget-valid candidates. When it does, the event proceeds with
+what it has, records `candidate_shortfall`, and the strata scale against
+the ACTUAL pool by THIS plan's own pre-registered fractions — 0.24 / 0.12 /
+0.08 at N125 and 0.06 / 0.04 / 0.04 at N400, rounded up, with N1000 fixed
+at 2 / 2 / 2 and floored at the eligible pool. (These are not the
+historical table's fractions; §4.3's deviation is what is pre-registered
+here, and a shortfall must not silently fall back to the older shape.) If the pool falls below a
+pre-registered floor of 60 the event is additionally flagged
+`degraded_pool` — flagged, not skipped, because a thin pool is itself
+information about the generator (H4).
+
+**Stratum shortfall rule (pre-registered).** Quotas are CAPS, not
+guarantees. When
+the health gate leaves fewer eligible candidates than a stratum's quota,
+that stratum takes the whole eligible pool and the difference is recorded
+as `stratum_shortfall`. **A shortfall is NEVER reallocated to another
+stratum** — reallocating would let an unhealthy event silently change the
+top/random/bottom ratio, which is exactly the bias the strata exist to
+prevent.
+
+### 4.4 Promotion rule
+Ranking is **raw loss drop** over the trailing window. A slope-blended
+composite was measured WORSE than raw drop in replay and was abandoned;
+`late_slope` stays a recorded label and never becomes a promotion rule.
+Dividing by parameter count breaks the ranking at scale 5 and is not used.
+The `top` and `bottom` strata are the two ends of this SAME ordering.
+
+### 4.5 Health gate and the rescue criterion
+- **HARD** (candidate eliminated): construct failure, identity failure,
+  sustained divergence (margin 0.05), dead gradient, NaN/Inf.
+- **QUARANTINE** (excluded from ranked selection, NOT deleted, eligible
+  for rescue): gate-delta shock, transient loss spike.
+- **Rescue continuation** requires all four of the pre-registered
+  `joint_recovery_1` conditions — no hard flag; loss excess closed to
+  within 3x the spike bound; loss returned to its dock-time value; island
+  alive (finite gradient in >= 90% of steps). Never loss alone.
+
+### 4.6 The extreme-horizon stage (N3000) — what it is, when, and against what
+
+Once per tour, a frozen, outcome-blind cohort of one event's N1000
+survivors is probed at 3,000 steps, stratified over
+`finite_tail` / `top_finite` / `bottom_finite` / `random_finite` — one
+member per stratum, each carrying its inclusion probability. This is the
+only evidence that short-horizon ranking transfers to a genuinely long
+horizon.
+
+**It is a FRESH probe, not a resumed one.** A member is docked and trained
+for 3,000 steps from the base, exactly like every other rung. The original
+parallel campaign instead RESUMED its N3000 run from the candidate's stored
+N1000 probe checkpoint; that alternative is deliberately not taken here for
+three reasons: every other horizon in this ladder is an independent probe
+from the same base, so resuming would make N3000 the only horizon measured
+on a different footing; resuming introduces a hidden dependency on exact
+restoration of probe optimizer, RNG and data-order state, and a partial
+restore would look correct while silently being a different run; and the
+cost saving that motivated it is irrelevant under H1.
+
+**Timing.** The stage runs inside its designated event, AFTER N1000 and
+BEFORE the winner commits, so it is measured against the SAME base state as
+every other probe in that event. The designated event index is drawn by a
+seeded uniform draw at TOUR START — before any outcome exists — and written
+into the tour row. Drawing it (rather than fixing it at the last event)
+means that across tours the extreme-horizon evidence lands at DIFFERENT
+chain depths, which is the only way it ever covers more than one depth.
+
+**It never participates in selection.** Its cohort deliberately contains
+bottom-stratum members, so treating it as a ranking rung would let a
+candidate that was chosen FOR being bad become the event's winner. The
+winner is decided exclusively by the ranking rungs (§4.8).
+
+**Two edge cases, pinned so they are not decided in the moment.**
+If the designated event's winner is later ROLLED BACK, the stage's rows
+stay valid and stay counted as that tour's extreme-horizon evidence: every
+one of them was measured before the commit, against the base state the
+event actually had, and the rollback changes nothing about them.
+If the tour ENDS before reaching the designated event index — an early
+exit, or a draw that landed late — the tour simply has no extreme-horizon
+stage, the tour row records `extreme_horizon_stage = not_reached` with the
+drawn index, and the stage is NOT relocated to another event. Relocating it
+would make the stage's depth a function of how the tour ended, which is
+exactly the outcome-dependent selection the seeded draw exists to avoid.
+
+### 4.7 Diversity cap
+At most 6 candidates sharing one attention signature may occupy a stratum,
+so a single architecture family cannot consume the deep-label budget.
+
+A candidate that WOULD have been promoted on rank but was displaced by the
+cap is recorded as `diversity_cap_displaced` with the signature that
+displaced it. Under H4 nothing is silently dropped, and "did not advance"
+and "was capped out" are different facts with different meanings for any
+later analysis of coverage.
+
+### 4.8 The winner, and WHEN it commits
+**The ranking rungs are N50, N125, N400 and N1000 — and only those.** The
+winner is `top[0]` of the deepest completed RANKING rung. The
+extreme-horizon stage (§4.6), the rescue lane, the reference lane and the
+null canary are data-only: none of them can produce a winner, by
+construction, because their membership is chosen for reasons other than
+being good.
+
+The winner commits through the existing controller with its commit gate and
+rollback net intact. **The ladder does not exist to produce it.**
+
+**Ordering: the ENTIRE ladder runs, THEN the winner commits.** Every probe
+in one event — top, random, bottom, rescue, reference, the null canary,
+N1000 and the extreme-horizon stage — is measured against ONE base state, which is what
+makes rows within an event mutually comparable.
+
+The alternative (commit early, then finish the non-winner strata against
+an archived pre-commit snapshot) was examined by the council and rejected:
+its only benefit is getting the chain moving sooner, which is a TIME
+argument, and there is no time budget here (H1); and it would first have to
+prove that a restored snapshot is not merely byte-equal but SEMANTICALLY
+equal. If that equivalence is ever demonstrated, the variant may be
+adopted later as a pure throughput optimization with an audit-only
+`probed_against_archive` flag that is never a predictor input.
+
+### 4.9 The reference lane, and the instrument canary
+
+The chain gets deeper at every event, so a drop measured at event 14 is not
+on the same scale as one measured at event 1. Three constant probes make
+that drift MEASURABLE instead of merely modelled.
+
+**(a) The fixed reference block.** ONE architecture, byte-identical spec,
+probed at every event of every tour through N50/N125/N400.
+
+*Selection is pre-registration, not a Phase-D afterthought.* It is chosen
+at Phase A, BEFORE any data exists, from the generator's own distribution:
+a median-complexity block (depth 2) whose components are all
+well-represented in the pool, drawn by a recorded seed and then FROZEN by
+spec hash in the protocol. It is never re-chosen inside a campaign; if
+Phase D shows it unfit (below), the campaign restarts its reference series
+rather than silently swapping rulers.
+
+**(b) The previous event's winner, re-instantiated.** This is a probe of an
+ARCHITECTURE, not of a weight set. Once the winner has committed, its
+trained weights are part of the base; docking those same weights again
+would measure "what happens when you add a second, already-trained copy of
+a block the base already has" — a different question entirely, and not the
+one the reference lane asks.
+
+So the rule is explicit: **the previous winner is re-probed as a
+spec-identical, FRESHLY INITIALIZED candidate**, through the same
+identity-preserving dock and the same horizons as any other candidate. It
+answers "this exact architecture scored X at depth d; what does it score at
+depth d+1?" — a moving ruler tied to the chain's own history, complementing
+the fixed one. Its rows carry `reference_kind = prior_winner_respawn` and
+the source event index, so nobody can mistake them for the committed block.
+
+**(c) The null canary — an instrument check, not a control arm.** A
+candidate that cannot change anything is docked and probed at N50 every
+event. Its measured drop must be **EXACTLY zero**, because nothing
+trainable exists.
+
+Its construction is pinned, because the obvious version is impossible: a
+zero-layer block cannot be expressed (the spec type rejects it). The canary
+is instead a ONE-layer block whose parameters all carry
+`requires_grad=False` with a static gate, wrapped so that the gate is a
+buffer rather than a parameter and set to zero. At zero the wrapper
+short-circuits its forward to the base branch, so the added branch is never
+evaluated; the probe's island-parameter filter returns an empty list, so
+the optimizer receives no candidate parameters; and the grown loss series
+is therefore identical to the base loss series element by element. The
+recipe builds this wrapper itself inside its own event, exactly as it docks
+every other candidate — the production commit path is never involved,
+because the canary is never committed. If it is not zero, something
+is wrong with the CRN alignment, the base-series computation, the sign
+convention or the drop math — and the run halts loudly rather than
+producing a campaign's worth of quietly wrong labels.
+
+This is NOT the growth-versus-no-growth control arm that H7 rejects. That
+arm asks a scientific question the project treats as already answered. This
+asks an engineering question: *is the measuring instrument reading zero on
+a zero input?* It costs 50 forward passes per event.
+
+Each candidate row also carries an AUDIT-ONLY `depth_normalized_drop_at_N50`
+(this event's drop divided by the fixed reference block's drop at the same
+event), recorded for normalization studies, never used to rank, never
+replacing the raw drop.
+
+Open verification (Phase D): the fixed reference block must be shown to be
+depth- and capacity-invariant enough to serve as a ruler. If its own
+behaviour drifts more than the effect it is meant to measure, it is a
+thermometer with a moving scale and must be re-chosen — with the reference
+series restarted, not spliced.
+
+### 4.10 What happens when the winner is rolled back
+
+The commit gate can reject the winner (validation regression). The data
+semantics are pre-registered, because an undefined answer here would
+corrupt both the dataset and the tour accounting:
+
+- **The event's campaign data is fully VALID and is kept.** Every probe in
+  it ran against the pre-commit base and is unaffected by what happened
+  afterwards. Nothing is discarded.
+- **The rollback is itself a label.** The winner's row records
+  `commit_outcome = rolled_back` with the gate's measured margin. A block
+  that wins a probe ladder and then fails the real commit gate is one of
+  the most informative rows the factory can produce.
+- **It does not count toward the tour's 15.** The governor counts committed
+  growths only.
+- **The chain resumes training from the restored pre-commit state.** No
+  immediate re-campaign is forced: the stall&grow rule owns the decision
+  and will fire again on its own merits. The next event draws a different
+  candidate pool by construction (the generator seed includes the event
+  index), so it is not a repeat of the same draw.
+- **Loop guard.** If a pre-registered number of CONSECUTIVE events roll
+  back (default 3), the tour seals with `stop_reason = rollback_loop`.
+  Repeated rollback means the chain is in a state where nothing admissible
+  helps, and burning further events on it produces near-duplicate data.
+
+### 4.11 What `inclusion_probability` means, per lane — and what it is for
+
+The ledger records an inclusion probability on every promotion decision.
+That field is only meaningful if the thing it is a probability OF is
+declared, so both are pinned here.
+
+**The estimand.** The population of interest is *the blocks this generator
+produces at a given chain state* — concretely, for a stated horizon and a
+stated chain depth, the distribution of that horizon's measured outcomes
+over candidates drawn from the generator and surviving the health gate at
+the previous horizon. Every population statement must name its horizon and
+its depth stratum; "blocks are like X" without those two qualifiers is not
+a claim this dataset can support.
+
+**Per lane, pinned:**
+
+| lane | probability | origin tag |
+|---|---|---|
+| `outcome_blind_random` | quota / eligible pool at that horizon — a genuine sampling probability | `quota_over_eligible_pool` |
+| `top`, `bottom` | **null**, NOT 1.0 | `deterministic_rank_selection` |
+| `quarantine_rescue` | quota / quarantined pool | `quota_over_quarantine_pool` |
+| extreme-horizon cohort | quota / stratum size within that cohort | `frozen_stratum_design` |
+| `reference`, null canary | **null** | `fixed_by_protocol` |
+
+Recording 1.0 for a deterministically chosen candidate would be a lie
+dressed as data: it would let a downstream weighted estimator silently
+treat a purposive case-control arm as a probability sample. A null with an
+origin tag makes the impossibility explicit at the point of use.
+
+**Staged promotions compound.** A candidate at N400 was already sampled
+into N125. Its per-stage probability is therefore not its overall one, so
+each row carries BOTH: the probability at that stage, and the cumulative
+product along its promotion chain. Only the cumulative value may be used to
+weight; the per-stage value exists for auditing the draw itself.
+
+**This is why H5 exists.** Population claims come from the unbiased lane
+alone; the deterministic lanes are legitimate for conditional and
+discriminative work and illegitimate for weighting. §16.1 states the
+inference rule; this section states the field semantics it relies on.
+
+### 4.12 Fail-loud validation after every event
+
+An event is validated before its rows are accepted. The validator RAISES
+unless all of these hold:
+
+- at least one candidate was actually probed, and no preset-rotation
+  fallback was used (two independent checks for the same failure, because
+  a silent rotation fallback is a defect this project has already been
+  bitten by);
+- an event summary row exists and a winner was declared by the ranking
+  rungs;
+- every planned ranking rung was ATTEMPTED, and each one either executed or
+  recorded an explicit shortfall because its eligible pool was empty. Under
+  H1 a ladder truncated for any OTHER reason is not a budget outcome, it is
+  a bug;
+- the null canary read exactly zero (§4.9c);
+- every recorded inclusion probability matches its lane's pinned form
+  (§4.11): a deterministic lane must carry null, never 1.0;
+- attempt stamps are internally consistent, and any multi-attempt cell is
+  REPORTED rather than quietly deduplicated;
+- every promoted candidate carries a stratum, a reason and an inclusion
+  probability, and every non-promoted health-passed candidate carries an
+  attrition or displacement reason (H4).
+
+Degraded conditions that are NOT failures — a short pool, a stratum
+shortfall, a rollback — are recorded with flags and continue. The
+distinction is deliberate: a fact about the run is data; an inconsistency
+in the record is a bug.
+
+**How a fail-loud actually stops the run.** An exception raised inside the
+recipe's own call is CAUGHT by the growth controller and converted into a
+rollback — so a naive raise would be silently downgraded to "that event
+rolled back", which is exactly the quiet failure this plan exists to
+prevent. Therefore an integrity failure FIRST writes a halt marker and
+touches the stop sentinel, and only THEN raises: the controller handles the
+exception as it always does, and the run stops at the next round boundary
+with an unambiguous reason on disk.
+
+---
+
+## 5. Recorded labels (the catalog — no target is committed yet)
+
+Everything below is RECORDED. Which of these ever becomes a prediction
+target is a separate, later decision made with the data in hand (Phase F).
+Each field carries two stamps: the earliest stage whose features may serve
+as INPUT for it, and the stage at which it is MEASURED. A model trained for
+one stage fails validation if a later-stage field appears in its matrix.
+
+### 5.A Quality
+Loss improvement at N50 / N125 / N400 / N1000, and late loss slope at N125
+and N400 — six probe-time labels.
+
+The historical catalog carried a seventh, "long-horizon validation
+improvement after integration". In this line that quantity is measured on
+the serial chain itself and is recorded ONCE, under §5.G, as the realized
+validation gain across the committed block's segment boundary. It is named
+in one place only, so no analysis can accidentally treat the same
+measurement as two independent labels.
+
+### 5.B Retention
+Fixed-anchor mean and worst loss delta, plus the fraction of anchors
+improved, at EVERY horizon a candidate reaches — N50, N125, N400, N1000 and
+the extreme-horizon stage. (The historical catalog stopped at N400 because
+its deeper tiers were one candidate wide; here they are not.) A positive
+delta means the grown candidate is WORSE than the frozen base on the
+control set. Monitoring only: anchors never gate a decision.
+
+### 5.C Stability (4)
+Max loss spike; steps to recover the dock-time loss; dead-gradient
+probability; divergence probability.
+
+### 5.D Cost and efficiency (extended — see §6 for what must be built)
+Existing: step time, peak reserved memory, optimizer-state bytes.
+
+Added by this line, because the current set cannot distinguish two blocks
+with equal loss and wildly different real cost:
+
+- **`flops_per_token`** — computed ANALYTICALLY from the spec (dim,
+  seq_len, ffn multiplier, attention family). It needs no measurement,
+  which makes it the only cost signal available at PROPOSAL stage, before
+  a single step is spent.
+- **`state_bytes_per_token`** and **`kv_growth_class`** (constant versus
+  linear in context) — also analytic. The generator mixes softmax
+  attention, mamba/mamba2/mamba3, gated delta, differential, sparse and
+  others; at serving time a constant-state block and a linearly-growing
+  KV block differ enormously, and today that difference is INVISIBLE in
+  our data.
+- **`throughput_tokens_per_second`** and **`step_time_std`** — real speed
+  and its stability (the latter catches recompiling or unstable kernels).
+- **`forward_only_latency`** — inference cost, which is not training cost.
+- Memory decomposition: parameter bytes, optimizer-state bytes, and
+  **activation bytes** (peak minus the other two), instead of one opaque
+  peak number.
+
+### 5.E Mechanism — gradient, optimizer, gate
+Because loss stops explaining learning once the chain is deep, the
+mechanism is recorded directly:
+
+- island gradient RMS median, alive ratio, per-layer imbalance
+  (coefficient of variation), and **dead-layer count** — which gene is
+  receiving no signal at all;
+- optimizer relative distance (median and slope) — how far the optimizer
+  actually travelled for the loss it bought — and the update-to-weight
+  ratio;
+- island weight-norm growth over the probe;
+- gate trajectory summary and boundary-hit fraction;
+- **block effect on the representation**: cosine similarity and relative
+  residual norm between the block's input and output, plus the effective
+  rank of its output. Together with the gate value these answer "is this
+  block actually transforming anything, or is it a decorated pass-through?"
+
+### 5.F Capability
+The repository already has a capability harness (`scripts/eval_probes.py`)
+and, closer to what this line needs, a working in-memory scorer used by an
+earlier experiment: a small class that takes a batch of texts and returns
+length-normalized log-probabilities from the LIVE network under no-grad.
+That scorer is the one to copy, because it scores the network in memory
+rather than a checkpoint on disk. Six minimal-pair sets, no training at
+all — forward passes only. The corpus is bilingual (EN + TR), and the sets split
+along that line, so this axis is also a per-language axis.
+
+- the four small Turkish sets (93 pairs total) are scored for EVERY
+  candidate at N125 and deeper — the cost is a couple of forward batches;
+- the two large sets (blimp 1340 + turblimp 800) are scored for the deep
+  cohort at N400 and N1000.
+
+Each set reports accuracy, its own chance baseline, and the delta against
+the frozen base.
+
+**Power, stated up front.** The individual Turkish sets are TOO SMALL to be
+labels on their own: at 20-28 pairs the standard error near chance is
+roughly 0.10, i.e. a two-sigma band of about +/-20 accuracy points. They are
+recorded as DIAGNOSTICS. The primary Turkish signal is the POOLED score
+over all four sets (93 pairs, standard error ~0.05), and even that is only
+usable as a trend across many events, never as a single-candidate verdict.
+`blimp` (1340) and `turblimp` (800) are adequately powered for
+single-measurement use. Every capability field carries its own n and
+standard error so no downstream analysis can forget this. This is the only recorded family that evaluates the model's
+OUTPUT independently of the training objective: a block can lower loss
+without moving grammar accuracy at all, or the reverse, and no loss-derived
+number can tell those apart.
+
+### 5.G Serial-only labels
+
+Both computations are pinned here, because "realized gain" is the kind of
+phrase that quietly becomes three different numbers in three modules.
+
+- **segment persistence** = the COUNT OF ROUNDS carried by the segment
+  whose index is one greater than the segment in which this block
+  committed, taken from the round rows (segment index advances on commit
+  only and does not reset on rollback). Right-censored for the last
+  committed block of a tour, with the partial count recorded (§10).
+- **realized validation gain** = `val_loss` of the LAST round row of the
+  committing segment, minus `val_loss` of the FIRST round row of the next
+  segment. Positive means the chain improved across the boundary. This is
+  the same boundary-pair definition the existing campaign helper already
+  computes, so the two cannot drift apart. It is also the home of the
+  historical catalog's "long-horizon validation improvement" (§5.A),
+  recorded here once and only here. Null while the next segment does not
+  exist yet; never imputed.
+- chain-depth context at the moment of measurement.
+
+These have no counterpart in the parallel campaign and are arguably the
+most honest available measures of "was this a good thing to add".
+
+### 5.H Leakage and identity discipline
+Identity and selection fields (candidate id, hashes, seeds, chain index,
+selection reason, predicted rank, audit membership) are recorded but are
+predictor-INELIGIBLE. Raw per-step series are stored for offline rebuilds
+and are never flattened index-by-index into a feature matrix.
+
+---
+
+## 6. Measurement work that is a PRECONDITION
+
+The current serial probe emits exactly 17 telemetry keys. Measured on the
+live scale-0.5 run (300 candidate rows): of 112 predictor-eligible fields,
+28 vary, 46 are constant and 38 are permanently NULL. Everything in §5.D,
+§5.E and §5.F therefore has to be built BEFORE collection starts —
+deferring it would gut the plan.
+
+| item | today | required | cost |
+|---|---|---|---|
+| per-layer island gradient series | one aggregate RMS | per-layer series per step | NOT free: needs a patched per-step callback in our probe copy. One reduction plus one host sync per layer per step |
+| optimizer relative-distance series | absent during probes | per-step series | the optimizer exposes a `state_metrics()` accessor whose docstring warns against per-step use; measured cost is ~10 microseconds per call, roughly 6 seconds across a whole tour. Bounded, not free |
+| optimizer LR series | absent | per-step series | genuinely free: the train loop's per-step progress hook already carries the learning rate |
+| gate value series | one scalar at dock time | per-step series | one scalar read per step from the wrapper's mask |
+| step time, throughput, step-time std | `None` by design | derived from the probe's own clock | free |
+| optimizer-state bytes | never measured | read from optimizer state | free |
+| trainable-param count in the cost dict | in metadata, absent where the feature math reads it | injected | free |
+| VRAM scoping and units | one event-global peak, in bytes but declared in gigabytes | per-candidate scope (or event-scoped and MARKED so), converted | free |
+| flops/token, state bytes/token, KV growth class | absent | analytic from the spec | free |
+| activation memory | absent | peak minus parameter and optimizer bytes | free |
+| forward-only latency | absent | a few timed forward passes | seconds per candidate |
+| block input/output change, effective rank | absent | forward-only on a small activation sample | seconds per candidate |
+| anchor retention suite | absent in the serial engine | 8 fixed batches per candidate per horizon | seconds per candidate |
+| capability minimal pairs | absent in the serial engine | small sets at N125+, large sets at N400+ | ~1 s and ~10 s per candidate |
+
+All of this lives in this line's own probe copy and its copied row builder
+(§9.3), never upstream. The per-step series are the one item that is real
+work rather than a read: the existing probe has no per-step callback that
+captures them, so our copy patches its progress hook. Measured against a
+four-hour event, the entire added measurement load is on the order of ten
+to fifteen minutes of compute — which is why H6 says collect everything.
+
+---
+
+## 7. The chain context (what makes this line different from the old one)
+
+Every row must answer: **where in the chain's life was this measured?**
+
+Required per-row context, refreshed at EVERY event: chain index, event
+index, segment index, committed block count, live parameter count of the
+grown network, layer count, tokens consumed, true global step, last
+validation loss, per-block residual projection norms, gradient-health
+triple, optimizer motion, and the full seed matrix.
+
+**Known trap (verified).** In the current engine the event context is
+resolved ONCE when the recipe object is constructed, before any training
+(`run_kosu_a.py:2822` builds the recipe at session setup;
+`run_kosu_a.py:3565` resolves the context inside that constructor;
+`tournament_recipe.py:293` stores it as a value). Every event of a fresh
+run therefore reuses event-0's context, which is why the live campaign's
+rows all report `base_step=0`, `n_layers=1` and a frozen parameter count
+after six commits, and why the anchor-observation family is empty in all
+300 rows. **This line must pass a LAZY context** — an object whose lookups
+resolve at row-build time — or its own row builder must query the live
+context itself. The acceptance test is at ROW level, comparing two
+consecutive events' rows; a module-level test would pass while the pipeline
+stayed frozen.
+
+---
+
+## 8. Serial mechanics
+
+### 8.1 Growth admission
+Stall&grow only: K=3 consecutive stalled windows, ratio 0.10, with a
+healthy-gradient condition (relative floor ratio 0.01, minimum 4 windows
+per segment, 20-window no-reference grace, 2-window reference
+confirmation). No token or time gate (H1, H2).
+
+### 8.2 Commit governor
+The tour ends at 15 COMMITTED events. The engine's own counter counts
+event-log ENTRIES (attempts), not commits, so a separate governor tails the
+event log, counts entries whose outcome is `committed`, and requests a
+graceful stop at the target. The stop is read at a round boundary, so an
+in-flight campaign always finishes. The governor writes its own stop marker
+so a target-reached stop is distinguishable from a human stop.
+
+Consequence, stated rather than discovered later: because the sentinel is
+only read between rounds, a tour can collect ONE extra event's worth of
+data after its fifteenth commit. That data is kept — it was measured
+honestly and H6 says keep what was measured — and the tour row records both
+the commit count and the event count so the two are never conflated.
+
+### 8.3 Seeds
+Derived per tour AND per event, and written into every row:
+candidate-generator seed, CRN seed, corpus-shuffle seed, torch seed,
+fold-assignment seed, permutation-null seed, bootstrap seed. Never one
+shared seed.
+
+### 8.4 Corpus regions
+The base checkpoint carries the sampler position `(base_seed, epoch,
+cursor)` and the growth phase restores it mandatorily. Each tour therefore
+gets a base VARIANT whose stored cursor is advanced deterministically by
+tour index (keeping the same permutation seed, so "region" is literally
+true), with wrap into the next epoch handled explicitly against the real
+window count (~78.05M at seq 256).
+
+**Every tour reads a different region — no exceptions (H8).** A tour that
+repeated another tour's exact data would only tell us how this system
+responds to that one slice of text; it would say nothing about
+generalization, and the dataset is poorer for spending a tour on it.
+
+**Tours never read backwards into the base's own training region.** The
+base consumed roughly 178M tokens before the growth phase began, and each
+tour's cursor is advanced FORWARD from the position the base checkpoint
+stored. A tour that re-read the base's training text would measure
+memorization, not learning. This is correct by construction and is asserted
+explicitly at tour start rather than assumed.
+
+At 15 commits a tour consumes roughly 2,300-3,000 rounds, so **about four
+tours fit in one pass of the corpus.** Beyond that a tour enters a SECOND
+pass: the tiling offset and the permutation differ, so its windows are not
+the previous tours' windows — but the underlying TEXT is text earlier tours
+already trained on. That is not an identical-data replicate (H8 is not
+violated), and it is also not fresh text.
+
+The campaign is therefore planned as **at most four tours per base**, and
+the second base (§3.3, phase E-2) begins its own pass. Eight tours across
+two bases stay inside one pass each. If a base is ever pushed past four
+tours, the crossing tour index is recorded and every downstream analysis
+treats pre-crossing and post-crossing tours as different strata.
+
+Accepted confound: because every tour differs in BOTH its corpus region and
+its seed matrix, the two cannot be separated after the fact. That is a
+consequence of H8 and is accepted deliberately — the alternative spends a
+whole tour on a question nobody has asked yet. It is recorded in §16 so no
+later analysis attributes a tour difference to one of them.
+
+### 8.7 Where probe batches come from
+
+The probe uses its own corpus handle, separate from the training stream, so
+probing never consumes the training pass. But the default handle draws
+window starts uniformly over the ENTIRE corpus, and that has a drift the
+plan must not inherit: as tours consume more of the pass, an ever-larger
+share of probe text is text the model has ALREADY trained on, so the
+absolute loss level of every probe shifts systematically from the first
+tour to the last.
+
+Two pre-registered measures:
+
+1. **A fixed probe region.** All CRN batches are drawn from ONE recorded
+   window range of the corpus, identical for every event of every tour. The
+   CRN seed still varies per event and per rung, so the batches differ; what
+   no longer varies is which part of the corpus they come from. This is a
+   thin wrapper over the existing memmap corpus in this line's own code —
+   not an upstream edit.
+2. **The consumed fraction is a recorded covariate.** Each event row carries
+   how much of the corpus pass has been consumed, so the residual
+   seen-versus-unseen effect is an explicit variable rather than a hidden
+   trend.
+
+Honest limitation: the training stream is a GLOBAL permutation over the
+whole file, so a probe region cannot be made truly disjoint from training
+without changing the training corpus — which is out of scope (H10). What
+the two measures buy is that the probe text is CONSTANT across the campaign
+and the remaining effect is measured.
+
+On what memorization does and does not do to the metric, stated precisely
+rather than waved away: the drop is `base_loss - grown_loss` on IDENTICAL
+batches, so any level shift common to both arms cancels EXACTLY. What does
+not cancel is an INTERACTION — if already-memorized text leaves less
+headroom for the added capacity to exploit, the drop shrinks; if it leaves
+more, the drop grows. The direction is not obvious and is not asserted
+here. Fixing the region removes the between-event variance of this effect;
+the recorded consumed fraction is what a later analysis would regress
+against to bound whatever remains.
+
+### 8.5 Retention anchors
+The fixed-anchor suite takes the FIRST 8 batches of the base checkpoint's
+persisted validation stream definition (`FixedValStream.payload()` — an
+exact interface match, no adaptation needed). Base anchor losses are
+computed once per snapshot and cached against a fingerprint; every
+candidate is scored on the same 8 batches at every horizon it reaches.
+Anchors are MONITORING ONLY and never gate a decision.
+
+### 8.6 Batch geometry — pinned, autofit OFF
+Data collection runs on ONE pre-validated batch plan for the entire
+campaign: training at micro 64 x accum 2 (32,768 tokens per step, seq 256)
+and probes at micro-batch 128, the measured scale-1 anchor.
+
+Rationale: a collection run wants a known, unchanging geometry. The
+engine's autofit re-fits the micro/accumulation split after every commit as
+the model grows. It does hold tokens-per-step constant, so the effective
+batch would not drift — but the numerics of the accumulation order would,
+the geometry would differ between events, and a failed re-fit aborts the
+run. None of that is worth accepting in exchange for VRAM utilization we do
+not need.
+
+Two consequences that must be honoured:
+- `base_autofit` is documented as an internal test seam, not a production
+  knob. Pinning it off for this line is a deliberate, recorded deviation.
+- With autofit off there is no automatic protection as the chain deepens,
+  so the pinned plan must be validated at the DEEPEST expected point —
+  base plus 15 committed blocks plus the largest candidate probe — during
+  Phase C, BEFORE collection starts. If it does not fit, the pinned value
+  is lowered once and then frozen for the whole campaign.
+
+---
+
+## 9. Architecture
+
+### 9.1 Composition
+The line is a `LegoRecipe` implementation. The growth controller calls
+`.next()`; inside that call the entire stratified campaign runs and the
+winner spec is returned. This is a zero-edit seam: the controller does not
+know the difference between a tournament and a data factory.
+
+### 9.2 Imported unchanged
+`LiveProbeRunner` (probe), `ProbeStateGuard` (capture/restore around each
+candidate), `SharedCRNSource` (identical batches for every candidate in a
+rung), `raw_drop_ranker`, `metrics` (health, features, recovery criterion),
+`random_legos` (generator), `promotion_policy` (strata), `anchor_suite`,
+`continuation` (the cohort selector), `stall_grow_trigger`, `round_logger`,
+`recorder`, `KosuADriver`, and the evolutionai core.
+
+Deliberately NOT in this list, because they are copied instead (§9.3): the
+probe runner, the row builder, the feature registry, and the row schema
+module. The capability scorer is also copied rather than imported — it
+lives in an unrelated experiment's arm script and is not an importable
+library.
+
+Note: the tournament recipe's own halving loop is deliberately NOT used —
+its promotion is top-k only, which is precisely the shape this plan
+rejects. Its per-candidate evaluate/restore pattern is imitated.
+
+### 9.3 Copy-and-fix set (H10 exception)
+
+FOUR files are copied into this line and patched in the copy. The originals
+stay byte-identical and are still imported by their own callers.
+
+1. **The probe runner.** Its progress hook is patched to emit the §6
+   per-step series (per-layer island gradient RMS, optimizer relative
+   distance, optimizer learning rate, gate value). This is the one copy
+   that exists for a genuinely missing capability rather than a bug.
+2. **The full-feature ROW BUILDER.** Lazy context access (§7), cost-dict
+   enrichment (§6), unit correction, event-scoped VRAM marking, saturation
+   ratio read from round rows.
+3. **The FEATURE REGISTRY.** Extended with the chain-context fields and the
+   §5.D/§5.E/§5.F/§5.G families, stamped with a new registry id. Without
+   this the registry's strict allowlist silently DENIES every new field,
+   and the very signals this line exists to collect would never reach a
+   predictor matrix.
+4. **The row schema module.** Two changes. First, its row-enrichment
+   function hard-codes the feature-registry id, so it must travel with the
+   registry copy; validation itself checks only the dataset schema version
+   and therefore keeps working unchanged. Second, its label catalog still
+   carries `quality_long_horizon_validation_improvement`, sourced from a
+   post-integration field this line does not produce. That entry is
+   REPOINTED in the copy at the serial realized-gain field of §5.G — the
+   same quantity, measured on the chain instead of in a paired lane — so
+   the catalog keeps one entry for one measurement rather than a live name
+   pointing at a source that will always be null. The post-integration
+   stage constant stays in the enum (removing it would break unrelated
+   paths in the copy); only the target's source is repointed.
+
+Verified: none of these modules is imported anywhere under the core
+package, so a directory-local copy cannot collide with production wiring.
+
+### 9.4 Written fresh
+`ladder_driver` (the stratified campaign; owns no step loop),
+`chain_context` (live context provider), `probe_series` (the §6 per-step
+measurements), `cost_model` (the analytic §5.D quantities),
+`representation_probe` (block effect and effective rank),
+`capability_probe` (minimal-pair scoring against the frozen base),
+`retention_probe` (anchor wiring), `probe_region` (the bounded-window
+corpus wrapper of §8.7), `null_canary` (the zero-drop instrument block of
+§4.9c), `fresh_run_guard` (§2.5), `ledger` (append-only streams),
+`integrity` (fail-loud validators, §4.12),
+`tour_governor`, `base_variant`, `late_labels` (segment persistence and
+realized gain), `analysis_adapter`.
+
+### 9.5 The row contract (the piece that makes all the reuse work)
+
+The old protocol's validators, selectors and analyzer all speak ONE row
+shape (dataset schema version 7). The serial engine speaks a much smaller
+one. The single most important module in §9.4 is therefore the ADAPTER that
+turns one probe result into a schema-7 rich row:
+
+- top-level `N` (the horizon) and the dataset schema version;
+- the five required blocks: `candidate_genome`, `base_context`,
+  `selection_context` (all 17 fields), `observation_context`,
+  `anchor_observation`;
+- `probe.*` including `probe_status` and `steps_requested` — the analyzer
+  reads both and the continuation selector filters on `probe_status`;
+- `objective_broken`, `hard_broken`, `quarantined`, `recovery`, and the six
+  `broken.*` flags;
+- `features.*` derived by the existing pure feature code, plus the new
+  §5.D/§5.E/§5.F blocks.
+
+Once rows have this shape, five things come for free and unchanged: row
+validation, stratified promotion, the recovery criterion, the continuation
+cohort selector, and the analyzer's statistics.
+
+Two consistency rules the adapter must honour:
+- the promotion policy takes a `composite_fn`; this line passes RAW DROP as
+  that function, so `top` and `bottom` are two ends of the SAME ordering;
+- the durable key is `(chain_index, event_index, candidate_id, horizon,
+  attempt_index)`; each row is appended, flushed and fsynced BEFORE it is
+  visible in memory, so a crash costs at most the one in-flight candidate;
+  and promotion membership is always RECOMPUTED from the logged rows rather
+  than trusted from a cached plan, which is what makes resume drift-free.
+
+---
+
+## 10. Data model
+
+Append-only JSONL streams under `runs/scale1_line_store/`, each row stamped
+with schema version, registry id, source run, chain index and a hash of its
+source bytes. A resumed event re-probes and appends a new attempt rather
+than overwriting; readers take the last attempt and integrity reports any
+multi-attempt cell.
+
+| stream | one row per | carries |
+|---|---|---|
+| `candidates` | candidate x horizon | genome, raw series, derived features, all §5 families, health verdicts, anchor observation, capability scores, cost model, selection context (17 fields incl. inclusion probability), chain context |
+| `events` | growth event | trigger audit, chain context snapshot, promotion plan with full stratum membership, attrition ledger, rescue ledger, reference-lane results, winner, commit outcome |
+| `segments` | segment | rounds, validation trajectory, and the segment-persistence label for the block committed at its start. The LAST committed block of a tour has no following segment, so its label is right-CENSORED: the row carries `persistence_censored = true` and the partial observed length, and any later analysis must treat it as censored rather than as a short segment |
+| `tours` | tour | committed growths, stop reason, tokens, rollbacks, base identity, archive path and hash |
+| `extreme_horizon` | N3000 cohort member | stratum, inclusion probability, terminal metrics |
+
+Effective sample size is stamped on every shard and is computed with
+within-event candidate correlation accounted for — never as a raw row
+count.
+
+---
+
+## 11. Planning estimates (never limits — H1)
+
+Per event at pool 100, scale 1, using the measured unit cost scaled
+conservatively by 2.5x (0.57-0.71 s per candidate-step).
+
+**These figures are NOT depth-corrected.** The unit cost was measured on a
+shallow chain; by the fifteenth commit the network carries fifteen extra
+blocks, so late events cost materially more per candidate-step than early
+ones. The tour totals below therefore UNDERSTATE, and by an amount only
+phase D can measure — which is why phase D's acceptance explicitly includes
+a per-candidate-step cost measured at more than one chain depth. Under H1
+none of this is a constraint; it only means the calendar is softer than the
+table looks.
+
+| item | candidate-steps | estimate |
+|---|---|---|
+| N50 (100 candidates) | 5,000 | 0.8-1.0 h |
+| N125 (44) | 5,500 | 0.9-1.1 h |
+| N400 (14) | 5,600 | 0.9-1.1 h |
+| N1000 (6) | 6,000 | 1.0-1.2 h |
+| reference lane (2 x N50+N125+N400) | 1,150 | 0.2 h |
+| null canary (1 x N50) | 50 | negligible |
+| rescue lane at N125 (<= 10) | 1,250 | 0.2 h |
+| rescue lane at N400 (those that recover, ~4) | 1,600 | 0.3 h |
+| anchor + capability + representation probes | forward-only | ~0.2 h total |
+| **one event** | **~26,150** | **~4.1-5.2 h** |
+| segment between events | ~150 rounds, rising with depth | ~2-4 h |
+| extreme-horizon stage (4 x N3000) | 12,000 | 1.9-2.4 h, once per tour |
+| **one tour (15 commits)** | — | **~110-130 h (5-6 days)** |
+| rows per event | **~185 candidate-horizon cells**: 100 at N50 + 44 at N125 + 14 at N400 + 6 at N1000 = 164 ranking cells, plus 6 reference cells (2 candidates x 3 horizons), 1 null canary, up to 10 rescue cells at N125 and ~4 more at N400 | — |
+| rows per tour | ~2,775 + 4 extreme-horizon rows | — |
+| two tours | ~11 days, ~5,550 rows | — |
+
+Storage, derived properly rather than averaged: a row's size is dominated
+by its raw per-step series, so it scales with the horizon. At N1000 a
+candidate carries roughly 10,000 stored floats (seven scalar series plus a
+per-layer series), which is on the order of 200 KB of JSON text — not
+25 KB. The TOTAL still lands in the same place only because deep rows are
+few: per event roughly 100x500 + 44x1,250 + 14x4,000 + 6x10,000 floats
+plus the reference and rescue lanes, about 4-5 MB; per tour about 75 MB,
+plus ~4 MB of extreme-horizon rows. Two pre-registered measures keep it there:
+series are written at reduced precision (7 significant digits, which is
+already beyond the precision of a bf16 training signal), and the raw series
+stay in the candidate stream only — no stream duplicates them.
+
+Checkpoints dominate:
+~75-90 MB each; periodic snapshots are pruned only AFTER a tour is sealed
+(a sealed tour is never resumed), because the checkpoint manifest validates
+every entry's existence, containment and hash on load — so files may be
+neither deleted nor moved while a tour can still resume. Sealed tour ~1 GB.
+
+---
+
+## 12. Phases and gates
+
+| phase | content | accepted when |
+|---|---|---|
+| A | Freeze this plan as the line's protocol; create the skeleton; **pre-register the fixed reference block** (§4.9a) by recorded seed and spec hash; **pre-register the probe region** (§8.7) and the statistics of §16 | user approves |
+| B-0 | **Gate before any GPU work.** A CPU-only fixture: a two-block network, two rounds of the real growth controller with a stub recipe, capturing the live context between rounds, then one row built through the copied builder and round-tripped through the existing schema validator. Accept when the row validates AND the two rounds' rows differ in exactly the chain-context fields they should. This single fixture de-risks the row contract, the registry copy and the context-freshness trap at once, in minutes and without a GPU. **Two sampling checks ride along, also CPU-only:** a toy-universe frequency test that runs every seeded draw thousands of times over a universe of ten to twenty items and asserts the empirical inclusion frequency matches the recorded probability for each lane of §4.11 — validated against an independently written oracle, not against the same code path, so the test cannot pass by agreeing with itself; and a synthetic `attempt_index` collision test that replays an interrupted event and asserts the ledger keys do not collide and the reader takes the last attempt | fixture green |
+| B | Implement §6 measurements + §9.3 copies + §9.4 modules, with tests: an adapted row passes the existing schema-7 validator unchanged and carries `probe.probe_status` / `probe.steps_requested` / top-level `N`; strata quotas match the pre-registered table; lane attrition is ledgered; rescue continuation obeys the four-part criterion; inclusion probabilities recorded; the registry extension admits every new field; ROW-level context freshness (two consecutive events differ); anchor fingerprint round-trips; capability scoring reproduces the existing harness's numbers on a known checkpoint; analytic cost model matches a hand-computed FLOP count for two known block types; base variant yields distinct corpus positions with byte-identical weights; the governor stops exactly at 15 commits and never mid-round; promotion membership recomputed from logged rows reproduces the original plan after a simulated crash; **the null canary reads zero** on a synthetic fixture; **the shortfall rule never reallocates** across strata; **the effective-sample-size estimator of §16 reproduces a hand-computed value** on a synthetic clustered fixture | scoped suite green |
+| C | Dry run at tiny horizons: one full event lands all five stream kinds; every horizon executes — under H1 the only legitimate reason a rung does not run is an empty eligible pool, and that must appear as an explicit shortfall (§4.11); every §5.D/§5.E/§5.F field is populated and non-degenerate; features re-derive offline byte-identically; **pinned batch validated at the deepest expected chain point** (§8.6). The deep artifact is CONSTRUCTED, not waited for: fifteen generator-drawn blocks at the upper end of the parameter budget are docked onto the base WITHOUT training, purely to occupy memory, and the largest candidate probe plus the extreme-horizon and rescue probe shapes are then run against it. This is a memory measurement, not a training run, so it costs minutes and needs no tour to have happened; kill/resume drill on a copy of the existing half-cohort directory | checklist signed |
+| D | Soak: at least 2 natural growth fires at scale 1; per-candidate-step cost measured AT TWO OR MORE CHAIN DEPTHS so the depth correction of §11 is quantified; unbiased-cohort census matches the pre-registered quotas; segment-persistence label produced for at least one committed block; partial-tour path exercised; reference-block invariance checked; effective sample size computed with within-event correlation; raw versus depth-normalized cross-depth calibration compared | soak report |
+| E-1 | Up to FOUR tours on base A accumulate (§8.4 pass cap); weekly report includes cohort census, effective-n, capability trajectory and pass-boundary tracking | running |
+| E-2 | Train a SECOND base with independent seeds; collect its tours; report which findings survive the base change | approved separately |
+| F | (separate plan) choose prediction targets from the recorded catalog and fit; admission requires beating nuisance-only and loss-only baselines under grouped folds and permutation nulls | out of scope here |
+
+---
+
+## 13. Decisions (all answered — 2026-08-24)
+
+| # | decision | resolution |
+|---|---|---|
+| Q1 | candidate pool per event | **100**, quotas 24/12/8 -> 6/4/4 -> **2/2/2** (N1000 raised above the historical 1/1/1, §4.3); revisit only if confidence intervals fail to stabilize |
+| Q2 | commit target per tour | **15** — depth is itself a variable worth buying |
+| Q3 | base provenance | **one shared base now; a SECOND base trained later** to break base bias (phase E-2) |
+| Q4 | corpus regions | **every tour a different region.** The identical-data replicate is REJECTED: it measures the response to one dataset, not generalization (H8) |
+| Q5 | extreme-horizon stage | once per tour, as an extra RUNG of one seeded-random event, before that event's commit; 4 members, one per stratum (§4.6) |
+| Q6 | §6 measurements | PRECONDITION, built before collection starts |
+| Q7 | growth-versus-no-growth control arm | **REJECTED (H7).** Correct growth adds capacity and must improve; the question is WHICH block, not whether. No paired control lane |
+| Q8 | batch regime | **pinned, autofit OFF** (§8.6); validated at the deepest chain point in phase C |
+| Q9 | ladder ordering | full ladder, THEN commit (§4.8) |
+| Q10 | rescue lane | **KEPT** — the only source of shock-then-recover labels |
+| Q11 | reference lane | **KEPT** — fixed reference block (pre-registered at Phase A) + previous winner **re-instantiated with fresh weights** + the null canary, every event (§4.9) |
+| Q12 | extended cost / mechanism metrics (§5.D, §5.E) | **ADDED** — nearly all analytic or forward-only |
+| Q13 | capability evaluation (§5.F) | **ADDED** — small sets at N125+, large sets at N400+ |
+| Q14 | is capability a prediction target? | **Recorded as a label; target selection deferred.** No target is committed anywhere in this plan (§5) — capability is simply one of the few signals that judges the model's output independently of the training objective |
+| Q15 | energy measurement | **REJECTED** — noisy and contaminated by other processes |
+
+---
+
+## 14. Multi-model review record (2026-08-24)
+
+An independent three-model council (two rounds plus a judge round)
+reviewed the transplant questions; transcript under the ai-team run
+`20260824-001058-council-822`.
+
+**Accepted:** full ladder before commit; pool 100 with the stated quotas (N1000 later raised to 2/2/2, §4.3);
+retirement of the birth lane; a mandatory reference block plus prior-winner
+re-probe with depth-normalized drop kept audit-only; effective sample size
+computed with within-event correlation; and verification that the reference
+block is itself invariant before it is trusted as a ruler.
+
+**Not accepted (recorded dissent, confirmed by the user):** the council also
+voted to drop the quarantine rescue lane together with the birth lane. The
+two are not alike. The birth lane degenerates because it samples the same
+population as the blind draw; the rescue lane samples a DIFFERENT
+population — candidates that were shocked and recovered — which no other
+lane reaches, at a cost of a capped handful of probes per event.
+
+## 15. Source audit record (2026-08-24)
+
+An independent read-only source audit (ai-team scout
+`20260824-001119-2076073-c72eec`, verdict PASS) mapped every old-protocol
+capability to its file and line and classified it REUSE or REWRITE.
+
+Confirmed reusable without a GPU (no torch, no evolutionai import):
+`promotion_policy`, `campaign_schema`, `continuation`, `metrics`,
+`feature_registry`, `predictor_dataset`, `candidate_mix`, and the
+analyzer's statistics. `anchor_suite`'s plan/score/delta math is pure; only
+its cache does I/O. `random_legos` DOES import evolutionai — expected, since
+it must build blocks to count parameters.
+
+Confirmed REWRITE: the old ladder driver, the GPU/IO runners, and — most
+importantly — the row adapter (§9.5).
+
+It verified independently that the serial probe emits exactly 17 telemetry
+keys and that `attached_loss_source`, the whole `cost` block,
+`island_layer_grad_rms_series`, `xz_rel_dist_series` and `gate_value_series`
+are ABSENT — matching §6. It also found two row-shape requirements this plan
+had missed: the analyzer reads `probe.steps_requested` and
+`probe.probe_status`, and the continuation selector filters on
+`probe_status` and a top-level `N`. Both are now in §9.5.
+
+Not verified by that audit, and therefore still open: runtime GPU
+behaviour, actual resume, and end-to-end compatibility. Those are exactly
+what Phases C and D exist to establish.
+
+---
+
+## 16. Pre-registered statistics and accepted limitations
+
+### 16.1 Statistics fixed before any data exists
+
+A protocol that names a statistic without defining it is not
+pre-registered. These are fixed now:
+
+- **The estimand and the per-lane probability semantics** are pinned in
+  §4.11 and are a precondition for everything below.
+- **Which lane may carry a population claim.** Only the
+  `outcome_blind_random` lane. The `top` and `bottom` strata are PURPOSIVE
+  case-control arms: they were selected precisely BECAUSE of their measured
+  outcome, so no weighting scheme recovers a population estimand from them.
+  They are legitimate for conditional and discriminative modelling — "given
+  a block that looks like this, what happens at depth" — and illegitimate
+  for any statement of the form "blocks in general do X". The reference,
+  rescue and null lanes are likewise non-representative by construction.
+  Every reported quantity names the lane it came from.
+- **Effective sample size.** Computed on the unbiased lane, in the
+  design-effect (Kish) form,
+  `ESS = n / (1 + (m_bar - 1) * ICC)`, where the cluster is the EVENT and
+  `m_bar` is the mean number of rows per event; the intra-cluster
+  correlation is estimated from a one-way random-effects decomposition of
+  the label in question. The same quantity is reported a second time with
+  the cluster set to the TOUR. Both numbers appear on every shard and in
+  every report; the raw row count is never presented as a sample size.
+- **Tie-break.** Equal raw drops are broken by the candidate's position in
+  the generation order, which is itself a pure function of the recorded
+  generator seed. The existing ranker is already stable in exactly this
+  way; the plan states it so nobody replaces it with an unstable sort.
+- **Shortfall.** Quotas are caps; an under-filled stratum takes its whole
+  eligible pool, records `stratum_shortfall`, and never borrows from
+  another stratum (§4.3).
+- **Data sufficiency.** Before any transfer claim across horizons is
+  evaluated in a later phase, the unbiased cohort must contain at least
+  120 paired (N125, N400) observations and at least 40 paired
+  (N400, N1000) observations, counted in ESS rather than rows. Until then
+  the correct report is "not yet measurable", not a weak point estimate.
+  Under the quotas of §4.3 that is roughly 3 tours for the first and
+  roughly 4 for the second.
+
+### 16.2 Limitations accepted deliberately
+
+These are real, they are not fixable within this design, and writing them
+down now is the point — so that a future reader finds them stated rather
+than discovers them.
+
+1. **The chain is endogenous.** Each event's winner is the top of one noisy
+   ladder, and every later event is conditioned on that choice. A tour is
+   therefore ONE trajectory of a stochastic policy, not a sample from the
+   space of chains. This is why the tour — not the row — is the unit of
+   independence, and why the ESS above clusters at both levels. Policy
+   variance can be bounded, but only across tours: comparing tours at equal
+   depth is the only handle we have on it, and with a handful of tours that
+   handle is coarse.
+2. **Region and seed are confounded across tours.** Every tour differs in
+   both, by design (H8), so a difference between tours cannot be attributed
+   to one of them. Accepted; the alternative spends a tour answering a
+   question nobody has asked.
+3. **The deep tail stays thin.** Even at 2/2/2, an event yields two
+   unbiased N1000 observations and a tour yields one extreme-horizon cohort.
+   Extreme-horizon transfer will rest on tens of observations, not
+   hundreds, for a long time. §16.1's sufficiency thresholds exist so this
+   is reported honestly instead of over-claimed.
+4. **Base generalization will be shown with two bases, not many.** The
+   second base (phase E-2) can show that a finding is not an artifact of
+   ONE starting point. It cannot establish that a finding holds across
+   bases in general. n=2 is a structural limit of the compute available,
+   not an oversight.
+5. **Probe text overlaps training text.** The training stream permutes the
+   whole corpus, so a probe region cannot be made disjoint without changing
+   the training corpus (§8.7). Fixing the region and recording the consumed
+   fraction turns the residual into a measured covariate rather than a
+   hidden trend.
+6. **Public capability sets may be contaminated.** `blimp` is a published
+   dataset and the corpus is web text, so some of its sentences may appear
+   in training. This inflates ABSOLUTE accuracy; it does not
+   straightforwardly bias the base-versus-candidate DELTA, which is what
+   this line records. Stated as an interpretation caveat on absolute
+   capability numbers, not treated as a blocker.
+7. **A registry extension mid-campaign splits the schema.** If a field must
+   be added after collection starts, it gets a NEW registry id and rows
+   carry the id they were written under. Old rows are never back-filled.
+   Analyses either restrict to one id or use the intersection of fields,
+   and say which.
+
+## 17. Review triage
+
+### 17.1 First line-by-line review
+
+Sixteen points; ten changed the document.
+
+**Adopted, with spec changes:** prior-winner re-probe semantics (§4.9b);
+extreme-horizon stage timing (§4.6); rollback data semantics and the loop
+guard (§4.10); the stratum shortfall rule (§4.3); end-of-tour censoring
+(§10); probe-region drift (§8.7); the null canary (§4.9c); the
+deepest-point validation covering the deep probe shapes (phase C); the
+effective-sample-size estimator (§16.1); capability set power (§5.F);
+reference-block selection as pre-registration (§4.9a); tie-break
+documentation (§16.1); the N1000 quota raised to 2/2/2 (§4.3); the base
+region ordering assertion (§8.4); and the storage derivation, which was
+right in total but wrong in its per-row reasoning (§11).
+
+**Recorded as limitations rather than fixed:** chain endogeneity, the
+region/seed confound, deep-tail thinness, and n=2 base generalization
+(§16.2).
+
+**Not adopted:** a periodic job to diff this line's copied files against
+their upstream originals — the originals are on the do-not-touch list of
+frozen trees, so a scheduled diff is ceremony around an event that is not
+expected; it is a phase-E checklist line instead. **Reframed:** the
+eval-contamination scan — the recorded quantity is a delta against the
+frozen base and contamination moves both arms, so it is written as a
+caveat on ABSOLUTE capability numbers (§16.2.6) rather than a scan job.
+
+### 17.2 Cross-analysis: adversarial council + two independent audits
+
+Three parallel reviews were run against this document: an adversarial
+three-model council instructed to find what is still wrong, a fact-check
+audit of every code-referencing claim, and an implementation-feasibility
+audit of every module the plan proposes to build.
+
+**Fact-check result: all twenty code-referencing claims CONFIRMED**
+against the repository, including the parameter count, the corpus
+composition, the mandatory sampler-state restore, the manifest's per-entry
+validation, the entries-not-commits stop condition, the once-per-run
+context resolution, the schema version and target count, the strata
+constants, the recovery criterion, and the minimal-pair set sizes. Two
+narrative numbers were corrected as a result: the round-time range (the
+distribution is skewed — median ~13 s, mean ~24 s — so a single range was
+misleading) and the probe unit cost (it is DERIVED from event wall-clock
+rather than logged, and the plan now says so).
+
+**Feasibility result: all twelve proposed modules BUILDABLE** with no edit
+to any existing module. Four findings changed the plan: the per-step series
+are NOT free and need a patched probe copy (§6, §9.3 — the copy set grew
+from two files to four, because the row-enrichment function hard-codes the
+registry id and must travel with the registry); the null canary cannot be a
+zero-layer block and its exact construction is now pinned (§4.9c); the
+capability scorer that scores a LIVE network already exists in an earlier
+experiment and is the one to copy (§5.F); and a fail-loud raise inside the
+recipe would be swallowed by the controller and converted into a rollback,
+so the halt path now writes its marker and touches the sentinel BEFORE
+raising (§4.12). The audit also named the single highest-risk item — the
+schema-7 row builder, whose chain context is scattered across several live
+objects — and the cheapest experiment that settles it, which is now the
+phase B-0 gate.
+
+**Council findings adopted:** the winner rule contradicted the
+extreme-horizon stage, because that stage deliberately contains
+bottom-stratum members and would have been "the deepest completed horizon"
+(§4.8 now names the ranking rungs explicitly, and §4.6 is data-only); the
+N3000 stage's semantics were undefined between a fresh probe and a resumed
+one (§4.6 now pins the fresh probe and states why the original design's
+resume path is not taken); pool-level shortfall had no protocol (§4.3);
+diversity-cap displacement was a silent drop (§4.7); the deep-artifact
+memory check had no construction method (phase C); the single-pass claim
+and the epoch-wrap claim disagreed (§8.4 now caps at four tours per base);
+population inference was not restricted to the unbiased lane (§16.1); the
+memorization-cancellation argument was hand-waved (§8.7 now separates the
+level shift, which cancels exactly, from the interaction, which does not);
+and the cost table was not depth-corrected (§11).
+
+**Council findings not adopted:** the recommendation to define the
+extreme-horizon stage as a resume from the N1000 checkpoint. It is coherent
+and it is what the original parallel campaign did, but it would make N3000
+the only horizon in this ladder not measured as an independent probe from
+the base, and it would introduce a dependency on exact restoration of probe
+optimizer, RNG and data-order state — a partial restore looks correct while
+silently being a different run. The cost saving that motivated it does not
+apply under H1. Recorded here so the alternative is visible.
+
+A separate review also caught a REGRESSION introduced by an earlier
+rewrite: the fail-loud post-event validation had been dropped from the
+document entirely. It is restored as §4.12.
+
+### 17.3 Readiness round
+
+A closing round asked one question — is this ready to implement? — with new
+design proposals ruled out of scope. Both reviews returned NO-GO, and both
+were right; six defects are now fixed:
+
+1. The reuse map listed the row schema module as imported unchanged while
+   the copy set required it copied — one module under two conflicting
+   instructions, and the same conflict for the capability scorer.
+2. The claim that "the engine refuses to start in a dirty directory" was
+   mis-attributed: that check lives in the previous campaign's LAUNCHER,
+   not in the engine. This line must build its own, and now does (§2.5).
+3. "Realized validation gain" was named but never computed; the label
+   module could not have been written without inventing policy. Both serial
+   labels are now pinned to exact row-level definitions (§5.G).
+4. The schema copy would have carried a label whose source field this line
+   never produces. The copy now repoints it at the serial measurement.
+5. The pre-registered quotas deviate from the historical helper's numbers
+   and the plan never said how the deviation reaches the code. It does not:
+   the strata budget is a call argument, so the helper is simply unused.
+6. `inclusion_probability` was recorded for every lane without saying what
+   it was a probability OF, and no estimand was declared — so a downstream
+   weighted estimator could have treated a purposive case-control arm as a
+   probability sample. The estimand is now declared and the field pinned
+   per lane, with deterministic lanes carrying null rather than 1.0 and
+   staged promotions carrying the cumulative product (§4.11). The B-0 gate
+   gained a toy-universe frequency test against an independently written
+   oracle, plus a resume-collision test.
+
+Both reviews independently re-verified the anchor numbers, the corpus
+manifest, the minimal-pair counts, the schema's required blocks and
+selection fields, and the pass-cap arithmetic, and found no drift.
+
+---
+
+## Appendix A — verified engine facts this plan depends on
+
+- Ladder tuple semantics in the existing recipe are `(keep-AFTER-rung,
+  steps-AT-rung)`, and the first tuple's keep value also sets the starting
+  cohort. This line does not use that loop (§9.2); the fact is recorded so
+  nobody reintroduces it by accident.
+- Probe telemetry keys produced today: construct_error, identity_pass,
+  gate_delta (scalar), crn base/grown/delta series, island grad RMS series,
+  steps / steps_completed / steps_run, base_loss, attached_loss,
+  island_param_count, island_grad_alive_ratio, max_loss_spike, and two
+  optimizer island-warmup flags. Everything else in §6 is ABSENT.
+- The probe uses a SEPARATE corpus handle, so probing does not consume the
+  training pass.
+- The post-commit batch re-fit holds tokens-per-step constant and changes
+  only the micro/accumulation split; this line pins the split anyway
+  (§8.6).
+- Recorder append mode is selected when the recorder object is constructed,
+  i.e. per event; no import-order ceremony is needed.
+- The checkpoint manifest validates hash chain, relative-path containment,
+  file existence and payload hash for EVERY entry on load.
+- The run status file is stale mid-run and must not be used for monitoring;
+  the round and event logs are authoritative.
+- The corpus is bilingual: `en` = fineweb_edu, `tr` = turkish-corpus,
+  19.98B train tokens, vocab 26,112.
+
+## Appendix B — label semantics
+
+- `raw_drops_per_rung[i]` = median(base - grown) over the trailing
+  max(1, len//3) window at horizon i; POSITIVE means the candidate
+  improved; None is unmeasurable and ranks last.
+- Survival at a horizon = health-clean AND a measurable drop.
+- Anchor delta = candidate loss - base loss on the fixed 8 batches;
+  POSITIVE means worse than the base; worst delta is the single worst
+  anchor; improved fraction is the share of anchors helped.
+- Capability score = length-normalized log-probability preference over a
+  minimal pair; each set reports its own chance baseline, and a flat line
+  means "this test does not resolve at this scale yet", never "the model is
+  not learning".
+- Segment id advances on commit only and does not reset on rollback, so the
+  segment-persistence label and the realized-gain join are durable.
