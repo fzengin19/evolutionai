@@ -1082,6 +1082,15 @@ def main(argv: list[str] | None = None) -> int:
     # rule can be designed from REAL data. The campaign SPEC does NOT
     # depend on this; it is preserved verbatim.
     def _shadow_metrics() -> dict[str, Any]:
+        import math as _math
+
+        def _safe_float(value: Any) -> float | None:
+            try:
+                out = float(value)
+            except (TypeError, ValueError):
+                return None
+            return out if _math.isfinite(out) else None
+
         from evolutionai.training.loop import per_block_grad_rms
 
         session = getattr(holder.get("driver"), "_session", None)
@@ -1094,11 +1103,38 @@ def main(argv: list[str] | None = None) -> int:
             proj = getattr(blk, "residual_proj", None)
             if proj is not None:
                 proj_norms[str(idx)] = float(proj.weight.norm())
-        return {
+        out: dict[str, Any] = {
             "grad_rms_per_block": rms,
             "block_param_counts": counts,
             "residual_proj_norms": proj_norms,
         }
+        # `[2026-08-23 loss-free learning proof]` The schedule-free
+        # optimizer's OWN motion metric (plan F0-5): ``xz_rel_dist =
+        # ||x-z||/||x||`` between the averaged iterate and the fast
+        # iterate. This is the loss-independent "is the model still
+        # MOVING" signal -- small-and-flat means optimisation has
+        # stopped, regardless of what val_loss does. Read defensively:
+        # any shape mismatch returns Nones rather than breaking rounds.
+        try:
+            optim_obj = getattr(session, "optimizer", None)
+            sm = getattr(optim_obj, "state_metrics", None)
+            if callable(sm):
+                metrics = sm()
+                out["opt_xz_rel_dist"] = _safe_float(
+                    metrics.get("xz_rel_dist")
+                )
+                out["opt_params_tracked"] = _safe_float(
+                    metrics.get("params_tracked")
+                )
+                out["opt_current_lr"] = _safe_float(
+                    metrics.get("current_lr")
+                )
+            else:
+                out["opt_xz_rel_dist"] = None
+        except Exception as exc:  # noqa: BLE001 -- telemetry must not break rounds
+            out["opt_xz_rel_dist"] = None
+            out["opt_shadow_error"] = repr(exc)[:120]
+        return out
 
     from run_kosu_a import KosuADriver
 
