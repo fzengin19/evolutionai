@@ -114,7 +114,20 @@ class TournamentRecorder:
         self._path = self.out_dir / f"tournament_event_{int(self.event_index):04d}.jsonl"
         # Open in append mode; truncate-any-previous so re-runs
         # produce a clean record for the same event_index.
-        self._handle = self._path.open("w", encoding="utf-8")
+        # `[2026-08-23 diagnostics]` EVOLUTIONAI_KEEP_TOURNAMENT_ROWS=1
+        # switches to APPEND + per-row attempt stamps so repeated
+        # in-place retries of the same event_index cannot erase each
+        # other's evidence (a retry loop was exactly where the v9
+        # campaign's per-candidate death reasons vanished). Default
+        # behaviour stays byte-identical.
+        import os as _os
+
+        self._keep_rows = _os.environ.get(
+            "EVOLUTIONAI_KEEP_TOURNAMENT_ROWS", ""
+        ) == "1"
+        self._handle = self._path.open(
+            "a" if self._keep_rows else "w", encoding="utf-8"
+        )
 
     @property
     def path(self) -> Path:
@@ -143,6 +156,11 @@ class TournamentRecorder:
             "row_kind": "candidate",
             "candidate_idx": int(candidate_idx),
             "candidate_id": str(candidate_id),
+            **(
+                {"attempt_started": float(self.wall_clock_start)}
+                if self._keep_rows
+                else {}
+            ),
             "spec": _serialise_spec(spec),
             "raw_drops_per_rung": _json_safe(raw_drops_per_rung),
             "loss_drop_vs_base_last_window": _safe_float(
