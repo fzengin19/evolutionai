@@ -24,8 +24,13 @@ LINE_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = LINE_ROOT.parents[2]
 EXPERIMENTS_ROOT = REPO_ROOT / "experiments"
 
-#: The only non-stdlib top-level package the line may import.
-ALLOWED_EXTERNAL_ROOTS = frozenset({"evolutionai"})
+#: The only non-stdlib top-level packages the line may import.
+#:
+#: `torch` and `numpy` are on this list because the `evolutionai` library
+#: already requires both -- the network is torch and the corpus is a numpy
+#: memmap -- so importing them adds no dependency a collection run could fail
+#: on. Anything beyond these three would.
+ALLOWED_EXTERNAL_ROOTS = frozenset({"evolutionai", "torch", "numpy"})
 
 #: Packages the test tree may additionally import: pytest, torch (through
 #: `importorskip`), numpy, and the line's own two package names.
@@ -73,9 +78,9 @@ def test_no_module_of_this_line_imports_another_experiment():
 def test_the_runtime_package_imports_nothing_but_the_library():
     """H10: the line depends on `evolutionai` and on nothing else.
 
-    Stdlib imports are fine; a third-party package is not, because it would be
-    a dependency the collection run could fail on that the library itself does
-    not already carry.
+    Stdlib imports are fine, and so are the two packages the library itself
+    already requires. Anything else is not, because it would be a dependency
+    the collection run could fail on that the library does not already carry.
     """
     import sys
 
