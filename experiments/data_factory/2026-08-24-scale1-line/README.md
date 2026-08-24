@@ -7,12 +7,17 @@ about each one. Choosing the winner is a by-product.
 
 - `protocol.md` — the frozen protocol (the plan, as of Phase A).
 - `preregistration.md` — everything fixed before the first probe.
-- `review/` — the audit trail: the reviews of the superseded plan and the
-  inventory of what that plan had lost.
 - `code/` — the line's modules (Phase B).
 - `tests/` — its tests, including the B-0 gate.
 - `results/` — small, size-bounded QA outputs only. The ledger lives
   outside git, under `runs/scale1_line_store/`.
+
+Every file in this directory is English by rule, and nothing here is named
+after a prior run, a version number, or a legacy driver. The reviews that
+led to this protocol are records of the SUPERSEDED plan, not of this line;
+they sit beside it in `../2026-08-23-superseded-plan-reviews/`, and the
+findings that survived are folded into `protocol.md` sections 14, 15
+and 17.
 
 The line is isolated by construction: it imports existing modules read-only,
 patches only its own copies of the few files that need changes, writes run

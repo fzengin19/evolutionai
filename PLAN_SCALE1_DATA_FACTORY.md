@@ -30,7 +30,7 @@
 | H8 | **No identical-data replicate runs.** A byte-identical repeat measures the system's response to one particular dataset, not its generalization. Every tour reads a different region of the corpus — literally so within one pass, which is why a base is capped at four tours (§8.4). |
 | H9 | **Fixed batch geometry, autofit off.** Data collection runs on one pinned, pre-validated batch plan for the whole campaign (§8.6). |
 | H10 | ZERO edits to existing modules. Reuse by import; where a fix is needed, COPY the file into this line's directory and patch the copy (§9.3). Originals stay byte-identical. |
-| H11 | English only in every file of this line. No version-suffix or lineage naming. |
+| H11 | **English only in every file of this line, and nothing named after a prior run, a version number, or a legacy driver.** This governs everything the line CREATES: its directories, modules, symbols, run directories, ledger fields and prose. It does not govern CITATIONS: an existing module, class or file this line imports is referred to by its real name, because a reference is not a name we chose. |
 | H12 | Nothing launches without explicit per-phase approval. |
 
 Every cost figure in §11 is a PLANNING ESTIMATE. None of them is a limit.
