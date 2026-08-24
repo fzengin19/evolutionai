@@ -1,0 +1,232 @@
+"""Cost and serving-shape quantities computed ANALYTICALLY from the spec.
+
+Protocol section 5.D. Two things make this family worth its own module:
+
+* `flops_per_token` needs no measurement, which makes it the ONLY cost signal
+  available at PROPOSAL stage -- before a single step is spent on a candidate.
+* `state_bytes_per_token` and `kv_growth_class` are the difference between a
+  constant-state block and one whose state grows linearly with context. The
+  generator mixes softmax attention with mamba-family, gated-delta, sparse and
+  differential variants, and at serving time that difference is enormous.
+  Today it is invisible in our data; a block that lowers loss while making
+  inference cost grow with context looks identical to one that does not.
+
+Every number here is a MODEL, not a measurement, and it says so: the counts
+are leading-order and ignore norms, biases and elementwise work. They are
+comparable ACROSS candidates, which is what they are for. Measured throughput
+is recorded separately and never replaced by these.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+from enum import Enum
+
+#: Bytes per stored element at serving precision. bf16 is what this project
+#: trains and serves at; stated here so the arithmetic is auditable.
+BYTES_PER_ELEMENT = 2
+
+
+class KVGrowthClass(str, Enum):
+    """How a block's per-sequence state scales with context length."""
+
+    #: State is bounded by the block's own size: mamba-family, gated delta.
+    CONSTANT = "constant"
+    #: State grows with every token: any block keeping a key/value cache.
+    LINEAR_IN_CONTEXT = "linear_in_context"
+    #: Sub-linear, e.g. a block attending to a fixed-size window or a sparse
+    #: subset. Recorded distinctly rather than rounded to one of the others.
+    SUBLINEAR_IN_CONTEXT = "sublinear_in_context"
+
+
+#: Which attention family each registered kind belongs to, for cost purposes.
+#: Kinds are cited by their real registry names -- a citation is not a name
+#: this line chose (protocol H11).
+_KV_GROWTH_BY_ATTENTION: dict[str, KVGrowthClass] = {
+    "softmax": KVGrowthClass.LINEAR_IN_CONTEXT,
+    "relu2": KVGrowthClass.LINEAR_IN_CONTEXT,
+    "sigmoid": KVGrowthClass.LINEAR_IN_CONTEXT,
+    "differential": KVGrowthClass.LINEAR_IN_CONTEXT,
+    "sparse": KVGrowthClass.SUBLINEAR_IN_CONTEXT,
+    "mamba": KVGrowthClass.CONSTANT,
+    "mamba2": KVGrowthClass.CONSTANT,
+    "mamba3": KVGrowthClass.CONSTANT,
+    "mamba3_mimo": KVGrowthClass.CONSTANT,
+    "gdn": KVGrowthClass.CONSTANT,
+    "kda": KVGrowthClass.CONSTANT,
+}
+
+#: Differential attention runs two attention maps and subtracts them, so its
+#: quadratic term and its cache are both doubled.
+_ATTENTION_MAP_MULTIPLIER: dict[str, float] = {"differential": 2.0}
+
+#: Sparse attention attends to a fraction of the context. The fraction is a
+#: MODELLING ASSUMPTION, recorded as such: it makes sparse blocks comparable
+#: to dense ones without claiming to be their measured cost.
+SPARSE_ATTENDED_FRACTION = 0.25
+
+#: Gated FFN families compute two projections into the hidden width before
+#: combining them, so their first matmul is twice a vanilla FFN's.
+_GATED_FFN_KINDS = frozenset({"swiglu", "geglu"})
+
+
+@dataclass(frozen=True)
+class CostModel:
+    """The analytic cost family of one candidate block."""
+
+    flops_per_token: float
+    attention_flops_per_token: float
+    ffn_flops_per_token: float
+    state_bytes_per_token: int
+    kv_growth_class: str
+    parameter_bytes: int
+    model_is_analytic: bool = True
+
+    def as_row_block(self) -> dict[str, object]:
+        return asdict(self)
+
+
+def kv_growth_class(attention_kind: str) -> KVGrowthClass:
+    """Classify an attention kind. Unknown kinds raise rather than default.
+
+    Defaulting an unrecognised kind to `constant` would understate the serving
+    cost of exactly the blocks we know least about.
+    """
+    try:
+        return _KV_GROWTH_BY_ATTENTION[str(attention_kind)]
+    except KeyError as exc:
+        raise ValueError(
+            f"unknown attention kind {attention_kind!r}; add it to the cost "
+            "model deliberately rather than letting it default"
+        ) from exc
+
+
+def attention_flops_per_token(
+    *,
+    attention_kind: str,
+    dim: int,
+    n_heads: int,
+    head_dim: int,
+    seq_len: int,
+) -> float:
+    """Leading-order forward FLOPs per token for one attention layer.
+
+    Two terms: the projections, which are linear in the token, and the
+    attention map itself, which is linear in the SEQUENCE for each token --
+    i.e. quadratic per sequence. A constant-state family has no map term; its
+    recurrence is folded into the projection term as a linear pass.
+    """
+    inner = int(n_heads) * int(head_dim)
+    # q, k, v and the output projection: four dim x inner matmuls, 2 FLOPs
+    # each (one multiply, one add).
+    projection = 4.0 * 2.0 * int(dim) * inner
+
+    growth = kv_growth_class(attention_kind)
+    if growth is KVGrowthClass.CONSTANT:
+        # A recurrent scan touches its state once per token. The state is the
+        # inner width, so the term is linear rather than sequence-dependent.
+        return projection + 2.0 * inner
+
+    attended = float(seq_len)
+    if growth is KVGrowthClass.SUBLINEAR_IN_CONTEXT:
+        attended *= SPARSE_ATTENDED_FRACTION
+    # Scores and the value-weighted sum: two inner x attended matmuls.
+    mapped = 2.0 * 2.0 * inner * attended
+    mapped *= _ATTENTION_MAP_MULTIPLIER.get(str(attention_kind), 1.0)
+    return projection + mapped
+
+
+def ffn_flops_per_token(*, ffn_kind: str, dim: int, hidden_mult: float) -> float:
+    """Leading-order forward FLOPs per token for one feed-forward layer."""
+    hidden = float(dim) * float(hidden_mult)
+    projections = 3.0 if str(ffn_kind) in _GATED_FFN_KINDS else 2.0
+    return projections * 2.0 * float(dim) * hidden
+
+
+def state_bytes_per_token(
+    *,
+    attention_kind: str,
+    n_heads: int,
+    head_dim: int,
+    depth: int,
+) -> int:
+    """Serving state added per token of context, in bytes.
+
+    A constant-state block adds NOTHING per token -- its state is bounded by
+    its own size -- so this is zero for the mamba family and for gated delta.
+    A cached block stores a key and a value per layer per token.
+    """
+    if kv_growth_class(attention_kind) is KVGrowthClass.CONSTANT:
+        return 0
+    inner = int(n_heads) * int(head_dim)
+    per_layer = 2 * inner * BYTES_PER_ELEMENT
+    per_layer *= int(_ATTENTION_MAP_MULTIPLIER.get(str(attention_kind), 1.0))
+    if kv_growth_class(attention_kind) is KVGrowthClass.SUBLINEAR_IN_CONTEXT:
+        per_layer = int(per_layer * SPARSE_ATTENDED_FRACTION)
+    return per_layer * int(depth)
+
+
+def build(
+    *,
+    attention_kind: str,
+    ffn_kind: str,
+    dim: int,
+    n_heads: int,
+    head_dim: int,
+    ffn_hidden_mult: float,
+    depth: int,
+    seq_len: int,
+    trainable_params: int,
+) -> CostModel:
+    """The whole analytic family for one candidate spec.
+
+    Available at PROPOSAL stage: everything here comes from the spec, so a
+    candidate can be costed before it is probed.
+    """
+    per_layer_attention = attention_flops_per_token(
+        attention_kind=attention_kind,
+        dim=dim,
+        n_heads=n_heads,
+        head_dim=head_dim,
+        seq_len=seq_len,
+    )
+    per_layer_ffn = ffn_flops_per_token(
+        ffn_kind=ffn_kind, dim=dim, hidden_mult=ffn_hidden_mult
+    )
+    attention_total = per_layer_attention * int(depth)
+    ffn_total = per_layer_ffn * int(depth)
+    return CostModel(
+        flops_per_token=attention_total + ffn_total,
+        attention_flops_per_token=attention_total,
+        ffn_flops_per_token=ffn_total,
+        state_bytes_per_token=state_bytes_per_token(
+            attention_kind=attention_kind,
+            n_heads=n_heads,
+            head_dim=head_dim,
+            depth=depth,
+        ),
+        kv_growth_class=kv_growth_class(attention_kind).value,
+        parameter_bytes=int(trainable_params) * BYTES_PER_ELEMENT,
+    )
+
+
+def decompose_memory(
+    *, peak_reserved_bytes: int, parameter_bytes: int, optimizer_state_bytes: int
+) -> dict[str, int]:
+    """Split one opaque peak into the three things it is made of.
+
+    Activation bytes are what is LEFT after parameters and optimizer state,
+    which is the only way to get at them without instrumenting every layer.
+    The residual is clamped at zero and the fact that it was clamped is
+    recorded, because a negative residual means the three numbers were not
+    measured on the same scope -- a real defect, not a rounding artifact.
+    """
+    residual = int(peak_reserved_bytes) - int(parameter_bytes) - int(
+        optimizer_state_bytes
+    )
+    return {
+        "peak_reserved_bytes": int(peak_reserved_bytes),
+        "parameter_bytes": int(parameter_bytes),
+        "optimizer_state_bytes": int(optimizer_state_bytes),
+        "activation_bytes": max(0, residual),
+        "decomposition_inconsistent": residual < 0,
+    }
