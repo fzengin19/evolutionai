@@ -29,7 +29,7 @@
 | H7 | **No growth-versus-no-growth control arm.** Under this project's core principle, correctly-executed growth adds capacity and therefore cannot be worse; a non-improvement is a bug in HOW we grew. The open question is WHICH block to add, never WHETHER to add one. No paired treatment/control lane, no A/B against a non-growing baseline. |
 | H8 | **No identical-data replicate runs.** A byte-identical repeat measures the system's response to one particular dataset, not its generalization. Every tour reads a different region of the corpus — literally so within one pass, which is why a base is capped at four tours (§8.4). |
 | H9 | **Fixed batch geometry, autofit off.** Data collection runs on one pinned, pre-validated batch plan for the whole campaign (§8.6). |
-| H10 | ZERO edits to existing modules. Reuse by import; where a fix is needed, COPY the file into this line's directory and patch the copy (§9.3). Originals stay byte-identical. |
+| H10 | **A CLEAN LINE.** It depends on the `evolutionai` library and on nothing else — no import edge to the earlier growth-tournament driver or campaign trees. The protocol logic it needs is VENDORED into the line as pure modules it then owns (§9.3). Every existing file outside the line stays byte-identical. |
 | H11 | **English only in every file of this line, and nothing named after a prior run, a version number, or a legacy driver.** This governs everything the line CREATES: its directories, modules, symbols, run directories, ledger fields and prose. It does not govern CITATIONS: an existing module, class or file this line imports is referred to by its real name, because a reference is not a name we chose. |
 | H12 | Nothing launches without explicit per-phase approval. |
 
@@ -772,19 +772,20 @@ grown network, layer count, tokens consumed, true global step, last
 validation loss, per-block residual projection norms, gradient-health
 triple, optimizer motion, and the full seed matrix.
 
-**Known trap (verified).** In the current engine the event context is
-resolved ONCE when the recipe object is constructed, before any training
-(`run_kosu_a.py:2822` builds the recipe at session setup;
-`run_kosu_a.py:3565` resolves the context inside that constructor;
-`tournament_recipe.py:293` stores it as a value). Every event of a fresh
-run therefore reuses event-0's context, which is why the live campaign's
-rows all report `base_step=0`, `n_layers=1` and a frozen parameter count
-after six commits, and why the anchor-observation family is empty in all
-300 rows. **This line must pass a LAZY context** — an object whose lookups
-resolve at row-build time — or its own row builder must query the live
-context itself. The acceptance test is at ROW level, comparing two
-consecutive events' rows; a module-level test would pass while the pipeline
-stayed frozen.
+**A trap this line is built to be immune to, learned from the earlier
+work.** In that earlier driver the event context was resolved ONCE, when
+the campaign object was constructed at session setup, and stored as a
+value. Every event of a fresh run therefore reused the context of event
+zero: the collected rows all report a step count of zero, a single layer
+and a frozen parameter count even after six committed blocks, and the whole
+anchor-observation family is empty across all 300 rows. The data looks
+complete and is silently constant.
+
+This line owns its round loop and resolves the context at ROW-BUILD TIME,
+so the failure has no place to occur. It is still tested for, at ROW level,
+by comparing two consecutive events' rows — a module-level test would pass
+while a pipeline stayed frozen, which is exactly how the original went
+unnoticed.
 
 ---
 
@@ -928,97 +929,133 @@ Two consequences that must be honoured:
 
 ## 9. Architecture
 
+### 9.0 What this line depends on, and what it does not
+
+**The line is built on the `evolutionai` library and nothing else.** It has
+ZERO runtime dependency on the earlier growth-tournament driver, its
+recipe, its recorder, its round logger, or its run-state machinery. Those
+were an experiment-lane driver wrapped around the same library; this line
+wraps the library itself.
+
+That is a deliberate break, not an oversight. A line whose purpose is to
+produce a clean dataset cannot inherit a driver whose defects this project
+has already had to diagnose one at a time — a context object resolved once
+per run and reused for every event, a stop condition counting attempts
+instead of commits, a batch band left unset and falling through to another
+scale's absolute numbers. Every one of those was found by reading that
+driver. **What this line takes from the old work is the KNOWLEDGE, not the
+code.**
+
+Concretely:
+
+| taken | left behind |
+|---|---|
+| the library: network construction, train loop, optimizer, state store, corpora, fixed validation stream, growth controller, composition root | the old driver and its session/base-phase orchestration |
+| the PROTOCOL logic, vendored as pure modules (§9.3): stratified promotion, the health and recovery criteria, feature derivation, the anchor plan and delta math, the extreme-horizon cohort selector, the label catalog, the feature registry | the old recipe, recorder, round logger, run-state and manifest machinery |
+| the lessons: what the ladder semantics really were, which telemetry was missing, where the context froze, why the band must scale | every line of the driver that contained them |
+
 ### 9.1 Composition
-The line is a `LegoRecipe` implementation. The growth controller calls
-`.next()`; inside that call the entire stratified campaign runs and the
-winner spec is returned. This is a zero-edit seam: the controller does not
-know the difference between a tournament and a data factory.
 
-### 9.2 Imported unchanged
-`LiveProbeRunner` (probe), `ProbeStateGuard` (capture/restore around each
-candidate), `SharedCRNSource` (identical batches for every candidate in a
-rung), `raw_drop_ranker`, `metrics` (health, features, recovery criterion),
-`random_legos` (generator), `promotion_policy` (strata), `anchor_suite`,
-`continuation` (the cohort selector), `stall_grow_trigger`, `round_logger`,
-`recorder`, `KosuADriver`, and the evolutionai core.
+The line has its OWN composition root. It calls the library's
+`build_graph(...)`, which returns a wired session — network, train loop,
+optimizer factory, state store, evaluator, growth controller — and injects
+at the seams the library already exposes: the corpora, a fixed validation
+evaluator, the stall&grow detector, and the line's own campaign as the
+recipe.
 
-Deliberately NOT in this list, because they are copied instead (§9.3): the
-probe runner, the row builder, the feature registry, and the row schema
-module. The capability scorer is also copied rather than imported — it
-lives in an unrelated experiment's arm script and is not an importable
-library.
+The campaign is a `LegoRecipe` implementation. The growth controller calls
+it once per growth event; inside that call the entire stratified campaign
+runs and the winner spec is returned. That is the only place the line
+touches the controller's contract.
 
-Note: the tournament recipe's own halving loop is deliberately NOT used —
-its promotion is top-k only, which is precisely the shape this plan
-rejects. Its per-candidate evaluate/restore pattern is imitated.
+The line owns everything the old driver used to own: its round loop, its
+event log, its checkpoints and their manifest, its resume path, its base
+hand-off, its probe runner, and its ledger. Owning them is the point — each
+is a place where the old driver's behaviour would otherwise have to be
+inherited and then worked around.
 
-### 9.3 Copy-and-fix set (H10 exception)
+Note that the controller still catches exceptions raised inside the
+recipe and converts them into a rollback, so the halt discipline of §4.12
+stands: an integrity failure writes its marker and touches the sentinel
+BEFORE raising.
 
-FOUR files are copied into this line and patched in the copy. The originals
-stay byte-identical and are still imported by their own callers.
+### 9.2 Imported from the library (unchanged, read-only)
 
-1. **The probe runner.** Its progress hook is patched to emit the §6
-   per-step series (per-layer island gradient RMS, optimizer relative
-   distance, optimizer learning rate, gate value). This is the one copy
-   that exists for a genuinely missing capability rather than a bug.
-2. **The full-feature ROW BUILDER.** Lazy context access (§7), cost-dict
-   enrichment (§6), unit correction, event-scoped VRAM marking, saturation
-   ratio read from round rows.
-3. **The FEATURE REGISTRY.** Extended with the chain-context fields and the
-   §5.D/§5.E/§5.F/§5.G families, stamped with a new registry id. Without
-   this the registry's strict allowlist silently DENIES every new field,
-   and the very signals this line exists to collect would never reach a
-   predictor matrix.
-4. **The row schema module.** Two changes. First, its row-enrichment
-   function hard-codes the feature-registry id, so it must travel with the
-   registry copy; validation itself checks only the dataset schema version
-   and therefore keeps working unchanged. Second, its label catalog still
-   carries `quality_long_horizon_validation_improvement`, sourced from a
-   post-integration field this line does not produce. That entry is
-   REPOINTED in the copy at the serial realized-gain field of §5.G — the
-   same quantity, measured on the chain instead of in a paired lane — so
-   the catalog keeps one entry for one measurement rather than a live name
-   pointing at a source that will always be null. The post-integration
-   stage constant stays in the enum (removing it would break unrelated
-   paths in the copy); only the target's source is repointed.
+`build_graph` and the base-network builder; `TrainLoop`; the optimizer
+factory; the state store for byte-exact capture and restore; the corpus
+classes; `FixedValStream`; the growth controller with its commit gate and
+rollback net; the masked-block wrapper and the lego block builder.
 
-Verified: none of these modules is imported anywhere under the core
-package, so a directory-local copy cannot collide with production wiring.
+Nothing else is imported at runtime. In particular, no module from the
+earlier growth-tournament or full-feature-campaign trees is on the line's
+import graph.
+
+### 9.3 Vendored protocol modules (the learnings, brought over as code)
+
+A small set of PURE, torch-free logic modules is copied into the line's own
+`code/` directory and maintained there. They were verified to import
+neither torch nor the library, so vendoring them costs nothing and removes
+the line's last edge to the old trees:
+
+1. **stratified promotion** — the strata, quotas, seeded draws, diversity
+   cap and attrition ledger;
+2. **health, recovery and feature derivation** — the hard/quarantine
+   verdicts, the four-part recovery criterion, and the pure feature math
+   over raw probe series;
+3. **the anchor suite** — plan, fingerprint, cache and delta math;
+4. **the extreme-horizon cohort selector**;
+5. **the label catalog and row contract** — including the schema-version-7
+   row validator;
+6. **the feature registry** — extended here with the chain-context fields
+   and the §5.D/§5.E/§5.F/§5.G families, under a new registry id.
+
+Vendored means owned: they are edited freely in the line, they carry the
+line's own tests, and their originals stay byte-identical and untouched for
+their own callers. Each vendored file records the commit it was taken from,
+so its provenance stays auditable.
+
+The capability scorer is reimplemented here rather than vendored: the
+existing one is an arm script, not a library, and the line needs it to
+score a live in-memory network.
 
 ### 9.4 Written fresh
-`ladder_driver` (the stratified campaign; owns no step loop),
-`chain_context` (live context provider), `probe_series` (the §6 per-step
-measurements), `cost_model` (the analytic §5.D quantities),
-`representation_probe` (block effect and effective rank),
-`capability_probe` (minimal-pair scoring against the frozen base),
-`retention_probe` (anchor wiring), `probe_region` (the bounded-window
-corpus wrapper of §8.7), `null_canary` (the zero-drop instrument block of
-§4.9c), `fresh_run_guard` (§2.5), `ledger` (append-only streams),
-`integrity` (fail-loud validators, §4.12),
-`tour_governor`, `base_variant`, `late_labels` (segment persistence and
-realized gain), `analysis_adapter`.
 
-### 9.5 The row contract (the piece that makes all the reuse work)
+`launcher` (the composition root; fresh-tour and resume entrypoints),
+`base_builder` (the one-off base and the per-tour variants),
+`round_loop` (rounds, validation, round rows),
+`admission` (the stall&grow trigger),
+`campaign` (the `LegoRecipe` implementation: the stratified ladder),
+`probe_runner` (dock, probe, restore, with the §6 per-step series),
+`probe_region` (the bounded-window corpus wrapper of §8.7),
+`null_canary` (the zero-drop instrument block of §4.9c),
+`cost_model` (the analytic §5.D quantities),
+`representation_probe`, `capability_probe`, `retention_probe`,
+`chain_context` (live context, resolved at row-build time),
+`feature_row` (the schema-7 row builder),
+`event_log`, `checkpoints` (write and manifest), `resume`,
+`fresh_run_guard`, `ledger`, `integrity`, `tour_governor`,
+`late_labels`, `analysis_adapter`.
 
-The old protocol's validators, selectors and analyzer all speak ONE row
-shape (dataset schema version 7). The serial engine speaks a much smaller
-one. The single most important module in §9.4 is therefore the ADAPTER that
-turns one probe result into a schema-7 rich row:
+Larger than a plug-in would have been. That is the cost of not inheriting a
+driver, and it is the cost this line pays deliberately.
+
+### 9.5 The row contract
+
+The vendored validators, selectors and analyzer all speak ONE row shape
+(dataset schema version 7). The probe produces a much smaller one. The
+single most important module in §9.4 is therefore the ADAPTER that turns
+one probe result into a schema-7 rich row:
 
 - top-level `N` (the horizon) and the dataset schema version;
 - the five required blocks: `candidate_genome`, `base_context`,
   `selection_context` (all 17 fields), `observation_context`,
   `anchor_observation`;
 - `probe.*` including `probe_status` and `steps_requested` — the analyzer
-  reads both and the continuation selector filters on `probe_status`;
+  reads both and the extreme-horizon selector filters on `probe_status`;
 - `objective_broken`, `hard_broken`, `quarantined`, `recovery`, and the six
   `broken.*` flags;
-- `features.*` derived by the existing pure feature code, plus the new
+- `features.*` derived by the vendored feature math, plus the new
   §5.D/§5.E/§5.F blocks.
-
-Once rows have this shape, five things come for free and unchanged: row
-validation, stratified promotion, the recovery criterion, the continuation
-cohort selector, and the analyzer's statistics.
 
 Two consistency rules the adapter must honour:
 - the promotion policy takes a `composite_fn`; this line passes RAW DROP as
@@ -1403,30 +1440,43 @@ selection fields, and the pass-cap arithmetic, and found no drift.
 
 ---
 
-## Appendix A — verified engine facts this plan depends on
+## Appendix A — what the earlier work established, and what this line does with it
 
-- Ladder tuple semantics in the existing recipe are `(keep-AFTER-rung,
-  steps-AT-rung)`, and the first tuple's keep value also sets the starting
-  cohort. This line does not use that loop (§9.2); the fact is recorded so
-  nobody reintroduces it by accident.
-- Probe telemetry keys produced today: construct_error, identity_pass,
-  gate_delta (scalar), crn base/grown/delta series, island grad RMS series,
-  steps / steps_completed / steps_run, base_loss, attached_loss,
-  island_param_count, island_grad_alive_ratio, max_loss_spike, and two
-  optimizer island-warmup flags. Everything else in §6 is ABSENT.
-- The probe uses a SEPARATE corpus handle, so probing does not consume the
-  training pass.
-- The post-commit batch re-fit holds tokens-per-step constant and changes
-  only the micro/accumulation split; this line pins the split anyway
-  (§8.6).
-- Recorder append mode is selected when the recorder object is constructed,
-  i.e. per event; no import-order ceremony is needed.
-- The checkpoint manifest validates hash chain, relative-path containment,
-  file existence and payload hash for EVERY entry on load.
-- The run status file is stale mid-run and must not be used for monitoring;
-  the round and event logs are authoritative.
-- The corpus is bilingual: `en` = fineweb_edu, `tr` = turkish-corpus,
-  19.98B train tokens, vocab 26,112.
+These are findings, not inherited behaviour. The line owns the
+corresponding code (§9), so each one is a requirement on what it builds
+rather than a property it receives.
+
+- **Ladder semantics.** In the earlier recipe a rung tuple meant
+  (keep-AFTER-rung, steps-AT-rung), and the first tuple's keep value also
+  set the starting cohort — so the documented "50 then 10 then 3" ladder
+  actually probed 50, then all survivors, then 10. This line states its
+  probed counts directly (§4.3) and never encodes them as keep-after
+  values.
+- **Probe telemetry.** The earlier probe emitted seventeen keys, and
+  `attached_loss_source`, the whole cost block, the per-layer gradient
+  series, the optimizer-distance series and the gate series were absent.
+  §6 is the list of what this line's own probe must emit instead.
+- **Probe corpus.** Probing must not consume the training pass; the earlier
+  work solved this with a separate corpus handle, and this line does the
+  same, narrowed to a fixed region (§8.7).
+- **Batch geometry.** A post-commit re-fit can hold tokens-per-step
+  constant while changing the micro/accumulation split. This line pins the
+  split instead (§8.6).
+- **Checkpoint manifests.** A manifest that validates hash chain, path
+  containment, file existence and payload hash on load makes checkpoints
+  neither deletable nor movable while a run may still resume. This line's
+  manifest keeps that property, which is why pruning happens only after a
+  tour is sealed (§11).
+- **Status files.** A periodically-written status file was observed stale
+  mid-run while the round and event logs were correct. This line's
+  monitoring reads the logs, and it writes no status file whose staleness
+  could mislead.
+- **The candidate band.** Leaving the band unset falls through to the
+  reference scale's absolute numbers. This line derives it from the scale
+  and recomputes it against the live model every event (§4.3.1).
+- **Corpus and anchors.** The corpus is bilingual (English and Turkish),
+  19.98B training tokens, vocabulary 26,112. The scale-1 anchor is
+  8,896,146 measured parameters at dim 192.
 
 ## Appendix B — label semantics
 
