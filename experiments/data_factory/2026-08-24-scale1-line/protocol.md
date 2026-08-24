@@ -29,9 +29,11 @@
 | H7 | **No growth-versus-no-growth control arm.** Under this project's core principle, correctly-executed growth adds capacity and therefore cannot be worse; a non-improvement is a bug in HOW we grew. The open question is WHICH block to add, never WHETHER to add one. No paired treatment/control lane, no A/B against a non-growing baseline. |
 | H8 | **No identical-data replicate runs.** A byte-identical repeat measures the system's response to one particular dataset, not its generalization. Every tour reads a different region of the corpus — literally so within one pass, which is why a base is capped at four tours (§8.4). |
 | H9 | **Fixed batch geometry, autofit off.** Data collection runs on one pinned, pre-validated batch plan for the whole campaign (§8.6). |
-| H10 | **A CLEAN LINE.** It depends on the `evolutionai` library and on nothing else — no import edge to the earlier growth-tournament driver or campaign trees. The protocol logic it needs is VENDORED into the line as pure modules it then owns (§9.3). Every existing file outside the line stays byte-identical. |
+| H10 | **A CLEAN LINE, WRITTEN FRESH.** Its only dependency is the `evolutionai` library. It has **no import edge to any other experiment**, and it **inherits no code from one**: every module in this line is written fresh here (§9.3). Old code may be READ while writing — it is evidence, not a dependency — and behavioural parity with it is proven by tests, never by reuse. Every existing file outside the line stays byte-identical. |
+| H10a | **Experiments never depend on experiments.** A dated experiment folder is a frozen audit record, not a library: this line may not import from one, and may not carry a file lifted from one. The one narrow exception is a pure DATA CONTRACT that other tools must agree with; it is re-implemented here under this line's own English name, and an equivalence test against the existing consumer is what proves it (§9.3). Nothing else crosses an experiment boundary. |
 | H11 | **English only in every file of this line, and nothing named after a prior run, a version number, or a legacy driver.** This governs everything the line CREATES: its directories, modules, symbols, run directories, ledger fields and prose. It does not govern CITATIONS: an existing module, class or file this line imports is referred to by its real name, because a reference is not a name we chose. |
 | H12 | Nothing launches without explicit per-phase approval. |
+| H13 | **Tests run on the real device with the real components.** No CPU stand-in for a GPU pipeline, no mocked network, no simulated probe. A short test is fine; a fake one is not. A pipeline whose cost, memory and numerics are GPU-shaped cannot be validated by something that never touches the GPU — this project has already been bitten by exactly that. |
 
 Every cost figure in §11 is a PLANNING ESTIMATE. None of them is a limit.
 
@@ -92,7 +94,7 @@ Reference documents (all present in-repo, all still authoritative):
 ```
 experiments/data_factory/2026-08-24-scale1-line/
   protocol.md          # this plan, frozen at Phase A
-  code/                # the modules of section 9.4 + the section 9.3 copies
+  code/                # the line's modules (section 9.3) -- all written fresh
   tests/
   results/             # small, size-bounded QA outputs only
 runs/scale1_line/tour_<k>/         # live artifacts of ONE tour (fresh dir per tour)
@@ -113,10 +115,10 @@ store must not enter git history.
 
 Do-not-touch: `evolutionai/**`, every existing experiment code tree,
 `scripts/**`, `data/**`, `tests/**`, `.gitignore`, and every existing
-directory under `runs/`. Everything is import-only; the sole exception is
-the §9.3 copy set, whose four sources come from three different experiment
-trees, plus the capability scorer copied from a fourth (§5.F). Copying
-never modifies the source.
+directory under `runs/`. The ONLY tree this line imports at runtime is
+`evolutionai/**`; every other tree listed here is read-only in the literal
+sense — a human or an agent may open a file in it to learn what it does,
+and nothing in it is imported, copied, moved or edited (H10, H10a).
 
 Naming: the project's lint does not scan `experiments/`, and the tree-wide
 lint is already red from pre-existing violations, so enforcement here is
@@ -753,10 +755,11 @@ deferring it would gut the plan.
 | anchor retention suite | absent in the serial engine | 8 fixed batches per candidate per horizon | seconds per candidate |
 | capability minimal pairs | absent in the serial engine | small sets at N125+, large sets at N400+ | ~1 s and ~10 s per candidate |
 
-All of this lives in this line's own probe copy and its copied row builder
-(§9.3), never upstream. The per-step series are the one item that is real
-work rather than a read: the existing probe has no per-step callback that
-captures them, so our copy patches its progress hook. Measured against a
+All of this lives in this line's own probe runner and row builder, never
+upstream. The per-step series are the one item that is real work rather
+than a read: the library's train loop exposes a per-step progress hook but
+does not capture these quantities, so this line's probe runner installs its
+own callback on that hook. Measured against a
 four-hour event, the entire added measurement load is on the order of ten
 to fifteen minutes of compute — which is why H6 says collect everything.
 
@@ -951,7 +954,7 @@ Concretely:
 | taken | left behind |
 |---|---|
 | the library: network construction, train loop, optimizer, state store, corpora, fixed validation stream, growth controller, composition root | the old driver and its session/base-phase orchestration |
-| the PROTOCOL logic, vendored as pure modules (§9.3): stratified promotion, the health and recovery criteria, feature derivation, the anchor plan and delta math, the extreme-horizon cohort selector, the label catalog, the feature registry | the old recipe, recorder, round logger, run-state and manifest machinery |
+| the PROTOCOL, as a specification this line implements from scratch (§9.3): stratified promotion, the health and recovery criteria, feature derivation, the anchor plan and delta math, the extreme-horizon cohort selector, the label catalog, the feature registry | every line of code that expressed them elsewhere — the old recipe, recorder, round logger, run-state and manifest machinery included |
 | the lessons: what the ladder semantics really were, which telemetry was missing, where the context froze, why the band must scale | every line of the driver that contained them |
 
 ### 9.1 Composition
@@ -990,35 +993,71 @@ Nothing else is imported at runtime. In particular, no module from the
 earlier growth-tournament or full-feature-campaign trees is on the line's
 import graph.
 
-### 9.3 Vendored protocol modules (the learnings, brought over as code)
+### 9.3 Everything in this line is written fresh
 
-A small set of PURE, torch-free logic modules is copied into the line's own
-`code/` directory and maintained there. They were verified to import
-neither torch nor the library, so vendoring them costs nothing and removes
-the line's last edge to the old trees:
+**No module of this line is copied from another experiment, and none is
+imported from one.** A dated experiment folder is a frozen audit record —
+it exists to say what was measured on a given day under given conditions.
+Depending on one, in either direction, turns evidence into infrastructure
+that nobody owns. An import edge would at least be visible to a linter; a
+copy is worse, because the two files then diverge silently and the line's
+own §17.1 already declined to run a drift check. So neither is taken.
+
+Older code MAY BE READ while writing this line, and should be: it is the
+cheapest available description of what the protocol means in practice.
+Reading is not depending. What crosses the boundary is understanding, and
+the crossing is one-way and offline.
+
+The logic that has to exist here — and which is therefore SPECIFIED in this
+document rather than inherited:
 
 1. **stratified promotion** — the strata, quotas, seeded draws, diversity
-   cap and attrition ledger;
+   cap and attrition ledger (§4.2, §4.3, §4.7, §4.11);
 2. **health, recovery and feature derivation** — the hard/quarantine
    verdicts, the four-part recovery criterion, and the pure feature math
-   over raw probe series;
-3. **the anchor suite** — plan, fingerprint, cache and delta math;
-4. **the extreme-horizon cohort selector**;
-5. **the label catalog and row contract** — including the schema-version-7
-   row validator;
-6. **the feature registry** — extended here with the chain-context fields
-   and the §5.D/§5.E/§5.F/§5.G families, under a new registry id.
+   over raw probe series (§4.5, Appendix B);
+3. **the anchor suite** — plan, fingerprint, cache and delta math (§8.5);
+4. **the extreme-horizon cohort selector** (§4.6);
+5. **the label catalog and row contract**, including the row validator
+   (§5, §9.5);
+6. **the feature registry**, carrying the chain-context fields and the
+   §5.D/§5.E/§5.F/§5.G families under this line's own registry id;
+7. **the capability scorer**, which must score a LIVE in-memory network
+   rather than a checkpoint on disk (§5.F).
 
-Vendored means owned: they are edited freely in the line, they carry the
-line's own tests, and their originals stay byte-identical and untouched for
-their own callers. Each vendored file records the commit it was taken from,
-so its provenance stays auditable.
+Writing them fresh is not duplicated effort dressed up as principle. The
+protocol this line runs has already DIVERGED from the older one at every
+one of these points: the quotas deviate from the historical fraction table
+(§4.3) and reach the code as this line's own constants; the extreme-horizon
+stage is a fresh probe where the older design resumed from a checkpoint
+(§4.6); the birth lane is retired and the rescue lane kept (§4.2.1); the
+candidate band is scale-derived and recomputed per event (§4.3.1). A copy
+would have arrived half-disabled, and the disabled half would be the part
+nobody reads.
 
-The capability scorer is reimplemented here rather than vendored: the
-existing one is an arm script, not a library, and the line needs it to
-score a live in-memory network.
+**Parity is proven, not assumed — and still without an edge.** Where an
+older implementation computes a quantity this line also computes, the
+expectation is RESTATED in this line's test tree as frozen literal data: the
+required field names, the accepted values, the reference numbers, each
+recorded with the file and date it was read from. The line's own
+implementation must satisfy that frozen expectation. This inherits the
+behaviour and not the code, it fails loudly when the two disagree, and — the
+part a test-only import would still get wrong — it does not make this line's
+test suite depend on another experiment continuing to exist or to keep
+working. Nothing outside `evolutionai/` is imported from anywhere in this
+line, tests included.
 
-### 9.4 Written fresh
+**The one narrow exception, and why it is narrow.** The row shape is a DATA
+CONTRACT: the existing dataset analyzer, the predictor dataset builder and
+this line must all agree on it, or the store fragments. A contract cannot
+be "written fresh" in the sense of being invented anew — it has to match.
+So this line defines it once, in its own module and under its own English
+name, and an equivalence test against the existing analyzer's expectations
+is what proves the match. If that test cannot be made to pass, the honest
+outcome is a NEW, explicitly versioned contract owned by this line — never
+two undeclared versions of the same one.
+
+### 9.4 The module list
 
 `launcher` (the composition root; fresh-tour and resume entrypoints),
 `base_builder` (the one-off base and the per-tour variants),
@@ -1041,8 +1080,8 @@ driver, and it is the cost this line pays deliberately.
 
 ### 9.5 The row contract
 
-The vendored validators, selectors and analyzer all speak ONE row shape
-(dataset schema version 7). The probe produces a much smaller one. The
+The existing dataset analyzer speaks ONE row shape (dataset schema
+version 7), and this line's row contract (§9.3) must match it. The probe produces a much smaller one. The
 single most important module in §9.4 is therefore the ADAPTER that turns
 one probe result into a schema-7 rich row:
 
@@ -1054,7 +1093,7 @@ one probe result into a schema-7 rich row:
   reads both and the extreme-horizon selector filters on `probe_status`;
 - `objective_broken`, `hard_broken`, `quarantined`, `recovery`, and the six
   `broken.*` flags;
-- `features.*` derived by the vendored feature math, plus the new
+- `features.*` derived by this line's feature math, plus the new
   §5.D/§5.E/§5.F blocks.
 
 Two consistency rules the adapter must honour:
@@ -1148,8 +1187,8 @@ neither deleted nor moved while a tour can still resume. Sealed tour ~1 GB.
 | phase | content | accepted when |
 |---|---|---|
 | A | Freeze this plan as the line's protocol; create the skeleton; **pre-register the fixed reference block** (§4.9a) by recorded seed and spec hash; **pre-register the probe region** (§8.7) and the statistics of §16 | user approves |
-| B-0 | **Gate before any GPU work.** A CPU-only fixture: a two-block network, two rounds of the real growth controller with a stub recipe, capturing the live context between rounds, then one row built through the copied builder and round-tripped through the existing schema validator. Accept when the row validates AND the two rounds' rows differ in exactly the chain-context fields they should. This single fixture de-risks the row contract, the registry copy and the context-freshness trap at once, in minutes and without a GPU. **Two sampling checks ride along, also CPU-only:** a toy-universe frequency test that runs every seeded draw thousands of times over a universe of ten to twenty items and asserts the empirical inclusion frequency matches the recorded probability for each lane of §4.11 — validated against an independently written oracle, not against the same code path, so the test cannot pass by agreeing with itself; and a synthetic `attempt_index` collision test that replays an interrupted event and asserts the ledger keys do not collide and the reader takes the last attempt | fixture green |
-| B | Implement §6 measurements + §9.3 copies + §9.4 modules, with tests: an adapted row passes the existing schema-7 validator unchanged and carries `probe.probe_status` / `probe.steps_requested` / top-level `N`; strata quotas match the pre-registered table; lane attrition is ledgered; rescue continuation obeys the four-part criterion; inclusion probabilities recorded; the registry extension admits every new field; ROW-level context freshness (two consecutive events differ); anchor fingerprint round-trips; capability scoring reproduces the existing harness's numbers on a known checkpoint; analytic cost model matches a hand-computed FLOP count for two known block types; base variant yields distinct corpus positions with byte-identical weights; the governor stops exactly at 15 commits and never mid-round; promotion membership recomputed from logged rows reproduces the original plan after a simulated crash; **the null canary reads zero** on a synthetic fixture; **the shortfall rule never reallocates** across strata; **the effective-sample-size estimator of §16 reproduces a hand-computed value** on a synthetic clustered fixture | scoped suite green |
+| B-0 | **The first gate.** A small fixture on the REAL device with the REAL components (H13): a two-block network, two rounds of the real growth controller with a stub campaign, the live context read between rounds, then one row built through the line's own builder and round-tripped through this line's own row validator. Accept when the row validates AND the two rounds' rows differ in exactly the chain-context fields they should. Small does not mean simulated — it is the real network, the real loop, the real device, just short. This one fixture de-risks the row contract, the registry extension and the context-freshness trap together. Two sampling checks ride along: a frequency test that runs every seeded draw thousands of times over a small universe and asserts the empirical inclusion frequency matches the recorded probability for each lane of §4.11, checked against an independently written oracle so the test cannot pass by agreeing with itself; and an `attempt_index` collision test that replays an interrupted event and asserts the ledger keys do not collide and the reader takes the last attempt | fixture green |
+| B | Implement §6 measurements + the §9.3 logic + the §9.4 modules, all written fresh, with tests: **an equivalence test against the existing analyzer's row expectations** (§9.3 parity oracle); an adapted row passes the existing schema-7 validator unchanged and carries `probe.probe_status` / `probe.steps_requested` / top-level `N`; strata quotas match the pre-registered table; lane attrition is ledgered; rescue continuation obeys the four-part criterion; inclusion probabilities recorded; the registry extension admits every new field; ROW-level context freshness (two consecutive events differ); anchor fingerprint round-trips; capability scoring reproduces the existing harness's numbers on a known checkpoint; analytic cost model matches a hand-computed FLOP count for two known block types; base variant yields distinct corpus positions with byte-identical weights; the governor stops exactly at 15 commits and never mid-round; promotion membership recomputed from logged rows reproduces the original plan after a simulated crash; **the null canary reads zero** on a synthetic fixture; **the shortfall rule never reallocates** across strata; **the effective-sample-size estimator of §16 reproduces a hand-computed value** on a synthetic clustered fixture | scoped suite green |
 | C | Dry run at tiny horizons: one full event lands all five stream kinds; every horizon executes — under H1 the only legitimate reason a rung does not run is an empty eligible pool, and that must appear as an explicit shortfall (§4.11); every §5.D/§5.E/§5.F field is populated and non-degenerate; features re-derive offline byte-identically; **pinned batch validated at the deepest expected chain point** (§8.6). The deep artifact is CONSTRUCTED, not waited for: fifteen generator-drawn blocks at the upper end of the parameter budget are docked onto the base WITHOUT training, purely to occupy memory, and the largest candidate probe plus the extreme-horizon and rescue probe shapes are then run against it. This is a memory measurement, not a training run, so it costs minutes and needs no tour to have happened; kill/resume drill on a copy of the existing half-cohort directory | checklist signed |
 | D | Soak: at least 2 natural growth fires at scale 1; per-candidate-step cost measured AT TWO OR MORE CHAIN DEPTHS so the depth correction of §11 is quantified; unbiased-cohort census matches the pre-registered quotas; segment-persistence label produced for at least one committed block; partial-tour path exercised; reference-block invariance checked; effective sample size computed with within-event correlation; raw versus depth-normalized cross-depth calibration compared | soak report |
 | E-1 | Up to FOUR tours on base A accumulate (§8.4 pass cap); weekly report includes cohort census, effective-n, capability trajectory and pass-boundary tracking | running |
@@ -1205,15 +1244,18 @@ An independent read-only source audit (ai-team scout
 `20260824-001119-2076073-c72eec`, verdict PASS) mapped every old-protocol
 capability to its file and line and classified it REUSE or REWRITE.
 
-Confirmed reusable without a GPU (no torch, no evolutionai import):
+Confirmed PURE — no torch, no `evolutionai` import — and therefore cheap
+to READ as a specification and to run offline as a parity oracle (§9.3).
+None of them is imported or copied:
 `promotion_policy`, `campaign_schema`, `continuation`, `metrics`,
 `feature_registry`, `predictor_dataset`, `candidate_mix`, and the
 analyzer's statistics. `anchor_suite`'s plan/score/delta math is pure; only
 its cache does I/O. `random_legos` DOES import evolutionai — expected, since
 it must build blocks to count parameters.
 
-Confirmed REWRITE: the old ladder driver, the GPU/IO runners, and — most
-importantly — the row adapter (§9.5).
+Confirmed to have no counterpart worth even reading closely: the old
+ladder driver and the GPU/IO runners. The row adapter (§9.5) has no
+equivalent at all and is new work.
 
 It verified independently that the serial probe emits exactly 17 telemetry
 keys and that `attached_loss_source`, the whole `cost` block,
@@ -1336,10 +1378,11 @@ right in total but wrong in its per-row reasoning (§11).
 region/seed confound, deep-tail thinness, and n=2 base generalization
 (§16.2).
 
-**Not adopted:** a periodic job to diff this line's copied files against
-their upstream originals — the originals are on the do-not-touch list of
-frozen trees, so a scheduled diff is ceremony around an event that is not
-expected; it is a phase-E checklist line instead. **Reframed:** the
+**Superseded:** a periodic job to diff this line's copied files against
+their upstream originals. There are no copied files any more (§9.3), so
+there is nothing to diff; the concern that motivated it — silent divergence
+from behaviour established elsewhere — is now answered by the parity
+oracles, which fail loudly in CI instead of drifting quietly. **Reframed:** the
 eval-contamination scan — the recorded quantity is a delta against the
 frozen base and contamination moves both arms, so it is written as a
 caveat on ABSOLUTE capability numbers (§16.2.6) rather than a scan job.
@@ -1364,9 +1407,10 @@ rather than logged, and the plan now says so).
 
 **Feasibility result: all twelve proposed modules BUILDABLE** with no edit
 to any existing module. Four findings changed the plan: the per-step series
-are NOT free and need a patched probe copy (§6, §9.3 — the copy set grew
-from two files to four, because the row-enrichment function hard-codes the
-registry id and must travel with the registry); the null canary cannot be a
+are NOT free and need this line's own callback on the train loop's progress
+hook (§6); the row-enrichment path hard-codes a registry id, so this line's
+registry and its row builder must be designed as one unit rather than two
+(§9.3, §9.5); the null canary cannot be a
 zero-layer block and its exact construction is now pinned (§4.9c); the
 capability scorer that scores a LIVE network already exists in an earlier
 experiment and is the one to copy (§5.F); and a fail-loud raise inside the
@@ -1413,7 +1457,9 @@ were right; six defects are now fixed:
 
 1. The reuse map listed the row schema module as imported unchanged while
    the copy set required it copied — one module under two conflicting
-   instructions, and the same conflict for the capability scorer.
+   instructions, and the same conflict for the capability scorer. The
+   conflict is now dissolved rather than arbitrated: nothing is imported
+   from an experiment and nothing is copied from one (§9.3, H10a).
 2. The claim that "the engine refuses to start in a dirty directory" was
    mis-attributed: that check lives in the previous campaign's LAUNCHER,
    not in the engine. This line must build its own, and now does (§2.5).
@@ -1421,10 +1467,14 @@ were right; six defects are now fixed:
    module could not have been written without inventing policy. Both serial
    labels are now pinned to exact row-level definitions (§5.G).
 4. The schema copy would have carried a label whose source field this line
-   never produces. The copy now repoints it at the serial measurement.
+   never produces — an early symptom of inheriting a contract instead of
+   defining one. This line defines the label against its own serial
+   measurement (§5.G).
 5. The pre-registered quotas deviate from the historical helper's numbers
-   and the plan never said how the deviation reaches the code. It does not:
-   the strata budget is a call argument, so the helper is simply unused.
+   and the plan never said how the deviation reaches the code. It does not
+   have to: this line's promotion module takes the strata budget from this
+   line's own pre-registered constants, and the historical helper is not
+   present in the line at all.
 6. `inclusion_probability` was recorded for every lane without saying what
    it was a probability OF, and no estimand was declared — so a downstream
    weighted estimator could have treated a purposive case-control arm as a

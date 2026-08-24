@@ -19,7 +19,17 @@ they sit beside it in `../2026-08-23-superseded-plan-reviews/`, and the
 findings that survived are folded into `protocol.md` sections 14, 15
 and 17.
 
-The line is isolated by construction: it imports existing modules read-only,
-patches only its own copies of the few files that need changes, writes run
-artifacts under new `runs/scale1_line*` subtrees, and hangs off the growth
-engine at exactly one seam.
+The line is isolated by construction. Two rules govern it:
+
+- **The only tree it imports is `evolutionai/`.** No experiment imports
+  another experiment here. A dated experiment folder is a frozen audit
+  record, not a library.
+- **No file in `code/` is copied from anywhere.** Every module is written
+  fresh against the protocol. Older code may be READ while writing — that
+  is evidence, not a dependency — and where it computes something this line
+  also computes, it is used offline as a TEST ORACLE so parity is proven
+  rather than assumed. Oracles live in `tests/` and are never on a runtime
+  import path.
+
+Run artifacts go to new `runs/scale1_line*` subtrees, and the line hangs off
+the growth engine at exactly one seam.
