@@ -300,6 +300,30 @@ stratum** — reallocating would let an unhealthy event silently change the
 top/random/bottom ratio, which is exactly the bias the strata exist to
 prevent.
 
+### 4.3.1 The candidate parameter band is scale-derived and recomputed every event
+
+A candidate must fall inside a band expressed as a RATIO of the model it is
+being added to — 3.5% to 31.4%, the scale profile's own graft-to-base rule.
+**The denominator is the LIVE model at that event**, so the band grows with
+the chain and the ratio means the same thing at event 15 as at event 1.
+Freezing it to the starting base would shrink late candidates in proportion
+and confound block size with chain depth.
+
+Measured consequence at this scale: one dim-192 layer already costs 1.6-2.7M
+parameters, so at the start of a tour only depth-1 blocks fit; deeper blocks
+become admissible as the chain grows. Block depth is thus a function of
+chain depth here — an observed property, not an imposed constant. The
+per-layer credit-assignment features of §5.E are therefore degenerate early
+in a tour and become informative later, and any analysis of them must
+condition on chain depth.
+
+The engine's own default leaves this band unset, falling through to the
+generator's hardcoded 2M..18M — the reference scale's absolute numbers
+applied unscaled, under which one block could be twice the scale-1 base.
+This line does not inherit it: its campaign driver computes the band from
+the fractions against the live model and passes it explicitly. Exact values
+are in the line's pre-registration.
+
 ### 4.4 Promotion rule
 Ranking is **raw loss drop** over the trailing window. A slope-blended
 composite was measured WORSE than raw drop in replay and was abandoned;

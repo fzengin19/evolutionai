@@ -34,6 +34,42 @@ Diversity cap: at most **6** candidates per attention signature per
 stratum; a rank-eligible candidate displaced by the cap is recorded as
 `diversity_cap_displaced`.
 
+## 1.1 Candidate parameter band — scale-derived, recomputed every event
+
+The band a candidate block must fall inside is a RATIO, not a number:
+
+    min_frac = 0.03486488558120296     # 2,000,000 / 57,364,307
+    max_frac = 0.31378397023082666     # 18,000,000 / 57,364,307
+
+These are the scale profile's own `lego.min_frac.ref_band` /
+`lego.max_frac.ref_band` rules: a graft may be between 3.5% and 31.4% of
+the model it is being added to.
+
+**The denominator is the LIVE model at that event, not the initial base.**
+The chain grows, so the band grows with it and the ratio means the same
+thing at event 15 as at event 1. Freezing the denominator to the starting
+base would make late-event candidates systematically smaller in proportion,
+confounding block size with chain depth — and chain depth is one of the
+variables this line exists to measure.
+
+    event 1,  model ~ 8,896,146 -> band   310,163 ..  2,791,468
+    event 5,  model ~14,000,000 -> band   488,108 ..  4,392,976
+    event 10, model ~21,000,000 -> band   732,163 ..  6,589,463
+    event 15, model ~30,000,000 -> band 1,045,947 ..  9,413,519
+
+Consequence, recorded rather than engineered away: at dim 192 a single
+layer already costs 1.6-2.7M parameters, so at the start of a tour only
+depth-1 blocks fit the band. Deeper blocks become admissible as the chain
+grows. Block depth is therefore a function of chain depth in this line —
+an observed property of the scale, not an imposed constant.
+
+Note on the engine's own default: the live growth driver leaves the band
+unset, which falls through to the generator's hardcoded 2,000,000 ..
+18,000,000 — the REFERENCE scale's absolute numbers applied unscaled, under
+which a single block at scale 1 could be twice the whole base. This line
+does not inherit that: its own campaign driver computes the band from the
+fractions above against the live model and passes it explicitly.
+
 ## 2. Ranking and tie-break
 
 Ranking is raw loss drop over the trailing window. Ties are broken by the
@@ -51,8 +87,10 @@ candidate pool, so it is a member of the population it is used to measure.
                dim, the scale-1 parameter band, depth range and hyper-port
                range as used for the pool), with target_candidates = 1
     draw_seed: 20260824
-    rule:      the FIRST accepted candidate of that draw, restricted to
-               depth 2 so the ruler is mid-complexity rather than extreme
+    rule:      the FIRST accepted candidate of that draw, at the EVENT-1
+               band (section 1.1). No depth restriction: at the starting
+               band only depth-1 blocks are admissible anyway, so a depth
+               filter would have been unsatisfiable.
 
 The draw is deterministic in (config, seed), so it is fixed by this file
 even before it is materialized. The resulting spec and its architecture
@@ -61,13 +99,22 @@ then immutable for the campaign.
 
 ### 3.1 Materialized reference block
 
-    status: NOT YET MATERIALIZED
-    reason: the GPU environment is not installed in the session where this
-            file was frozen; the generator constructs a real block to count
-            its parameters and therefore needs it.
-    contract: materializing this uses ONLY the frozen inputs above. It is a
-            transcription step, not a decision. The spec and hash are
-            appended here and the file is committed before the first probe.
+    status: MATERIALIZED 2026-08-24, before any probe was run
+    band used: 310,163 .. 2,791,468  (event-1 band, section 1.1)
+
+    candidate_id      rl_s20260824_3220449c6885ff64
+    architecture_hash 3220449c6885ff64
+    depth             1
+    trainable_params  2,509,263
+    spec              position kerple / attention sigmoid / ffn geglu /
+                      norm deep / cross none / ffn_hidden_mult 2.5
+                      hyper_ports [0] / gate_type plastic
+
+This block is FROZEN for the campaign. It is probed at every event of every
+tour through N50/N125/N400 and is never re-drawn, even as the band grows
+around it — a ruler that changed with the thing it measures would not be a
+ruler. If Phase D shows it unfit as an invariant reference, the reference
+series is restarted under a new pre-registration rather than spliced.
 
 ## 4. The probe region
 
