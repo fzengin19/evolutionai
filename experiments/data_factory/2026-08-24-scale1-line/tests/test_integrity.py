@@ -1,0 +1,307 @@
+"""Fail-loud validation, and the halt order that makes it actually stop the run.
+
+Protocol section 4.12. The load-bearing test here is the ordering one: a bare
+raise inside the recipe would be caught by the growth controller and downgraded
+to "that event rolled back", so the marker and the sentinel must be on disk
+BEFORE the exception leaves.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from scale1_line.integrity import (
+    HALT_MARKER_NAME,
+    STOP_SENTINEL_NAME,
+    IntegrityFailure,
+    check_attempts,
+    enforce,
+    halt,
+    validate_event,
+)
+from scale1_line.row_contract import RANKING_RUNGS
+
+
+def _row(*, candidate_id="cand_0", lane="top", probability=None, horizon=50, **extra):
+    row = {
+        "dataset_schema_version": 7,
+        "row_contract_id": "scale1_line_row_v1",
+        "candidate_id": candidate_id,
+        "N": horizon,
+        "candidate_genome": {"architecture_hash": "h", "layers": [{}]},
+        "base_context": {"tour_index": 0, "chain_index": 1, "event_index": 2},
+        "selection_context": {
+            "source": lane,
+            "selection_policy_id": "p",
+            "selection_reason": lane,
+            "lane": lane,
+            "selected_for_horizon": horizon,
+            "candidate_pool_size": 100,
+            "eligible_pool_size": 100,
+            "source_quota": 24,
+            "inclusion_probability": probability,
+            "cumulative_inclusion_probability": probability,
+            "probability_origin": (
+                "quota_over_eligible_pool"
+                if lane == "outcome_blind_random"
+                else "deterministic_rank_selection"
+            ),
+            "stratum_shortfall": 0,
+            "diversity_signature": None,
+            "attempt_index": 0,
+            "predictor_eligible": False,
+            "decision_input_horizon": None,
+            "decision_id": None,
+        },
+        "observation_context": {"stage_value": horizon},
+        "anchor_observation": {
+            "anchor_plan_id": "p",
+            "anchor_plan_version": 1,
+            "anchor_fingerprint": "f",
+            "base_checkpoint_sha256": "s",
+            "horizon": horizon,
+            "status": "measured",
+            "n_anchors": 1,
+            "base_losses": [2.0],
+            "candidate_losses": [1.9],
+            "loss_deltas": [-0.1],
+            "mean_loss_delta": -0.1,
+            "worst_loss_delta": -0.1,
+            "improved_anchor_fraction": 1.0,
+            "measurement_origin": "line_retention_probe",
+            "evaluated_at_stage": horizon,
+        },
+        "hard_broken": False,
+        "quarantined": False,
+        "objective_broken": False,
+        "broken": {"loss_spike": False},
+        "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
+    }
+    row.update(extra)
+    return row
+
+
+def _event(**overrides):
+    event = {"winner": "cand_0", "winner_horizon": 1_000, "commit_outcome": "committed"}
+    event.update(overrides)
+    return event
+
+
+def _clean_kwargs(**overrides):
+    kwargs = dict(
+        candidate_rows=[_row()],
+        event_row=_event(),
+        executed_rungs={int(rung): 5 for rung in RANKING_RUNGS},
+        canary={"passed": True},
+    )
+    kwargs.update(overrides)
+    return kwargs
+
+
+def test_a_clean_event_passes():
+    report = validate_event(**_clean_kwargs())
+    assert report.ok, report.problems
+
+
+def test_an_event_that_probed_nothing_is_a_problem():
+    report = validate_event(**_clean_kwargs(candidate_rows=[]))
+    assert not report.ok
+    assert any("no candidate was probed" in p for p in report.problems)
+
+
+def test_a_preset_rotation_fallback_is_caught_independently():
+    """Two independent checks for one failure, because a silent rotation
+    fallback is a defect this project has already been bitten by."""
+    report = validate_event(**_clean_kwargs(used_preset_rotation=True))
+    assert not report.ok
+    assert any("preset-rotation" in p for p in report.problems)
+
+
+def test_a_missing_winner_is_a_problem():
+    report = validate_event(**_clean_kwargs(event_row=_event(winner=None)))
+    assert not report.ok
+    assert any("no winner" in p for p in report.problems)
+
+
+def test_a_winner_from_outside_the_ranking_rungs_is_refused():
+    """The extreme-horizon stage contains bottom-stratum members by design;
+    letting it produce a winner would let a candidate chosen FOR being bad
+    win the event."""
+    report = validate_event(**_clean_kwargs(event_row=_event(winner_horizon=3_000)))
+    assert not report.ok
+    assert any("not a ranking rung" in p for p in report.problems)
+
+
+def test_a_rung_that_vanished_without_a_reason_is_a_bug():
+    """Under H1 there is no budget that could have truncated a ladder."""
+    executed = {int(rung): 5 for rung in RANKING_RUNGS}
+    executed[400] = 0
+    report = validate_event(**_clean_kwargs(executed_rungs=executed))
+    assert not report.ok
+    assert any("N=400 was planned but neither executed" in p for p in report.problems)
+
+
+def test_an_empty_eligible_pool_is_the_only_legitimate_reason_and_is_flagged():
+    executed = {int(rung): 5 for rung in RANKING_RUNGS}
+    executed[1_000] = 0
+    report = validate_event(
+        **_clean_kwargs(
+            executed_rungs=executed,
+            rung_shortfalls={1_000: "empty_eligible_pool"},
+        )
+    )
+    assert report.ok, report.problems
+    assert report.flags["rung_1000_empty_eligible_pool"] is True
+
+
+def test_any_other_reason_for_a_missing_rung_is_refused():
+    executed = {int(rung): 5 for rung in RANKING_RUNGS}
+    executed[1_000] = 0
+    report = validate_event(
+        **_clean_kwargs(
+            executed_rungs=executed, rung_shortfalls={1_000: "ran_out_of_time"}
+        )
+    )
+    assert not report.ok
+    assert any("only legitimate reason" in p for p in report.problems)
+
+
+def test_a_canary_that_did_not_read_zero_stops_the_event():
+    report = validate_event(
+        **_clean_kwargs(canary={"passed": False, "detail": "drop was 0.4"})
+    )
+    assert not report.ok
+    assert any("did not read zero" in p for p in report.problems)
+
+
+def test_a_missing_canary_is_a_problem():
+    report = validate_event(**_clean_kwargs(canary=None))
+    assert not report.ok
+    assert any("canary did not run" in p for p in report.problems)
+
+
+def test_a_deterministic_lane_claiming_certainty_is_caught():
+    report = validate_event(
+        **_clean_kwargs(candidate_rows=[_row(lane="top", probability=1.0)])
+    )
+    assert not report.ok
+    assert any("must be null" in p for p in report.problems)
+
+
+def test_a_sampled_lane_carrying_a_probability_is_accepted():
+    report = validate_event(
+        **_clean_kwargs(
+            candidate_rows=[_row(lane="outcome_blind_random", probability=0.12)]
+        )
+    )
+    assert report.ok, report.problems
+
+
+def test_a_degraded_condition_is_flagged_and_the_run_continues():
+    """A fact about the run is data; an inconsistency in the record is a bug."""
+    row = _row()
+    row["selection_context"]["stratum_shortfall"] = 3
+    report = validate_event(**_clean_kwargs(candidate_rows=[row]))
+    assert report.ok, report.problems
+    assert report.flags["stratum_shortfall"] is True
+
+
+def test_a_candidate_that_did_not_advance_must_say_why():
+    """Protocol H4: nothing is silently dropped."""
+    report = validate_event(**_clean_kwargs(candidate_rows=[_row(advanced=False)]))
+    assert not report.ok
+    assert any("no attrition or displacement reason" in p for p in report.problems)
+
+    with_reason = validate_event(
+        **_clean_kwargs(
+            candidate_rows=[
+                _row(advanced=False, attrition_reason="diversity_cap_displaced")
+            ]
+        )
+    )
+    assert with_reason.ok, with_reason.problems
+
+
+# --------------------------------------------------------------------------
+# Attempt consistency
+# --------------------------------------------------------------------------
+
+
+def _keyed(candidate_id: str, attempt: int, horizon: int = 50) -> dict:
+    return {
+        "candidate_id": candidate_id,
+        "N": horizon,
+        "base_context": {"tour_index": 0, "chain_index": 1, "event_index": 2},
+        "selection_context": {"attempt_index": attempt},
+    }
+
+
+def test_a_multi_attempt_cell_is_reported_not_deduplicated():
+    report = check_attempts([_keyed("a", 0), _keyed("a", 1), _keyed("b", 0)])
+    assert report.ok, report.problems
+    assert report.flags["multi_attempt_cells"] == 1
+
+
+def test_two_measurements_claiming_the_same_attempt_are_a_problem():
+    report = check_attempts([_keyed("a", 0), _keyed("a", 0)])
+    assert not report.ok
+    assert any("same attempt" in p for p in report.problems)
+
+
+def test_gapped_attempt_indices_are_a_problem():
+    report = check_attempts([_keyed("a", 0), _keyed("a", 3)])
+    assert not report.ok
+    assert any("consecutive from zero" in p for p in report.problems)
+
+
+def test_an_unkeyable_row_is_reported():
+    report = check_attempts([{"candidate_id": "a", "N": 50}])
+    assert not report.ok
+    assert any("unkeyable" in p for p in report.problems)
+
+
+# --------------------------------------------------------------------------
+# The halt order
+# --------------------------------------------------------------------------
+
+
+def test_the_marker_and_the_sentinel_land_before_the_exception(tmp_path):
+    """The load-bearing ordering. The controller catches whatever this raises
+    and converts it into a rollback, so the marker and the sentinel are what
+    actually stop the run."""
+    report = validate_event(**_clean_kwargs(event_row=_event(winner=None)))
+    with pytest.raises(IntegrityFailure) as caught:
+        halt(run_directory=tmp_path, report=report, event_index=7, detail="no winner")
+
+    marker = tmp_path / HALT_MARKER_NAME
+    sentinel = tmp_path / STOP_SENTINEL_NAME
+    assert marker.exists(), "the halt marker must be on disk before the raise"
+    assert sentinel.exists(), "the stop sentinel must be touched before the raise"
+
+    payload = json.loads(marker.read_text(encoding="utf-8"))
+    assert payload["event_index"] == 7
+    assert payload["ok"] is False
+    assert payload["problems"]
+    assert "next round boundary" in str(caught.value)
+
+
+def test_a_caught_exception_still_leaves_the_run_stopped(tmp_path):
+    """Simulates the controller's own behaviour: it swallows the exception and
+    records a rollback. The run must still be stopped afterwards."""
+    report = validate_event(**_clean_kwargs(canary={"passed": False}))
+    try:
+        halt(run_directory=tmp_path, report=report, event_index=1)
+    except IntegrityFailure:
+        pass  # exactly what the growth controller does
+    assert (tmp_path / STOP_SENTINEL_NAME).exists(), (
+        "the controller swallowed the exception and the run would have "
+        "continued past a broken instrument"
+    )
+
+
+def test_enforce_is_a_no_op_on_a_clean_report(tmp_path):
+    report = validate_event(**_clean_kwargs())
+    assert enforce(run_directory=tmp_path, report=report, event_index=0) is report
+    assert not (tmp_path / HALT_MARKER_NAME).exists()
+    assert not (tmp_path / STOP_SENTINEL_NAME).exists()
