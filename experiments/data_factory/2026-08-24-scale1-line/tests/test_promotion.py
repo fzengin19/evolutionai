@@ -242,3 +242,40 @@ def test_the_plan_is_reproducible_from_its_seed():
     assert first.ledger.members_of(
         Lane.OUTCOME_BLIND_RANDOM
     ) != other.ledger.members_of(Lane.OUTCOME_BLIND_RANDOM)
+
+
+def test_the_screen_probes_everyone_and_the_diversity_cap_does_not_apply():
+    """The cap protects the DEEP-label budget. At the screen there is no budget
+    to consume, so applying it would silently drop most of a pool that shares a
+    signature -- which is exactly what it did before this was separated out."""
+    from scale1_line.promotion import plan_screen
+
+    candidates = _pool(60)
+    plan = plan_screen(candidates=candidates, candidate_pool_size=POOL_SIZE)
+    assert plan.ledger.members_of(Lane.TOP) == tuple(candidates)
+    assert plan.total_shortfall == 0
+    assert not plan.displaced
+
+
+def test_a_single_family_pool_is_screened_in_full():
+    from scale1_line.promotion import plan_screen
+
+    candidates = _pool(40)
+    plan = plan_screen(candidates=candidates, candidate_pool_size=POOL_SIZE)
+    assert len(plan.promoted) == 40
+
+
+def test_the_screen_records_null_because_membership_is_not_a_draw():
+    from scale1_line.promotion import plan_screen
+
+    plan = plan_screen(candidates=_pool(10), candidate_pool_size=POOL_SIZE)
+    draw = plan.ledger.draws[0]
+    assert draw.inclusion_probability is None
+    assert draw.probability_origin.value == "deterministic_rank_selection"
+
+
+def test_the_screen_refuses_a_duplicated_pool():
+    from scale1_line.promotion import plan_screen
+
+    with pytest.raises(ValueError, match="duplicate"):
+        plan_screen(candidates=["a", "a"], candidate_pool_size=POOL_SIZE)

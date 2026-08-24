@@ -1,0 +1,500 @@
+"""The stratified campaign: one growth event, end to end.
+
+Protocol sections 4 and 9.1. This is the ONLY place the line touches the growth
+controller's contract. The controller calls `next()` once per growth event;
+inside that one call the whole ladder runs and the winner's spec comes back.
+
+The ordering is fixed and is not an optimization decision: **the entire ladder
+runs, THEN the winner commits.** Every probe in one event -- top, random,
+bottom, rescue, reference, the canary, N1000 and the extreme-horizon stage --
+is measured against ONE base state, which is what makes rows within an event
+mutually comparable. Committing early and finishing the non-winner strata
+against an archived snapshot would be faster, but "faster" is a time argument
+and there is no time budget here (H1); it would also first have to prove that a
+restored snapshot is not merely byte-equal but semantically equal.
+
+The winner comes from the RANKING RUNGS and only those. The rescue lane, the
+reference lane, the canary and the extreme-horizon stage are data-only, by
+construction: their membership is chosen for reasons other than being good, and
+the extreme-horizon cohort deliberately contains bottom-stratum members.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping, Sequence
+
+from . import preregistration as prereg
+from .cohort import Cohort, select as select_cohort
+from .event_log import EventKey, EventLog
+from .features import rank_by_raw_drop
+from .health import HealthVerdict
+from .integrity import IntegrityReport, enforce, validate_event
+from .lanes import Lane
+from .ledger import Ledger
+from .null_canary import CanaryReading
+from .probe_runner import ProbeResult, ProbeRunner, ProbeStatus, rung_index
+from .promotion import (
+    Attrition,
+    PromotionPlan,
+    plan_promotion,
+    plan_rescue,
+    plan_screen,
+)
+from .row_builder import RowBuilder
+from .row_contract import RANKING_RUNGS, Horizon
+from .sampling import Draw, cumulative_probability
+
+
+@dataclass
+class RungOutcome:
+    """What one rung produced."""
+
+    horizon: Horizon
+    plan: PromotionPlan | None
+    results: dict[str, ProbeResult] = field(default_factory=dict)
+    verdicts: dict[str, HealthVerdict] = field(default_factory=dict)
+    ranked: tuple[str, ...] = ()
+    shortfall_reason: str | None = None
+
+    @property
+    def probed_count(self) -> int:
+        return len(self.results)
+
+    def healthy(self) -> tuple[str, ...]:
+        return tuple(
+            candidate
+            for candidate in self.ranked
+            if self.verdicts.get(candidate) is not None
+            and self.verdicts[candidate].eligible_for_ranking
+        )
+
+    def quarantined(self) -> tuple[str, ...]:
+        return tuple(
+            candidate
+            for candidate, verdict in self.verdicts.items()
+            if verdict.quarantined
+        )
+
+
+@dataclass
+class EventOutcome:
+    """One completed growth event."""
+
+    event_index: int
+    rungs: list[RungOutcome]
+    winner: str | None
+    winner_horizon: int | None
+    canary: CanaryReading | None
+    cohort: Cohort | None
+    rescue: Draw | None
+    integrity: IntegrityReport
+    rows_written: int
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "event_index": self.event_index,
+            "winner": self.winner,
+            "winner_horizon": self.winner_horizon,
+            "rungs": [
+                {
+                    "horizon": int(rung.horizon),
+                    "probed": rung.probed_count,
+                    "shortfall_reason": rung.shortfall_reason,
+                }
+                for rung in self.rungs
+            ],
+            "rows_written": self.rows_written,
+            "integrity": self.integrity.as_dict(),
+        }
+
+
+class StratifiedCampaign:
+    """A `LegoRecipe`: the controller calls it once per growth event.
+
+    Deliberately NOT a subclass of anything in the library at import time --
+    the caller adapts it to the `LegoRecipe` ABC in the composition root, so
+    this module stays testable without a device and without the engine.
+
+    Args:
+        generate: draws the event's candidate pool. Takes the seed and the
+            live parameter band and returns `(candidate_id, spec, signature)`
+            triples in GENERATION ORDER, which is what the tie-break depends
+            on.
+        runner: the probe runner.
+        row_builder: builds and validates one row.
+        candidate_ledger / event_log: the durable streams.
+        live_parameter_count: reads the LIVE model, so the band is recomputed
+            every event and means the same thing at event 15 as at event 1.
+        anchor_observation: scores the fixed retention suite for one candidate
+            at one horizon. REQUIRED, not optional: the row contract refuses a
+            row that leaves a scheduled horizon's anchor suite unmeasured, and
+            it is right to -- a collection that silently skipped retention
+            would look complete and be missing a whole recorded family.
+        reference_probe / canary_probe: the constant instruments.
+        run_directory: where an integrity halt writes its marker.
+    """
+
+    def __init__(
+        self,
+        *,
+        generate: Callable[..., Sequence[tuple[str, Any, str]]],
+        runner: ProbeRunner,
+        row_builder: RowBuilder,
+        candidate_ledger: Ledger,
+        event_log: EventLog,
+        live_parameter_count: Callable[[], int],
+        anchor_observation: Callable[..., Mapping[str, Any]],
+        chain_index: Callable[[], int],
+        tour_index: int,
+        run_directory: Any,
+        spike_bound: float = 0.5,
+        reference_probe: Callable[..., Sequence[ProbeResult]] | None = None,
+        canary_probe: Callable[..., CanaryReading] | None = None,
+        extreme_horizon_event: int | None = None,
+    ) -> None:
+        self._generate = generate
+        self._runner = runner
+        self._row_builder = row_builder
+        self._candidate_ledger = candidate_ledger
+        self._event_log = event_log
+        self._live_parameter_count = live_parameter_count
+        self._anchor_observation = anchor_observation
+        self._chain_index = chain_index
+        self._tour_index = int(tour_index)
+        self._run_directory = run_directory
+        self._spike_bound = float(spike_bound)
+        self._reference_probe = reference_probe
+        self._canary_probe = canary_probe
+        self._extreme_horizon_event = extreme_horizon_event
+        self._event_index = 0
+        self.outcomes: list[EventOutcome] = []
+
+    # -- the controller's seam ------------------------------------------
+
+    def next(self) -> Any:
+        """Run one event's full ladder and return the winner's spec."""
+        outcome, specs = self.run_event()
+        if outcome.winner is None:
+            raise RuntimeError(
+                f"event {outcome.event_index} produced no winner; the integrity "
+                "check should already have halted the run"
+            )
+        return specs[outcome.winner]
+
+    # -- the event ------------------------------------------------------
+
+    def run_event(self) -> tuple[EventOutcome, dict[str, Any]]:
+        event_index = self._event_index
+        self._event_index += 1
+        chain_index = int(self._chain_index())
+
+        seed = prereg.candidate_generator_seed(
+            chain_index=chain_index, event_index=event_index
+        )
+        band = prereg.candidate_parameter_band(int(self._live_parameter_count()))
+        pool = list(self._generate(seed=seed, parameter_band=band))
+        specs = {candidate_id: spec for candidate_id, spec, _ in pool}
+        signatures = {candidate_id: signature for candidate_id, _, signature in pool}
+
+        key = EventKey(
+            tour_index=self._tour_index,
+            chain_index=chain_index,
+            event_index=event_index,
+            attempt_index=self._event_log.next_attempt_index(
+                tour_index=self._tour_index,
+                chain_index=chain_index,
+                event_index=event_index,
+            ),
+        )
+        self._event_log.open_event(
+            key=key,
+            trigger={"rule": "stall_and_grow", "windows": prereg.STALL_WINDOWS},
+            chain_context={"parameter_band": list(band)},
+            candidate_pool_size=len(pool),
+            seeds={"candidate_generator": seed},
+        )
+
+        rungs: list[RungOutcome] = []
+        rows_written = 0
+        probability_chain: dict[str, list[float | None]] = {
+            candidate_id: [] for candidate_id in specs
+        }
+        carried: tuple[str, ...] = tuple(specs)
+
+        for horizon in RANKING_RUNGS:
+            outcome = self._run_rung(
+                horizon=horizon,
+                chain_index=chain_index,
+                event_index=event_index,
+                carried=carried,
+                specs=specs,
+                signatures=signatures,
+                pool_size=len(pool),
+                previous=rungs[-1] if rungs else None,
+                probability_chain=probability_chain,
+                attempt_index=key.attempt_index,
+            )
+            rungs.append(outcome)
+            rows_written += outcome.probed_count
+            carried = outcome.healthy()
+            if not carried:
+                # Under H1 the only legitimate reason a deeper rung does not
+                # run is an empty eligible pool, and it must be recorded
+                # explicitly rather than inferred from a missing row.
+                for remaining in RANKING_RUNGS[len(rungs):]:
+                    rungs.append(
+                        RungOutcome(
+                            horizon=remaining,
+                            plan=None,
+                            shortfall_reason="empty_eligible_pool",
+                        )
+                    )
+                break
+
+        winner, winner_horizon = self._decide_winner(rungs)
+        canary = self._canary_probe(event_index=event_index) if self._canary_probe else None
+        rescue = self._run_rescue(rungs=rungs, seed=seed)
+        cohort = self._run_extreme_horizon(
+            event_index=event_index, rungs=rungs, seed=seed
+        )
+
+        report = validate_event(
+            candidate_rows=list(self._candidate_ledger.read_all()),
+            event_row={
+                "winner": winner,
+                "winner_horizon": winner_horizon,
+                "commit_outcome": "pending",
+            },
+            executed_rungs={int(r.horizon): r.probed_count for r in rungs},
+            rung_shortfalls={
+                int(r.horizon): r.shortfall_reason
+                for r in rungs
+                if r.shortfall_reason
+            },
+            canary=canary.as_event_block() if canary else None,
+        )
+
+        event_outcome = EventOutcome(
+            event_index=event_index,
+            rungs=rungs,
+            winner=winner,
+            winner_horizon=winner_horizon,
+            canary=canary,
+            cohort=cohort,
+            rescue=rescue,
+            integrity=report,
+            rows_written=rows_written,
+        )
+        self.outcomes.append(event_outcome)
+
+        self._event_log.close_event(
+            key=key,
+            promotion=[r.plan.as_event_block() for r in rungs if r.plan],
+            rescue={"members": list(rescue.members)} if rescue else None,
+            reference=[],
+            null_canary=canary.as_event_block() if canary else None,
+            extreme_horizon=cohort.as_event_block() if cohort else None,
+            winner=winner,
+            winner_horizon=winner_horizon,
+            # The controller's gate decides this; the campaign records what it
+            # knows now and the round loop updates it after the commit.
+            commit_outcome="pending",
+        )
+
+        # Written to the log FIRST, then enforced -- a failed event is one of
+        # the most informative records the factory can produce, and losing it
+        # to the exception that reports it would be a poor trade.
+        enforce(
+            run_directory=self._run_directory,
+            report=report,
+            event_index=event_index,
+        )
+        return event_outcome, specs
+
+    # -- one rung --------------------------------------------------------
+
+    def _run_rung(
+        self,
+        *,
+        horizon: Horizon,
+        chain_index: int,
+        event_index: int,
+        carried: Sequence[str],
+        specs: Mapping[str, Any],
+        signatures: Mapping[str, str],
+        pool_size: int,
+        previous: RungOutcome | None,
+        probability_chain: dict[str, list[float | None]],
+        attempt_index: int,
+    ) -> RungOutcome:
+        crn = prereg.crn_seed(
+            chain_index=chain_index,
+            event_index=event_index,
+            rung_index=rung_index(int(horizon), [int(r) for r in RANKING_RUNGS]),
+        )
+
+        if horizon is Horizon.N50:
+            # The screen probes everyone. It is NOT a ranked selection with a
+            # large quota: that would apply the diversity cap, which exists to
+            # protect the deep-label budget and would here silently drop most
+            # of a pool that shares a signature.
+            plan = plan_screen(
+                candidates=list(carried), candidate_pool_size=pool_size
+            )
+            members = tuple(carried)
+        else:
+            assert previous is not None
+            plan = plan_promotion(
+                horizon=horizon,
+                ranked=list(previous.ranked),
+                eligible_for_blind_draw=list(carried),
+                signatures=signatures,
+                seed=crn,
+                candidate_pool_size=pool_size,
+                attrition=[
+                    Attrition(candidate_id=candidate, reason="quarantined")
+                    for candidate in previous.quarantined()
+                ],
+            )
+            members = plan.promoted
+
+        outcome = RungOutcome(horizon=horizon, plan=plan)
+        scored: list[tuple[str, float | None]] = []
+
+        for candidate_id in members:
+            result = self._runner.probe(
+                candidate_id=candidate_id,
+                spec=specs[candidate_id],
+                horizon=int(horizon),
+                crn_seed=crn,
+                tokens_per_step=prereg.TOKENS_PER_TRAIN_STEP,
+            )
+            outcome.results[candidate_id] = result
+            verdict = result.health(spike_bound=self._spike_bound)
+            outcome.verdicts[candidate_id] = verdict
+
+            features = result.features()
+            draw = plan.draw_for(candidate_id)
+            if draw is None:
+                # Every probed candidate must belong to a recorded draw, or its
+                # row could not state what population it came from.
+                raise RuntimeError(
+                    f"candidate {candidate_id} was probed at N={int(horizon)} "
+                    "without belonging to any recorded draw"
+                )
+            probability_chain[candidate_id].append(draw.inclusion_probability)
+
+            row = self._row_builder.build(
+                candidate_id=candidate_id,
+                genome=_genome_of(specs[candidate_id], candidate_id, signatures),
+                horizon=horizon,
+                draw=draw,
+                candidate_pool_size=pool_size,
+                attempt_index=attempt_index,
+                probe=result.as_probe_block(),
+                features=features,
+                anchor_observation=self._anchor_observation(
+                    candidate_id=candidate_id,
+                    horizon=int(horizon),
+                    diverged=verdict.flags.get("diverge", False),
+                ),
+                cost=result.cost,
+                health=verdict.as_row_blocks(),
+                recovery=result.recovery(
+                    spike_bound=self._spike_bound
+                ).as_row_block(),
+                probability_chain=tuple(probability_chain[candidate_id]),
+                diversity_signature=signatures.get(candidate_id),
+            )
+            self._candidate_ledger.append(row)
+            scored.append(
+                (candidate_id, features.get("loss_drop_vs_base_last_window"))
+            )
+
+        outcome.ranked = rank_by_raw_drop(scored)
+        return outcome
+
+    # -- the additive lanes ----------------------------------------------
+
+    def _run_rescue(
+        self, *, rungs: Sequence[RungOutcome], seed: int
+    ) -> Draw | None:
+        quarantined: list[str] = []
+        for rung in rungs:
+            for candidate in rung.quarantined():
+                if candidate not in quarantined:
+                    quarantined.append(candidate)
+        if not quarantined:
+            return None
+        return plan_rescue(
+            quarantined=quarantined, quota=prereg.RESCUE_QUOTA, seed=seed
+        )
+
+    def _run_extreme_horizon(
+        self, *, event_index: int, rungs: Sequence[RungOutcome], seed: int
+    ) -> Cohort | None:
+        """The stage runs inside its DESIGNATED event only, and is never
+        relocated: relocating it would make its depth a function of how the
+        tour ended, which is the outcome-dependent selection the seeded draw
+        exists to avoid."""
+        if self._extreme_horizon_event is None:
+            return None
+        if int(event_index) != int(self._extreme_horizon_event):
+            return None
+        deepest = next(
+            (r for r in reversed(rungs) if r.horizon is Horizon.N1000 and r.results),
+            None,
+        )
+        if deepest is None:
+            return None
+        survivors = [
+            {
+                "candidate_id": candidate_id,
+                "probe": {
+                    "probe_status": result.probe_status,
+                    "steps_requested": result.steps_requested,
+                },
+                "features": result.features(),
+            }
+            for candidate_id, result in deepest.results.items()
+        ]
+        return select_cohort(
+            event_index=event_index, survivors=survivors, seed=seed
+        )
+
+    # -- the winner -------------------------------------------------------
+
+    @staticmethod
+    def _decide_winner(rungs: Sequence[RungOutcome]) -> tuple[str | None, int | None]:
+        """`top[0]` of the deepest completed RANKING rung.
+
+        Only the ranking rungs are considered. The extreme-horizon stage would
+        otherwise be "the deepest completed horizon" and would let a candidate
+        chosen FOR being bad win the event.
+        """
+        for rung in reversed(list(rungs)):
+            if rung.horizon not in RANKING_RUNGS:
+                continue
+            healthy = rung.healthy()
+            if healthy:
+                return healthy[0], int(rung.horizon)
+        return None, None
+
+
+def _genome_of(
+    spec: Any, candidate_id: str, signatures: Mapping[str, str]
+) -> dict[str, Any]:
+    """The genome block, taken from the spec the generator produced."""
+    layers = getattr(spec, "layers", None)
+    if layers is None and isinstance(spec, Mapping):
+        layers = spec.get("layers")
+    return {
+        "architecture_hash": str(
+            getattr(spec, "architecture_hash", None)
+            or (spec.get("architecture_hash") if isinstance(spec, Mapping) else None)
+            or candidate_id
+        ),
+        "spec_hash": str(candidate_id),
+        "layers": list(layers) if layers else [{"signature": signatures.get(candidate_id)}],
+        "attention_signature": signatures.get(candidate_id),
+    }

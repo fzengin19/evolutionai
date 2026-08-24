@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from math import ceil
 from typing import Mapping, Sequence
 
-from .lanes import Lane
+from .lanes import LANE_PROBABILITY_ORIGIN, Lane
 from .preregistration import (
     DIVERSITY_CAP,
     FIXED_QUOTA_HORIZONS,
@@ -129,6 +129,52 @@ def quotas_for(horizon: Horizon, *, candidate_pool_size: int) -> dict[Lane, int]
     if fractions is None:
         return full
     return {lane: int(ceil(fractions[lane] * pool)) for lane in ranked_lanes}
+
+
+def plan_screen(
+    *,
+    candidates: Sequence[str],
+    candidate_pool_size: int,
+) -> PromotionPlan:
+    """The N50 screen: everyone is probed, so there is nothing to select.
+
+    Deliberately NOT `plan_promotion` with a large quota. Two things would go
+    wrong if it were:
+
+    * the DIVERSITY CAP would apply. The cap exists so one architecture family
+      cannot consume the deep-label budget -- at the screen there is no budget
+      to consume, every candidate is probed anyway, and applying the cap would
+      silently drop most of a pool that shares a signature.
+    * the screen would look like a ranked selection in the ledger, when in
+      fact nothing was selected.
+
+    The lane is `top` because that is what the pre-registered table calls the
+    screen's population ("everyone"), and the inclusion probability is null
+    with a deterministic origin -- which is honest: membership here is not a
+    draw at all.
+    """
+    order = list(candidates)
+    if len(set(order)) != len(order):
+        raise ValueError("the screen pool contains duplicate candidate ids")
+    ledger = DrawLedger()
+    ledger.add(
+        Draw(
+            lane=Lane.TOP,
+            members=tuple(order),
+            eligible_pool_size=len(order),
+            quota=len(order),
+            inclusion_probability=None,
+            probability_origin=LANE_PROBABILITY_ORIGIN[Lane.TOP],
+            shortfall=0,
+        )
+    )
+    return PromotionPlan(
+        horizon=Horizon.N50,
+        ledger=ledger,
+        candidate_pool_size=int(candidate_pool_size),
+        degraded_pool=int(candidate_pool_size) < POOL_FLOOR,
+        quotas={Lane.TOP: len(order)},
+    )
 
 
 def plan_promotion(
