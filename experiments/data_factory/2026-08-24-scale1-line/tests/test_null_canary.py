@@ -135,7 +135,9 @@ def test_the_real_wrapper_is_inert_at_gate_zero():
 
     # Nothing for an optimizer to receive.
     assert island_parameters(wrapper) == []
-    assert wrapper._mask_val == INERT_GATE_VALUE
+    # `gate_effective_value()` is the library's own reader; the private
+    # `_mask_val` it caches is not a contract.
+    assert wrapper.gate_effective_value() == INERT_GATE_VALUE
 
     x = torch.randn(2, 16, dim, device="cuda")
     with torch.no_grad():
@@ -191,7 +193,7 @@ def test_an_inert_dock_produces_an_identical_loss_series_and_a_zero_drop():
         grown_loss_series=grown_series,
         measured_drop=raw_loss_drop(base_series, grown_series),
         island_parameter_count=len(island_parameters(wrapper)),
-        gate_value=float(wrapper._mask_val),
+        gate_value=wrapper.gate_effective_value(),
     )
     assert reading.passed, reading.detail
     assert enforce(reading).measured_drop == 0.0

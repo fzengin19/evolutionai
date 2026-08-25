@@ -14,6 +14,7 @@ is not this line's to police.
 from __future__ import annotations
 
 import ast
+import unicodedata
 import hashlib
 import re
 from pathlib import Path
@@ -61,6 +62,68 @@ def _imported_roots(path: Path) -> set[str]:
             if node.module:
                 roots.add(node.module.split(".", 1)[0])
     return roots
+
+
+def test_nothing_in_this_line_imports_dynamically():
+    """The AST scan reads `import` statements, so a dynamic import is a hole
+    straight through it: `importlib.import_module("experiments.foo")` names
+    only `importlib`, which is stdlib.
+
+    The line has no reason to import dynamically -- with one exception that
+    proves the rule: `tests/conftest.py` loads this line's own `code/`
+    directory under an explicit module name, precisely BECAUSE `code` shadows
+    a stdlib module. That file is named here rather than pattern-matched.
+    """
+    ALLOWED = {"conftest.py"}
+    DYNAMIC = {"import_module", "__import__", "exec_module", "eval", "exec"}
+
+    offenders: list[str] = []
+    for path in _line_python_files():
+        if path.name in ALLOWED:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            name = None
+            if isinstance(node, ast.Call):
+                func = node.func
+                if isinstance(func, ast.Attribute):
+                    name = func.attr
+                elif isinstance(func, ast.Name):
+                    name = func.id
+            if name in DYNAMIC:
+                offenders.append(
+                    f"{path.relative_to(LINE_ROOT)}:{node.lineno}: {name}"
+                )
+    assert not offenders, "\n".join(offenders)
+
+
+def test_nothing_in_this_line_reads_a_private_attribute_of_the_library():
+    """A leading underscore is the library saying "this is not a contract".
+
+    Reading one couples this line to an internal that can change without
+    warning, and it did happen: the B-0 gate read `train_loop._step_offset`
+    two lines under a comment claiming nothing private was touched. Private
+    names of THIS line's own objects are its own business, so only attribute
+    reads on names the line did not define are checked.
+    """
+    OWN_PREFIXES = ("self", "cls")
+    offenders: list[str] = []
+    for path in _line_python_files():
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Attribute):
+                continue
+            if not node.attr.startswith("_") or node.attr.startswith("__"):
+                continue
+            root = node.value
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if isinstance(root, ast.Name) and root.id in OWN_PREFIXES:
+                continue
+            offenders.append(
+                f"{path.relative_to(LINE_ROOT)}:{node.lineno}: .{node.attr}"
+            )
+    assert not offenders, "\n".join(offenders)
 
 
 def test_no_module_of_this_line_imports_another_experiment():
@@ -119,20 +182,28 @@ def test_no_file_of_this_line_is_a_copy_of_a_file_elsewhere():
     assert not offenders, "\n".join(offenders)
 
 
-#: Characters that appear in Turkish but not in English. Their presence in a
-#: file this line created is a violation of H11 -- which governs what the line
-#: WRITES, not what it may discuss elsewhere.
+#: H11 says English only, and the first version of this checker enforced
+#: something much narrower: a literal set of twelve Turkish code points. German
+#: `\N{LATIN SMALL LETTER SHARP S}`, French `\N{LATIN SMALL LETTER E WITH
+#: ACUTE}`, Greek and Cyrillic all walked straight through it. The rule is
+#: inverted here -- any LETTER outside ASCII is a violation, whatever alphabet
+#: it comes from.
 #:
-#: Built from code points rather than written as literals, so this checker does
-#: not trip over its own pattern. A checker that has to exempt itself is a
-#: checker with a hole in it.
-_NON_ENGLISH_CODEPOINTS = (
-    0x00E7, 0x011F, 0x0131, 0x00F6, 0x015F, 0x00FC,
-    0x00C7, 0x011E, 0x0130, 0x00D6, 0x015E, 0x00DC,
-)
-_NON_ENGLISH = re.compile(
-    "[" + "".join(chr(point) for point in _NON_ENGLISH_CODEPOINTS) + "]"
-)
+#: Only letters. Punctuation that carries no language (the em dash and the
+#: section sign used throughout the protocol prose) is allowed by name, so the
+#: checker does not force the documents into ASCII typography.
+_ALLOWED_NON_ASCII = frozenset("\u2014\u00a7\u2013\u2018\u2019\u201c\u201d")
+
+
+def _non_english_letters(line: str) -> list[str]:
+    """Every non-ASCII LETTER in one line, in order."""
+    return [
+        character
+        for character in line
+        if ord(character) > 127
+        and character not in _ALLOWED_NON_ASCII
+        and unicodedata.category(character).startswith("L")
+    ]
 
 
 @pytest.mark.parametrize("suffix", [".py", ".md", ".sh"])
@@ -143,9 +214,23 @@ def test_the_lines_own_files_are_english_only(suffix):
             continue
         text = path.read_text(encoding="utf-8")
         for number, line in enumerate(text.splitlines(), start=1):
-            if _NON_ENGLISH.search(line):
-                offenders.append(f"{path.relative_to(LINE_ROOT)}:{number}: {line.strip()}")
+            found = _non_english_letters(line)
+            if found:
+                offenders.append(
+                    f"{path.relative_to(LINE_ROOT)}:{number}: "
+                    f"{''.join(found)} in {line.strip()}"
+                )
     assert not offenders, "\n".join(offenders)
+
+
+def test_the_language_checker_catches_more_than_one_alphabet():
+    """The checker this replaced only knew Turkish, so it was a checker with
+    a hole in it. Every one of these must be caught."""
+    for sample in ("stra\u00dfe", "caf\u00e9", "\u03b1\u03b2", "\u044f",
+                   "\u4e00", "\u00f6l\u00e7"):
+        assert _non_english_letters(sample), sample
+    # ...and ordinary English prose with protocol punctuation must not be.
+    assert not _non_english_letters("the ladder \u2014 see \u00a7 4.6 \u2013 is fixed")
 
 
 #: Names from earlier work that must not reappear in anything this line

@@ -191,7 +191,9 @@ def gate_rows(tmp_path_factory) -> list[dict]:
     ledger = Ledger(tmp_path / "candidates.jsonl")
     # A late-bound dispatcher: the callback needs the resolver, which needs the
     # network, which the session builds. The engine still calls exactly one
-    # hook, and nothing private is touched.
+    # hook, and nothing private is touched -- see `global_step_fn` below for
+    # the step count, which is derived from this hook rather than read off the
+    # train loop's internals.
     hook: dict[str, object] = {}
 
     def dispatch(round_index: int) -> None:
@@ -216,8 +218,19 @@ def gate_rows(tmp_path_factory) -> list[dict]:
         event_index_fn=lambda: 0,
         committed_count_fn=lambda: 0,
         round_index_fn=lambda: len(rounds_seen),
-        global_step_fn=lambda: int(train_loop._step_offset),
-        tokens_consumed_fn=lambda: int(train_loop._step_offset)
+        # Derived from the PUBLIC round hook, not from the loop's private
+        # `_step_offset`. The library exposes `set_step_offset` and no getter,
+        # and the earlier version of this line read the private attribute two
+        # lines under a comment claiming nothing private was touched.
+        #
+        # The derivation is exact rather than approximate: the growth
+        # controller requests exactly `train_steps_per_round` steps per round
+        # and raises `InsufficientTrainingStepsError` if the segment returns
+        # any other count, so a completed round is always exactly that many
+        # steps. The launcher will use the same identity for the same reason.
+        global_step_fn=lambda: len(rounds_seen) * STEPS_PER_ROUND,
+        tokens_consumed_fn=lambda: len(rounds_seen)
+        * STEPS_PER_ROUND
         * BATCH_SIZE
         * SEQ_LEN,
         validation_loss_fn=lambda: None,

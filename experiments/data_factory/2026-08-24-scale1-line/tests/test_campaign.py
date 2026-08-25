@@ -9,6 +9,8 @@ says why.
 """
 from __future__ import annotations
 
+import json
+
 from pathlib import Path
 
 import pytest
@@ -492,3 +494,86 @@ def test_the_rescue_lane_probes_its_members_and_never_at_n1000(tmp_path):
     for row in rescued:
         assert row["N"] == int(prereg.RESCUE_DEEPEST_HORIZON)
         assert row["N"] != 1000
+
+
+def test_the_winner_falls_back_when_the_deepest_rung_has_no_healthy_candidate(
+    tmp_path,
+):
+    """The winner is `top[0]` of the DEEPEST COMPLETED ranking rung.
+
+    "Completed" is doing the work: when nothing survives at N1000 the answer
+    is N400's best, not "no winner". Only the happy path was covered, so an
+    implementation that returned nothing here would have looked correct and
+    silently rolled back every event whose deep rung came up empty.
+    """
+    class _EmptyAtDepth(_StubRunner):
+        def probe(self, *, candidate_id, spec, horizon, crn_seed, tokens_per_step):
+            result = super().probe(
+                candidate_id=candidate_id,
+                spec=spec,
+                horizon=horizon,
+                crn_seed=crn_seed,
+                tokens_per_step=tokens_per_step,
+            )
+            if int(horizon) == 1000:
+                return ProbeResult(
+                    candidate_id=candidate_id,
+                    horizon=int(horizon),
+                    steps_requested=int(horizon),
+                    probe_status=ProbeStatus.CONSTRUCT_FAILED,
+                    base_loss_series=[3.0] * 12,
+                    constructed=False,
+                    detail="nothing survives the deep rung",
+                )
+            return result
+
+    campaign = _campaign(tmp_path, pool_size=60, runner=_EmptyAtDepth())
+    outcome, _ = campaign.run_event()
+
+    assert outcome.winner is not None, "an empty deep rung is not a dead event"
+    assert outcome.winner_horizon == 400
+
+    n400 = next(r for r in outcome.rungs if int(r.horizon) == 400)
+    assert outcome.winner == n400.ranked[0]
+
+
+def test_a_pool_that_fails_entirely_halts_the_run_and_leaves_the_reason(tmp_path):
+    """Protocol section 4.12: a winner declared by the ranking rungs is a hard
+    requirement, so an event where nothing at all survives is a failure and not
+    a degraded outcome.
+
+    That is the right line to draw. A short pool or a stratum shortfall is a
+    fact about the run; sixty consecutive construct failures is the generator
+    itself being broken -- a wrong parameter band, a drifted catalogue -- and
+    continuing would fill the dataset with evidence about a bug.
+
+    The assertions cover the ORDER as much as the raise: the marker and the
+    sentinel must already be on disk when the exception leaves, because the
+    growth controller catches it and turns it into a rollback. Without them the
+    run would carry on.
+    """
+    from scale1_line.integrity import (
+        HALT_MARKER_NAME,
+        STOP_SENTINEL_NAME,
+        IntegrityFailure,
+    )
+
+    campaign = _campaign(
+        tmp_path,
+        pool_size=60,
+        runner=_StubRunner(broken={f"cand_{i:03d}" for i in range(60)}),
+    )
+    with pytest.raises(IntegrityFailure, match="no winner"):
+        campaign.run_event()
+
+    assert (tmp_path / HALT_MARKER_NAME).exists()
+    assert (tmp_path / STOP_SENTINEL_NAME).exists()
+
+    marker = json.loads((tmp_path / HALT_MARKER_NAME).read_text(encoding="utf-8"))
+    assert any("winner" in problem for problem in marker["problems"])
+
+    # And the failures themselves are still DATA (H4): sixty unbuildable
+    # candidates is a finding about the generator, not rows to discard.
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+    assert len(rows) == 60
+    assert all(row["probe"]["probe_status"] == "construct_failed" for row in rows)

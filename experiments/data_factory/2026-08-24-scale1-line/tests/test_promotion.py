@@ -160,11 +160,43 @@ def test_the_diversity_cap_displaces_and_records_who_displaced_whom():
         seed=2,
         candidate_pool_size=POOL_SIZE,
     )
-    assert len(plan.ledger.members_of(Lane.TOP)) == DIVERSITY_CAP
+    top = plan.ledger.members_of(Lane.TOP)
+    assert len(top) == DIVERSITY_CAP
+
+    # WHICH six, not merely how many. The rule is that the cap removes the
+    # LOWEST-ranked member of an over-represented family, so what survives is
+    # the head of the ordering. Asserting only the count let an implementation
+    # that kept the WORST six pass -- the exact failure section 4.7 exists to
+    # prevent, and the exact shape of the screen bug that dropped 30 of 60.
+    assert top == tuple(ranked[:DIVERSITY_CAP])
+
     assert plan.displaced, "capped-out candidates must be recorded"
+    displaced_ids = {record.candidate_id for record in plan.displaced}
+    # Nobody is both kept and displaced: the survivors are the head of the
+    # ordering and everything the cap removed sits below them.
+    assert displaced_ids.isdisjoint(top)
+    assert set(ranked[DIVERSITY_CAP:]) >= displaced_ids
     for record in plan.displaced:
         assert record.reason == "diversity_cap_displaced"
         assert "one_family" in record.detail
+
+
+def test_the_bottom_stratum_keeps_the_tail_when_the_cap_bites():
+    """`bottom` is the other end of the SAME ordering, so the cap must take
+    its members from the tail inward, not from the head."""
+    ranked = _pool(40)
+    signatures = {candidate: "one_family" for candidate in ranked}
+    plan = plan_promotion(
+        horizon=Horizon.N125,
+        ranked=ranked,
+        eligible_for_blind_draw=ranked,
+        signatures=signatures,
+        seed=2,
+        candidate_pool_size=POOL_SIZE,
+    )
+    bottom = plan.ledger.members_of(Lane.BOTTOM)
+    quota = min(len(bottom), DIVERSITY_CAP)
+    assert bottom == tuple(ranked[-quota:])
 
 
 def test_the_cap_keeps_the_highest_ranked_member_of_a_family():

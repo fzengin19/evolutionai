@@ -135,14 +135,77 @@ def test_the_stop_flag_is_the_engines_own_seam():
 
 
 def test_no_clock_can_end_a_tour():
-    """Protocol H1: any seconds-based cut is wrong by construction."""
-    import inspect as py_inspect
+    """Protocol H1, tested by BEHAVIOUR: the governor's answer must not move
+    when the clock does.
 
-    import scale1_line.tour_governor as module
+    The previous version of this test grepped the module's source for four
+    spellings of "time". It passed for `time.perf_counter`, `time.monotonic_ns`
+    and `datetime.utcnow`, and it only ever looked at one module -- so it
+    enforced "this file does not contain these four strings" while claiming to
+    enforce "no time budget anywhere". A source-presence assertion survives
+    every mutation that keeps the text and changes the meaning.
+    """
+    import time as time_module
 
-    source = py_inspect.getsource(module)
-    for banned in ("time.time", "time.monotonic", "datetime.now", "elapsed_seconds"):
-        assert banned not in source, f"{banned} would be a time budget"
+    governor = TourGovernor(target_commits=15)
+    governor.record(CommitOutcome.COMMITTED)
+
+    real_monotonic = time_module.monotonic
+    real_time = time_module.time
+    try:
+        # Jump the clock forward by a year, twice, in both readings any
+        # implementation could plausibly consult.
+        offset = 365 * 24 * 3600.0
+        time_module.monotonic = lambda: real_monotonic() + offset
+        time_module.time = lambda: real_time() + offset
+        assert governor.should_stop is False
+        assert governor.stop_reason is None
+
+        offset *= 2
+        assert governor.should_stop is False
+    finally:
+        time_module.monotonic = real_monotonic
+        time_module.time = real_time
+
+    # And the thing that DOES end a tour still ends it.
+    for _ in range(14):
+        governor.record(CommitOutcome.COMMITTED)
+    assert governor.should_stop is True
+
+
+def test_no_module_of_this_line_reads_a_clock_to_make_a_decision():
+    """H1 says "anywhere", so the scan covers the whole line, not one module.
+
+    Wall-clock READINGS are legitimate and expected: step timings are recorded
+    as data under H6, and the cost model consumes them. What H1 forbids is a
+    clock deciding anything. The two are told apart by where the reading goes:
+    a module that both reads a clock and branches on the elapsed value is the
+    violation, and the allowlist below names the two modules that only ever
+    record it.
+    """
+    import ast
+
+    from pathlib import Path
+
+    RECORDS_ONLY = {"step_series.py", "probe_runner.py"}
+    CLOCK_NAMES = {"time", "monotonic", "perf_counter", "monotonic_ns",
+                   "time_ns", "process_time", "now", "utcnow", "today"}
+
+    code_dir = Path(__file__).resolve().parent.parent / "code"
+    offenders = []
+    for path in sorted(code_dir.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        reads_clock = any(
+            isinstance(node, ast.Attribute) and node.attr in CLOCK_NAMES
+            for node in ast.walk(tree)
+        )
+        if reads_clock and path.name not in RECORDS_ONLY:
+            offenders.append(path.name)
+    assert not offenders, (
+        f"{offenders} read a clock; under H1 a clock may be RECORDED but may "
+        "never decide anything, so a new reader must be reviewed and either "
+        "removed or added to the records-only allowlist with a reason"
+    )
 
 
 # --------------------------------------------------------------------------
