@@ -306,3 +306,102 @@ def test_a_finite_boundary_pair_still_computes_the_gain():
     ]
     gain = realized_validation_gain(round_rows=rows, committing_segment_index=0)
     assert gain == pytest.approx(0.2)
+
+
+# --------------------------------------------------------------------------
+# The health gate's thresholds are PRE-REGISTERED, not inline
+# --------------------------------------------------------------------------
+
+
+def test_every_health_threshold_lives_in_the_preregistration():
+    """A threshold the code owns can be tuned after seeing the data it
+    produced, which is the one thing pre-registration exists to prevent.
+
+    All four gate the dataset, and until 2026-08-25 none of them were written
+    down: they sat inline in `health.py` while `preregistration.py`'s own
+    docstring promised that no other module carries a protocol constant.
+    """
+    import ast
+    from pathlib import Path
+
+    from scale1_line import health, preregistration
+
+    NAMES = (
+        "DIVERGENCE_MARGIN",
+        "ISLAND_ALIVE_FLOOR",
+        "EXCESS_MULTIPLE",
+        "SPIKE_BOUND",
+        "RECOVERY_CRITERION_ID",
+    )
+    for name in NAMES:
+        assert hasattr(preregistration, name), f"{name} is not pre-registered"
+        assert getattr(health, name) is getattr(preregistration, name)
+
+    # And `health.py` must not re-declare any of them: an assignment there
+    # would shadow the pre-registered value while still passing the identity
+    # check above at import time only by coincidence.
+    source = Path(health.__file__).read_text(encoding="utf-8")
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in NAMES:
+                    raise AssertionError(
+                        f"health.py re-declares {target.id} at line {node.lineno}"
+                    )
+
+
+def test_the_spike_bound_clears_the_measured_noise_floor():
+    """Pinned to the calibration in `results/spike_bound_calibration.md`.
+
+    The base wanders up to ~0.20 nats with NO growth at all (three seeds:
+    0.1971, 0.1993, 0.1914 -- measured on the real device at this geometry).
+    A bound at or below that quarantines healthy candidates for ordinary
+    batch-to-batch variation, so the floor is a hard lower bound on any
+    future revision of this constant, not a suggestion.
+    """
+    from scale1_line.preregistration import SPIKE_BOUND
+
+    MEASURED_NOISE_CEILING = 0.1993  # the worst of the three seeds
+    assert SPIKE_BOUND > MEASURED_NOISE_CEILING
+    # And with margin: a docked candidate adds the ramping gate's variance on
+    # top of the floor, and that part was not measured.
+    assert SPIKE_BOUND >= 2.0 * MEASURED_NOISE_CEILING
+
+
+def test_a_spike_inside_the_noise_floor_is_not_a_quarantine():
+    from scale1_line.health import assess
+    from scale1_line.preregistration import SPIKE_BOUND
+
+    verdict = assess(
+        constructed=True,
+        identity_preserved=True,
+        loss_series=[3.0, 3.15, 3.0, 2.9],
+        dock_time_loss=3.0,
+        max_loss_spike=0.19,
+        island_alive_ratio=1.0,
+        gate_delta_shock=False,
+        spike_bound=SPIKE_BOUND,
+    )
+    assert not verdict.hard_broken
+    assert not verdict.quarantined
+
+
+def test_a_spike_well_past_the_bound_is_a_quarantine_not_an_elimination():
+    """Shocked is not broken: the candidate stays in the data and stays
+    eligible for rescue."""
+    from scale1_line.health import assess
+    from scale1_line.preregistration import SPIKE_BOUND
+
+    verdict = assess(
+        constructed=True,
+        identity_preserved=True,
+        loss_series=[3.0, 4.2, 3.1, 2.95],
+        dock_time_loss=3.0,
+        max_loss_spike=SPIKE_BOUND * 2.4,
+        island_alive_ratio=1.0,
+        gate_delta_shock=False,
+        spike_bound=SPIKE_BOUND,
+    )
+    assert verdict.quarantined
+    assert not verdict.hard_broken
+    assert verdict.flags["loss_spike"] is True

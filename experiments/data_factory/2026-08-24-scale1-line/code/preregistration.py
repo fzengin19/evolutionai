@@ -197,3 +197,63 @@ ANCHOR_BATCH_COUNT = 8
 #: cross-horizon transfer claim may be evaluated at all.
 SUFFICIENCY_N125_N400_PAIRS = 120
 SUFFICIENCY_N400_N1000_PAIRS = 40
+
+
+# --------------------------------------------------------------------------
+# The health gate (preregistration section 8)
+# --------------------------------------------------------------------------
+#
+# These four numbers decide which candidates are eliminated, which are
+# quarantined, and which quarantined ones come back. They lived inline in
+# `health.py` until 2026-08-25, which contradicted this module's own opening
+# promise that no other module carries a protocol constant -- and left the
+# thresholds that gate every row outside the pre-registration entirely. A
+# threshold that is not pre-registered can be revised in the light of the data
+# it produced, which is the one thing pre-registration exists to prevent.
+
+#: The recovery criterion's identity. Travels in every row, so a later change
+#: to any of these numbers is visible IN THE DATA rather than only in a diff.
+RECOVERY_CRITERION_ID = "joint_recovery_1"
+
+#: Sustained-divergence margin, in nats above the dock-time loss.
+DIVERGENCE_MARGIN = 0.05
+
+#: A candidate is dead-gradient if fewer than this fraction of its probe steps
+#: show a finite, non-zero island gradient.
+ISLAND_ALIVE_FLOOR = 0.90
+
+#: Recovery requires the loss excess to have closed to within this multiple of
+#: SPIKE_BOUND. With the bound at 0.50 this is 1.50 nats -- deliberately
+#: generous, because rescue asks "did it come back", not "was it never hurt".
+EXCESS_MULTIPLE = 3.0
+
+#: Above this excess over the dock-time loss, a candidate is QUARANTINED:
+#: excluded from ranking, kept in the data, eligible for rescue.
+#:
+#: MEASURED, not inherited. The value arrived from the earlier PARALLEL lego
+#: work, where a dock genuinely shocked the model. It does not here: the gate
+#: initialises at 1e-4, so a docked candidate starts at the base's own loss and
+#: every excess afterwards is training-induced. That made the inherited number
+#: an open question rather than a safe default.
+#:
+#: So the noise floor was measured directly, on the real device, at this
+#: scale's geometry (dim 192, 7 blocks, the pinned batch), with no growth at
+#: all: warm the base for 1,500 steps -- a dock happens at a STALL, not at
+#: initialisation -- then record max(loss_t - loss_0) over the next 1,000.
+#: Three seeds, run 2026-08-25:
+#:
+#:     seed 0: 0.1971    seed 1: 0.1993    seed 2: 0.1914
+#:
+#: So an untouched base wanders up to ~0.20 nats on its own. A bound at or
+#: below that would quarantine healthy candidates for ordinary batch-to-batch
+#: variation. 0.50 sits at 2.5x the measured floor, and the margin is wanted
+#: rather than merely tolerated: a docked candidate carries the ramping gate's
+#: variance ON TOP of this, and that part is not measured here.
+#:
+#: A second reading from the same run: the maximum fell inside the first 50
+#: steps for every seed, identically at all four horizons. `max_loss_spike` is
+#: therefore an N50 statistic in practice, and deeper rungs add nothing to it.
+#:
+#: The raw `max_loss_spike` is recorded on every row regardless (H6), so this
+#: threshold can be re-examined in analysis without re-collecting anything.
+SPIKE_BOUND = 0.50

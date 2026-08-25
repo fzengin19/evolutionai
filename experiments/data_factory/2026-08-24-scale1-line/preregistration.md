@@ -185,4 +185,56 @@ Never one shared seed. Cross-tour cohorts differ by construction.
     extreme-horizon stage: one seeded-random event index per tour, drawn at
            tour start; 4 members, one per stratum; never relocated
 
+## 8. The health gate
+
+    sustained-divergence margin:   0.05 nats above the dock-time loss
+    dead-gradient floor:           finite, non-zero island gradient in
+                                   >= 90% of probe steps
+    spike bound:                   0.50 nats above the dock-time loss
+    recovery excess multiple:      3.0 x the spike bound (so 1.50 nats)
+    recovery criterion id:         joint_recovery_1
+
+These four numbers decide who is eliminated, who is quarantined and who
+comes back, and until 2026-08-25 not one of them was written down here —
+they lived inline in `health.py`. A threshold outside the pre-registration
+can be revised in the light of the data it produced, which is the single
+thing pre-registration exists to prevent.
+
+### 8.1 Where the spike bound came from — measured, not inherited
+
+The value arrived from the earlier PARALLEL lego work, where docking a
+block genuinely shocked the model. **It does not shock the model here.**
+The gate initialises at 1e-4, so a docked candidate starts at the base's
+own loss and everything above it afterwards is training-induced. That made
+the inherited number an open question rather than a safe default.
+
+So the noise floor was measured directly rather than argued about. On the
+real device, at this scale's geometry (dim 192, 7 blocks, the pinned
+batch), with **no growth at all**: warm the base for 1,500 steps — a dock
+happens at a STALL, not at initialisation — then record
+`max(loss_t − loss_0)` over the next 1,000 steps. Three seeds, 2026-08-25:
+
+| seed | noise ceiling | dock-time loss |
+|---|---|---|
+| 0 | 0.1971 | 5.5837 |
+| 1 | 0.1993 | 5.5474 |
+| 2 | 0.1914 | 5.5581 |
+
+An untouched base wanders up to ~0.20 nats on its own, and the three seeds
+agree closely enough that the ceiling is a real property rather than a
+sample. A bound at or below 0.20 would therefore quarantine healthy
+candidates for ordinary batch-to-batch variation.
+
+**0.50 is 2.5x the measured floor**, and the margin is wanted rather than
+merely tolerated: a docked candidate carries the ramping gate's variance on
+top of this, and that part is NOT measured here. An honest reading is that
+0.50 is bounded below by evidence and above by judgement.
+
+A second reading from the same run: in every seed the maximum fell inside
+the first 50 steps, identically at all four horizons. `max_loss_spike` is
+therefore an N50 statistic in practice; the deeper rungs add nothing to it.
+
+The raw `max_loss_spike` is recorded on every row regardless (H6), so this
+threshold can be re-examined in analysis without re-collecting anything.
+
 No time budget exists anywhere in this line.

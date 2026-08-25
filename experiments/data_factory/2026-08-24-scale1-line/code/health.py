@@ -18,20 +18,16 @@ import math
 from dataclasses import dataclass, field
 from typing import Sequence
 
-#: The pre-registered recovery criterion. All four conditions, never loss
-#: alone. The id travels in every row so a later change is visible in the data.
-RECOVERY_CRITERION_ID = "joint_recovery_1"
-
-#: Sustained-divergence margin (protocol section 4.5).
-DIVERGENCE_MARGIN = 0.05
-
-#: A candidate is dead-gradient if fewer than this fraction of its steps show
-#: a finite, non-zero island gradient.
-ISLAND_ALIVE_FLOOR = 0.90
-
-#: Recovery requires the loss excess to have closed to within this multiple of
-#: the spike bound.
-EXCESS_MULTIPLE = 3.0
+# The gate's four thresholds are PRE-REGISTERED, not declared here. They are
+# re-exported so this module reads the way it always did, but there is exactly
+# one place any of them can be changed (protocol section 4.5).
+from .preregistration import (  # noqa: F401
+    DIVERGENCE_MARGIN,
+    EXCESS_MULTIPLE,
+    ISLAND_ALIVE_FLOOR,
+    RECOVERY_CRITERION_ID,
+    SPIKE_BOUND,
+)
 
 
 @dataclass(frozen=True)

@@ -334,6 +334,16 @@ Dividing by parameter count breaks the ranking at scale 5 and is not used.
 The `top` and `bottom` strata are the two ends of this SAME ordering.
 
 ### 4.5 Health gate and the rescue criterion
+
+All four thresholds are pre-registered (§8 of the pre-registration):
+divergence margin 0.05, dead-gradient floor 0.90, **spike bound 0.50**,
+recovery excess multiple 3.0. The spike bound is the one that had no number
+anywhere until 2026-08-25 — it was carried inline in the code, inherited
+from the parallel lego work where a dock genuinely shocked the model. It
+does not shock the model here (the gate starts at 1e-4), so the bound was
+MEASURED against this scale's own noise floor rather than assumed;
+§8.1 of the pre-registration records the run and the three readings.
+
 - **HARD** (candidate eliminated): construct failure, identity failure,
   sustained divergence (margin 0.05), dead gradient, NaN/Inf.
 - **QUARANTINE** (excluded from ranked selection, NOT deleted, eligible

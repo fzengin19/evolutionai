@@ -147,7 +147,7 @@ class StratifiedCampaign:
         chain_index: Callable[[], int],
         tour_index: int,
         run_directory: Any,
-        spike_bound: float = 0.5,
+        spike_bound: float = prereg.SPIKE_BOUND,
         reference_probe: Callable[..., Sequence[ProbeResult]] | None = None,
         canary_probe: Callable[..., CanaryReading] | None = None,
         extreme_horizon_event: int | None = None,
