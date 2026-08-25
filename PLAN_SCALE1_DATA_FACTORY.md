@@ -362,6 +362,14 @@ member per stratum, each carrying its inclusion probability. This is the
 only evidence that short-horizon ranking transfers to a genuinely long
 horizon.
 
+**The recorded probability is the UNCONDITIONAL one.** The draw excludes
+what earlier strata already took, so the cohort holds four distinct
+candidates; the number written down is `1 / |band|` using the band's
+ORIGINAL size. That is not an approximation — marginalising over the
+anchor's pick gives exactly `1 / |band|` whether or not the anchor landed
+inside the band. Recording the post-exclusion value would overstate the
+weight of roughly a third of the cohort.
+
 **The strata are BANDS of the N1000 ordering, and the anchor is drawn
 first.** The three named bands are disjoint thirds — best, middle, worst —
 and `random_finite` is uniform over the whole finite set. Two properties

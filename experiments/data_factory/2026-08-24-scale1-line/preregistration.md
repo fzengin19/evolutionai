@@ -26,8 +26,10 @@ Fractions used when the pool comes up short: 0.24 / 0.12 / 0.08 at N125 and
 the eligible pool. Quotas are CAPS; a shortfall is recorded and never
 reallocated across strata. Pool floor for the `degraded_pool` flag: **60**.
 
-Additive lanes: rescue (<= 10 at N125, N400 for those meeting the recovery
-criterion, never N1000), reference (2 candidates through N50/N125/N400),
+Additive lanes: rescue (<= 10 at N125, then N400 for those meeting the
+recovery criterion, never N1000 -- BOTH tiers run; the deep tier alone
+would let the recovery criterion decide nothing), reference (2 candidates
+through N50/N125/N400),
 null canary (1 at N50).
 
 Diversity cap: at most **6** candidates per attention signature per

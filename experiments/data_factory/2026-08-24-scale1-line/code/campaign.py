@@ -40,7 +40,7 @@ from .promotion import (
     plan_rescue,
     plan_screen,
 )
-from .row_builder import RowBuilder
+from .row_builder import RowBuilder, RowContractError
 from .row_contract import RANKING_RUNGS, Horizon
 from .sampling import Draw, cumulative_probability
 
@@ -166,6 +166,7 @@ class StratifiedCampaign:
         self._reference_probe = reference_probe
         self._canary_probe = canary_probe
         self._extreme_horizon_event = extreme_horizon_event
+        self._current_event_index = 0
         self._event_index = 0
         self.outcomes: list[EventOutcome] = []
 
@@ -175,9 +176,23 @@ class StratifiedCampaign:
         """Run one event's full ladder and return the winner's spec."""
         outcome, specs = self.run_event()
         if outcome.winner is None:
-            raise RuntimeError(
-                f"event {outcome.event_index} produced no winner; the integrity "
-                "check should already have halted the run"
+            # Defensive: `validate_event` should already have halted. But a
+            # bare raise here would be caught by the growth controller and
+            # recorded as a rollback, so if the validator ever DOES let this
+            # through, the run would continue past a broken instrument -- the
+            # exact failure the halt discipline exists to prevent. A defensive
+            # check that fails silently is worse than none, because it reads
+            # like protection.
+            halt(
+                run_directory=self._run_directory,
+                report=IntegrityReport(
+                    problems=[
+                        f"event {outcome.event_index} produced no winner and "
+                        "the event validator did not catch it"
+                    ]
+                ),
+                event_index=int(outcome.event_index),
+                detail="no winner reached the recipe's return",
             )
         return specs[outcome.winner]
 
@@ -186,6 +201,9 @@ class StratifiedCampaign:
     def run_event(self) -> tuple[EventOutcome, dict[str, Any]]:
         event_index = self._event_index
         self._event_index += 1
+        # The counter above already points at the NEXT event, so anything that
+        # reports "which event am I in" must read this instead of the counter.
+        self._current_event_index = event_index
         chain_index = int(self._chain_index())
 
         seed = prereg.candidate_generator_seed(
@@ -421,7 +439,7 @@ class StratifiedCampaign:
                 )
             probability_chain[candidate_id].append(draw.inclusion_probability)
 
-            row = self._row_builder.build(
+            row = self._build_row(
                 candidate_id=candidate_id,
                 genome=_genome_of(specs[candidate_id], candidate_id, signatures),
                 horizon=horizon,
@@ -452,6 +470,28 @@ class StratifiedCampaign:
         return outcome
 
     # -- the additive lanes ----------------------------------------------
+
+    def _build_row(self, **fields: Any) -> dict[str, Any]:
+        """Build one row, halting the run if it fails its own contract.
+
+        `RowContractError` is raised for a malformed ROW -- an inconsistency
+        in the record rather than a fact about the run (protocol section
+        4.12). `RowBuilder`'s own docstring says the live caller must write
+        the halt marker before letting it propagate, and until now no caller
+        did: every probed candidate's row goes through here, so a contract
+        failure became a rollback and the run carried on writing rows from
+        the same broken builder.
+        """
+        try:
+            return self._row_builder.build(**fields)
+        except RowContractError as exc:
+            halt(
+                run_directory=self._run_directory,
+                report=IntegrityReport(problems=[str(exc)]),
+                event_index=int(self._current_event_index),
+                detail="a row failed the row contract",
+            )
+            raise  # unreachable; `halt` always raises
 
     def _probe_additive(
         self,
@@ -484,7 +524,7 @@ class StratifiedCampaign:
         )
         verdict = result.health(spike_bound=self._spike_bound)
         chain = tuple(probability_chain.get(candidate_id, ()))
-        row = self._row_builder.build(
+        row = self._build_row(
             candidate_id=candidate_id,
             genome=_genome_of(specs[candidate_id], candidate_id, signatures),
             horizon=horizon,
@@ -520,11 +560,19 @@ class StratifiedCampaign:
         attempt_index: int,
         probability_chain: Mapping[str, list[float | None]],
     ) -> tuple[Draw | None, int]:
-        """Quarantined candidates get one deeper look, and it is ADDITIVE.
+        """Quarantined candidates get a second look, in TWO tiers.
 
-        The deep rule is pinned at N400 and never N1000 (protocol section
-        4.2.1): a candidate that was shocked has to show it closed the excess,
-        and that is visible at N400. Rescue rows never displace a ranked slot.
+        The pre-registration is explicit: at most 10 drawn at N125, and then
+        N400 for those meeting the recovery criterion -- never N1000. Only the
+        second tier was implemented, which quietly turned the lane's own
+        question into a different one. The first tier asks "did the shock
+        pass?"; the second asks "and did the candidate then go on to do
+        something?". Running only the second gives every drawn member the deep
+        probe regardless of whether it recovered, so the recovery criterion --
+        the whole reason the lane is a lane and not a deletion -- decides
+        nothing.
+
+        Both tiers are ADDITIVE: rescue rows never displace a ranked slot.
         """
         quarantined: list[str] = []
         for rung in rungs:
@@ -536,18 +584,35 @@ class StratifiedCampaign:
         draw = plan_rescue(
             quarantined=quarantined, quota=prereg.RESCUE_QUOTA, seed=seed
         )
-        horizon = prereg.RESCUE_DEEPEST_HORIZON
         crn = prereg.crn_seed(
             chain_index=chain_index,
             event_index=event_index,
             rung_index=len(RANKING_RUNGS),
         )
         written = 0
+        recovered: list[str] = []
         for candidate_id in draw.members:
+            result = self._probe_additive(
+                candidate_id=candidate_id,
+                draw=draw,
+                horizon=prereg.RESCUE_FIRST_HORIZON,
+                crn=crn,
+                specs=specs,
+                signatures=signatures,
+                pool_size=pool_size,
+                attempt_index=attempt_index,
+                probability_chain=probability_chain,
+            )
+            written += 1
+            if result.recovery(spike_bound=self._spike_bound).recovered:
+                recovered.append(candidate_id)
+
+        # Tier two: only those that met the criterion, and never at N1000.
+        for candidate_id in recovered:
             self._probe_additive(
                 candidate_id=candidate_id,
                 draw=draw,
-                horizon=horizon,
+                horizon=prereg.RESCUE_DEEPEST_HORIZON,
                 crn=crn,
                 specs=specs,
                 signatures=signatures,

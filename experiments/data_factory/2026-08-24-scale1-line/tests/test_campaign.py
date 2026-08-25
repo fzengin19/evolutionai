@@ -490,10 +490,49 @@ def test_the_rescue_lane_probes_its_members_and_never_at_n1000(tmp_path):
         if row["selection_context"]["lane"] == "quarantine_rescue"
     ]
     assert rescued
-    assert {row["candidate_id"] for row in rescued} == set(outcome.rescue.members)
+
+    # Tier one: EVERY drawn member is probed at the first horizon.
+    first = [row for row in rescued if row["N"] == int(prereg.RESCUE_FIRST_HORIZON)]
+    assert {row["candidate_id"] for row in first} == set(outcome.rescue.members)
+
+    # Tier two is a SUBSET, gated on the recovery criterion -- otherwise the
+    # criterion decides nothing and the lane is just a second probe for all.
+    deep = [row for row in rescued if row["N"] == int(prereg.RESCUE_DEEPEST_HORIZON)]
+    assert {row["candidate_id"] for row in deep} <= set(outcome.rescue.members)
+
+    # And never the deep-horizon anchor, at either tier.
     for row in rescued:
-        assert row["N"] == int(prereg.RESCUE_DEEPEST_HORIZON)
+        assert row["N"] in {
+            int(prereg.RESCUE_FIRST_HORIZON),
+            int(prereg.RESCUE_DEEPEST_HORIZON),
+        }
         assert row["N"] != 1000
+
+
+def test_only_a_recovered_candidate_reaches_the_deep_rescue_tier(tmp_path):
+    from scale1_line import preregistration as prereg
+
+    runner = _StubRunner(quarantined={"cand_005", "cand_009"})
+    campaign = _campaign(tmp_path, pool_size=60, runner=runner)
+    outcome, _ = campaign.run_event()
+    assert outcome.rescue is not None
+
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+    deep = {
+        row["candidate_id"]
+        for row in rows
+        if row["selection_context"]["lane"] == "quarantine_rescue"
+        and row["N"] == int(prereg.RESCUE_DEEPEST_HORIZON)
+    }
+    first = {
+        row["candidate_id"]: row
+        for row in rows
+        if row["selection_context"]["lane"] == "quarantine_rescue"
+        and row["N"] == int(prereg.RESCUE_FIRST_HORIZON)
+    }
+    for candidate_id, row in first.items():
+        recovered = row["recovery"]["recovered"]
+        assert (candidate_id in deep) is bool(recovered), candidate_id
 
 
 def test_the_winner_falls_back_when_the_deepest_rung_has_no_healthy_candidate(
@@ -577,3 +616,38 @@ def test_a_pool_that_fails_entirely_halts_the_run_and_leaves_the_reason(tmp_path
     rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
     assert len(rows) == 60
     assert all(row["probe"]["probe_status"] == "construct_failed" for row in rows)
+
+
+def test_a_row_that_fails_its_contract_halts_instead_of_rolling_back(tmp_path):
+    """`RowBuilder`'s own docstring says the live caller must write the halt
+    marker before letting a contract failure propagate. No caller did.
+
+    Every probed candidate's row goes through the builder, so a contract
+    failure became a rollback and the run carried on writing rows from the
+    same broken builder -- exactly the quiet failure the halt discipline
+    exists to prevent.
+    """
+    from scale1_line.integrity import (
+        HALT_MARKER_NAME,
+        STOP_SENTINEL_NAME,
+        IntegrityFailure,
+    )
+    from scale1_line.row_builder import RowContractError
+
+    class _RefusingBuilder:
+        def build(self, **fields):
+            raise RowContractError("the anchor block is missing a field")
+
+    campaign = _campaign(tmp_path, pool_size=60, row_builder=_RefusingBuilder())
+
+    with pytest.raises(IntegrityFailure, match="anchor block is missing"):
+        campaign.run_event()
+
+    assert (tmp_path / HALT_MARKER_NAME).exists()
+    assert (tmp_path / STOP_SENTINEL_NAME).exists()
+
+    marker = json.loads((tmp_path / HALT_MARKER_NAME).read_text(encoding="utf-8"))
+    assert marker["detail"] == "a row failed the row contract"
+    # The event counter is bumped at the START of an event, so a report that
+    # read it would name the NEXT event and send a reader to the wrong rows.
+    assert marker["event_index"] == 0

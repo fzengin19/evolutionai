@@ -86,6 +86,13 @@ FIXED_QUOTA_HORIZONS: frozenset[Horizon] = frozenset({Horizon.N1000})
 #: Additive lanes. They never occupy a stratum slot and never displace a top,
 #: random or bottom candidate.
 RESCUE_QUOTA = 10
+
+#: The rescue lane is TWO-TIER. Every drawn member is probed at the first
+#: horizon, and only those meeting the recovery criterion continue to the
+#: deepest one. Running only the deep tier would give every drawn member the
+#: deep probe regardless of whether it recovered, and the recovery criterion
+#: -- the reason this is a lane rather than a deletion -- would decide nothing.
+RESCUE_FIRST_HORIZON = Horizon.N125
 RESCUE_DEEPEST_HORIZON = Horizon.N400
 REFERENCE_HORIZONS: tuple[Horizon, ...] = (Horizon.N50, Horizon.N125, Horizon.N400)
 NULL_CANARY_HORIZONS: tuple[Horizon, ...] = (Horizon.N50,)

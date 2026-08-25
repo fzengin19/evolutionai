@@ -288,6 +288,77 @@ def test_an_exhausted_band_is_recorded_unfilled_rather_than_refilled():
     assert block["unfilled_strata"] == list(cohort.unfilled_strata)
 
 
+def test_the_bands_stay_disjoint_at_every_pool_size():
+    """Disjointness is what the protocol pins, so it must hold everywhere.
+
+    The first version fell back to the whole ordering when the middle band
+    came up empty, which kept the `middle_finite` label over a completely
+    different population -- the same lie as refilling an exhausted band.
+    """
+    from scale1_line.cohort import _stratum_pools
+
+    for n in range(1, 13):
+        ids = [f"c{i}" for i in range(n)]
+        pools = _stratum_pools(ids)
+        seen: set[str] = set()
+        for stratum in ("top_finite", "middle_finite", "bottom_finite"):
+            band = set(pools[stratum])
+            assert not (band & seen), f"n={n}: {stratum} overlaps an earlier band"
+            seen |= band
+        assert pools["random_finite"] == ids
+
+
+def test_the_recorded_probability_is_the_unconditional_one():
+    """The draw excludes what earlier strata took; the RECORDED probability
+    must not.
+
+    Marginalising over the anchor's pick gives exactly 1/|band| whether or not
+    the anchor landed inside the band, so recording 1/(|band|-1) -- the
+    conditional value the first version wrote -- overstated the weight of
+    roughly a third of the cohort.
+    """
+    from scale1_line.cohort import _stratum_pools, select as select_cohort
+
+    survivors = [
+        {
+            "candidate_id": f"c{i}",
+            "probe": {"probe_status": "completed"},
+            "features": {"loss_drop_vs_base_last_window": 1.0 - i / 100},
+        }
+        for i in range(6)
+    ]
+    ordering = [f"c{i}" for i in range(6)]
+    bands = _stratum_pools(ordering)
+
+    # Every seed, so the assertion covers the case where the anchor lands
+    # inside a band and the case where it does not.
+    for seed in range(12):
+        cohort = select_cohort(event_index=0, survivors=survivors, seed=seed)
+        for member in cohort.members:
+            expected = 1.0 / len(bands[member.stratum])
+            assert member.inclusion_probability == pytest.approx(expected)
+            assert member.stratum_size == len(bands[member.stratum])
+
+
+def test_the_cohort_members_are_distinct_candidates():
+    """Four strata, four probes: the draw must not hand the same candidate
+    two slots, which would collide on the ledger key."""
+    from scale1_line.cohort import select as select_cohort
+
+    survivors = [
+        {
+            "candidate_id": f"c{i}",
+            "probe": {"probe_status": "completed"},
+            "features": {"loss_drop_vs_base_last_window": 1.0 - i / 100},
+        }
+        for i in range(6)
+    ]
+    for seed in range(12):
+        cohort = select_cohort(event_index=0, survivors=survivors, seed=seed)
+        ids = [member.candidate_id for member in cohort.members]
+        assert len(ids) == len(set(ids))
+
+
 def test_a_one_candidate_band_is_flagged_degenerate():
     from scale1_line.cohort import select as select_cohort
 

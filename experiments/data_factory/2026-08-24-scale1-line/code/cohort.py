@@ -122,10 +122,17 @@ def _stratum_pools(ids):
     order = list(ids)
     n = len(order)
     band = max(1, n // 3)
+    middle = order[band : n - band]
     return {
         "top_finite": order[:band],
-        "middle_finite": order[band : n - band] or order,
-        "bottom_finite": order[n - band :],
+        # No `or order` fallback. A short ordering leaves the middle band
+        # EMPTY, and an empty band is recorded unfilled -- the earlier
+        # fallback silently handed it the whole set while keeping the
+        # `middle_finite` label, which is the same lie as refilling an
+        # exhausted band from everyone. Disjointness is what the protocol
+        # pins, so it holds at every pool size or the band goes unfilled.
+        "middle_finite": middle,
+        "bottom_finite": order[n - band :] if n > band else [],
         "random_finite": order,
     }
 
@@ -184,7 +191,18 @@ def select(
     unfilled: list[str] = []
     taken: set[str] = set()
     for stratum in COHORT_STRATA:
-        pool = [cid for cid in pools[stratum] if cid not in taken]
+        band = pools[stratum]
+        # The DRAW excludes what earlier strata already took, so the cohort
+        # holds four distinct candidates. The RECORDED probability is the
+        # unconditional one, 1 / |band|, because that is what protocol
+        # section 4.11 defines ("quota / stratum size") and because it is
+        # exactly right: marginalising over the anchor's pick,
+        #   P(c drawn into band B) = (1 - |B|/n)/|B| + ((|B|-1)/n)/(|B|-1)
+        #                          = 1/|B|,
+        # independent of whether the anchor landed inside B. Recording
+        # 1/(|B|-1) -- the conditional value, which the first version wrote
+        # -- would overstate the weight of a third of the cohort.
+        pool = [cid for cid in band if cid not in taken]
         if not pool:
             # No fallback to the full set. Filling a `bottom_finite` slot from
             # everyone and still labelling it `bottom_finite` would put a lie
@@ -198,9 +216,9 @@ def select(
             CohortMember(
                 candidate_id=chosen,
                 stratum=stratum,
-                inclusion_probability=1.0 / len(pool),
-                stratum_size=len(pool),
-                degenerate=len(pool) == 1,
+                inclusion_probability=1.0 / len(band),
+                stratum_size=len(band),
+                degenerate=len(band) == 1,
             )
         )
     return Cohort(
