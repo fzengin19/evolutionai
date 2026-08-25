@@ -347,10 +347,40 @@ The `top` and `bottom` strata are the two ends of this SAME ordering.
 
 Once per tour, a frozen, outcome-blind cohort of one event's N1000
 survivors is probed at 3,000 steps, stratified over
-`finite_tail` / `top_finite` / `bottom_finite` / `random_finite` — one
+`top_finite` / `middle_finite` / `bottom_finite` / `random_finite` — one
 member per stratum, each carrying its inclusion probability. This is the
 only evidence that short-horizon ranking transfers to a genuinely long
 horizon.
+
+**The strata are BANDS of the N1000 ordering, and the anchor is drawn
+first.** The three named bands are disjoint thirds — best, middle, worst —
+and `random_finite` is uniform over the whole finite set. Two properties
+are pinned because the first implementation got both wrong and neither
+would have announced itself:
+
+*Every band holds more than one candidate wherever the ordering allows it.*
+Single-candidate pools make the recorded inclusion probability 1/1, so a
+"draw" with nothing to choose between becomes a number a weighted estimator
+will happily consume. Thirds give two candidates per band at the
+pre-registered N1000 size of six, which is the smallest split that still
+leaves a choice.
+
+*`random_finite` is drawn BEFORE the bands take anything.* It is the
+cohort's unbiased anchor, so it must be uniform over the whole set; drawn
+last, after three picks had been removed, it would be uniform over the
+remainder — a different population than its recorded probability claims.
+
+The fourth stratum was originally named `finite_tail`, which described
+nothing the other three did not, and was implemented as the same single
+candidate as `bottom_finite`: four names over three populations. It is
+`middle_finite` — the body of the ordering. Without it the cohort sees only
+the extremes, and a rank correlation estimated from extremes alone is
+inflated, which is precisely the question this stage exists to answer
+honestly.
+
+A band the ordering cannot fill is recorded as UNFILLED. It is never
+refilled from the whole set under the old label: that would put a lie in
+the stratum column, and the stratum column is the entire instrument.
 
 **It is a FRESH probe, not a resumed one.** A member is docked and trained
 for 3,000 steps from the base, exactly like every other rung. The original
@@ -535,6 +565,7 @@ a claim this dataset can support.
 
 | lane | probability | origin tag |
 |---|---|---|
+| the N50 screen (a CENSUS) | **1.0**, and legitimately so | `census_all_candidates` |
 | `outcome_blind_random` | quota / eligible pool at that horizon — a genuine sampling probability | `quota_over_eligible_pool` |
 | `top`, `bottom` | **null**, NOT 1.0 | `deterministic_rank_selection` |
 | `quarantine_rescue` | quota / quarantined pool | `quota_over_quarantine_pool` |
@@ -545,6 +576,25 @@ Recording 1.0 for a deterministically chosen candidate would be a lie
 dressed as data: it would let a downstream weighted estimator silently
 treat a purposive case-control arm as a probability sample. A null with an
 origin tag makes the impossibility explicit at the point of use.
+
+**The screen is the one place 1.0 is the truth, and recording null there
+was the original error.** At N50 nothing is selected: every candidate the
+generator produced is measured. Membership is certain BY CONSTRUCTION
+rather than by anyone's choice — the exact opposite of the purposive cut
+the rule guards against. The ORIGIN TAG, not the lane, is what tells the
+two apart, which is why the tag is checked alongside the value rather than
+derived from the lane.
+
+Recording null at the screen looked conservative and was destructive: null
+propagates through the cumulative product below, so every candidate sampled
+at a later rung inherited a null cumulative and the unbiased lane — the only
+lane that may carry a population claim at all — could weight nothing. A
+stage that includes everyone contributes a factor of exactly one.
+
+A census also SUPPORTS a population claim, and the strongest kind: at the
+screen there is no sampling error to carry. The claim is refused only where
+the row's origin is a rank cut, never merely because the lane column reads
+`top`.
 
 **Staged promotions compound.** A candidate at N400 was already sampled
 into N125. Its per-stage probability is therefore not its overall one, so
