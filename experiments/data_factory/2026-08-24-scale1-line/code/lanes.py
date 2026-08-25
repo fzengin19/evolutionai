@@ -28,6 +28,7 @@ class ProbabilityOrigin(str, Enum):
     """How the recorded inclusion probability came about."""
 
     QUOTA_OVER_ELIGIBLE_POOL = "quota_over_eligible_pool"
+    CENSUS_ALL_CANDIDATES = "census_all_candidates"
     DETERMINISTIC_RANK_SELECTION = "deterministic_rank_selection"
     QUOTA_OVER_QUARANTINE_POOL = "quota_over_quarantine_pool"
     FROZEN_STRATUM_DESIGN = "frozen_stratum_design"
@@ -45,6 +46,16 @@ LANE_PROBABILITY_ORIGIN: dict[Lane, ProbabilityOrigin] = {
     Lane.NULL_CANARY: ProbabilityOrigin.FIXED_BY_PROTOCOL,
 }
 
+#: The one origin that legitimately carries a probability of exactly 1.0.
+#: A CENSUS is not a selection: every candidate the generator produced is
+#: measured, so membership is certain BY CONSTRUCTION rather than by anyone's
+#: choice. That is the opposite of the case the "null, never 1.0" rule guards
+#: against -- a purposive rank cut dressed up as a random sample. Recording
+#: null here would be its own lie: it would poison the cumulative product of
+#: every candidate that later gets sampled (protocol section 4.11), which is
+#: exactly what the unbiased lane needs in order to weight anything at all.
+CENSUS_ORIGIN: ProbabilityOrigin = ProbabilityOrigin.CENSUS_ALL_CANDIDATES
+
 #: Lanes whose membership is a genuine random draw. ONLY these may carry a
 #: numeric inclusion probability, and only `OUTCOME_BLIND_RANDOM` may carry a
 #: population claim (protocol H5, section 16.1).
@@ -57,13 +68,28 @@ UNBIASED_LANE: Lane = Lane.OUTCOME_BLIND_RANDOM
 
 
 def probability_is_wellformed(
-    lane: Lane, probability: float | None
+    lane: Lane,
+    probability: float | None,
+    origin: ProbabilityOrigin | None = None,
 ) -> tuple[bool, str]:
-    """Check one recorded probability against its lane's pinned form.
+    """Check one recorded probability against its pinned form.
+
+    The ORIGIN decides, not the lane alone: one lane can appear both as a
+    census (the N50 screen measures everyone) and as a rank cut (every rung
+    below it takes a head or a tail). Passing the origin is what keeps those
+    two apart; omitting it falls back to the lane's default origin.
 
     Returns `(ok, reason)`. The event validator (protocol section 4.12)
     raises on any row this rejects.
     """
+    resolved = origin if origin is not None else LANE_PROBABILITY_ORIGIN[lane]
+    if resolved is CENSUS_ORIGIN:
+        if probability is None or float(probability) != 1.0:
+            return False, (
+                "a census measures every candidate, so its inclusion "
+                f"probability is exactly 1.0, got {probability!r}"
+            )
+        return True, ""
     if lane in SAMPLED_LANES:
         if probability is None:
             return False, f"lane {lane.value} is sampled and requires a probability"

@@ -111,3 +111,73 @@ def test_an_unkeyable_row_is_refused(tmp_path):
     ledger = Ledger(tmp_path / "candidates.jsonl")
     with pytest.raises(ValueError, match="cannot be keyed"):
         ledger.append({"candidate_id": "cand_0", "N": 50})
+
+
+# --------------------------------------------------------------------------
+# A kill mid-append must not cost the rows that were already durable
+# --------------------------------------------------------------------------
+
+
+def _torn(path):
+    """Simulate a process killed part-way through writing its last line."""
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"candidate_id": "half", "N": 5')
+
+
+def test_a_torn_last_line_does_not_destroy_the_rows_before_it(tmp_path):
+    ledger = Ledger(tmp_path / "candidates.jsonl")
+    for index in range(3):
+        ledger.append(_row(candidate_id=f"cand_{index}"))
+    _torn(ledger.path)
+
+    rows = list(ledger.read_all())
+    assert len(rows) == 3
+    assert [row["candidate_id"] for row in rows] == ["cand_0", "cand_1", "cand_2"]
+
+
+def test_a_torn_tail_is_reported_rather_than_hidden(tmp_path):
+    ledger = Ledger(tmp_path / "candidates.jsonl")
+    ledger.append(_row(candidate_id="cand_0"))
+    assert ledger.torn_tail() is None
+
+    _torn(ledger.path)
+    assert ledger.torn_tail() == '{"candidate_id": "half", "N": 5'
+
+
+def test_truncating_removes_only_the_torn_line_and_only_when_torn(tmp_path):
+    ledger = Ledger(tmp_path / "candidates.jsonl")
+    ledger.append(_row(candidate_id="cand_0"))
+    ledger.append(_row(candidate_id="cand_1"))
+
+    # An intact file is never edited.
+    assert ledger.truncate_torn_tail() is None
+    assert len(list(ledger.read_all())) == 2
+
+    _torn(ledger.path)
+    removed = ledger.truncate_torn_tail()
+    assert removed == '{"candidate_id": "half", "N": 5'
+    assert len(list(ledger.read_all())) == 2
+
+    # And the file is now a clean edge to append onto.
+    ledger.append(_row(candidate_id="cand_2"))
+    assert [row["candidate_id"] for row in ledger.read_all()] == [
+        "cand_0",
+        "cand_1",
+        "cand_2",
+    ]
+
+
+def test_a_broken_line_that_is_not_the_last_still_raises(tmp_path):
+    """Corruption in the MIDDLE is not a torn append; it is damage, and
+    silently skipping it would edit collected data."""
+    path = tmp_path / "candidates.jsonl"
+    ledger = Ledger(path)
+    ledger.append(_row(candidate_id="cand_0"))
+    ledger.append(_row(candidate_id="cand_1"))
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    lines.insert(1, '{"broken": ')
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="not valid JSON"):
+        list(Ledger(path).read_all())

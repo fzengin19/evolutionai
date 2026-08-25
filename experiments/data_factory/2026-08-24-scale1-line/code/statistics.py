@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from .lanes import UNBIASED_LANE, Lane
+from .lanes import CENSUS_ORIGIN, UNBIASED_LANE, Lane, ProbabilityOrigin
 
 
 @dataclass(frozen=True)
@@ -177,6 +177,19 @@ def report(
     }
 
 
-def may_carry_population_claim(lane: Lane) -> bool:
-    """Whether a statement of the form 'blocks in general do X' is supportable."""
+def may_carry_population_claim(
+    lane: Lane, origin: ProbabilityOrigin | None = None
+) -> bool:
+    """Whether a statement of the form 'blocks in general do X' is supportable.
+
+    Two origins support one: a genuine random draw from the eligible pool, and
+    a CENSUS. The census is the stronger of the two -- at the screen every
+    candidate the generator produced is measured, so there is no sampling
+    error to carry at all. Refusing it because its lane is labelled `top`
+    would throw away the only complete picture of the generator this dataset
+    contains, on the strength of a label that describes a quota column rather
+    than how the row got there.
+    """
+    if origin is CENSUS_ORIGIN:
+        return True
     return lane is UNBIASED_LANE

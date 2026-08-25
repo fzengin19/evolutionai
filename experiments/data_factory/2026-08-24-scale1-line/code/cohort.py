@@ -4,9 +4,11 @@ Protocol section 4.6. Once per tour, one event's N1000 survivors are probed at
 3,000 steps. Three properties, each pinned because the alternative was a real
 design that had to be rejected:
 
-* The cohort is stratified over `finite_tail` / `top_finite` / `bottom_finite`
-  / `random_finite`, one member each, every one carrying its inclusion
-  probability.
+* The cohort is stratified over `top_finite` / `middle_finite` /
+  `bottom_finite` / `random_finite`, one member each, every one carrying its
+  inclusion probability. The three named bands are DISJOINT THIRDS of the
+  N1000 ordering and the fourth is the whole of it -- see `_stratum_pools`
+  for why each of those is a band rather than a single candidate.
 * It is a FRESH probe from the base, not a resume from a stored N1000
   checkpoint. Resuming would make this the only horizon in the ladder measured
   on a different footing, and would depend on exactly restoring probe
@@ -26,11 +28,25 @@ from .lanes import Lane, LANE_PROBABILITY_ORIGIN
 from .row_contract import Horizon
 
 #: The strata of the frozen cohort, in the order they are drawn.
+#:
+#: The protocol's original fourth name was `finite_tail`, which said nothing
+#: the other three did not already say -- and the first implementation gave it
+#: the same pool as `bottom_finite`, so the design had four names and three
+#: populations. It is `middle_finite` here: the BODY of the ordering. Without
+#: it the cohort only ever sees the two extremes, and a rank correlation
+#: estimated from extremes alone is inflated -- which is precisely the
+#: question this stage exists to answer honestly.
+#:
+#: `random_finite` is drawn FIRST, and that order is load-bearing. It is the
+#: cohort's unbiased anchor, so it must be uniform over the WHOLE finite set;
+#: drawing it last, after the three bands had removed their picks, would leave
+#: it uniform over whatever was left -- a different population than the one its
+#: recorded probability claims.
 COHORT_STRATA: tuple[str, ...] = (
-    "finite_tail",
-    "top_finite",
-    "bottom_finite",
     "random_finite",
+    "top_finite",
+    "middle_finite",
+    "bottom_finite",
 )
 
 #: A probe that did not complete cannot contribute an extreme-horizon member:
@@ -44,6 +60,11 @@ class CohortMember:
     stratum: str
     inclusion_probability: float
     stratum_size: int
+    #: True when the band had exactly one eligible candidate, so the "draw"
+    #: had no choice to make. The probability is then honestly 1.0, but an
+    #: analysis that treats it as a random sample of a band is treating a
+    #: single fixed candidate as one -- so the fact is recorded, not inferred.
+    degenerate: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,6 +73,9 @@ class Cohort:
     members: tuple[CohortMember, ...]
     horizon: Horizon = Horizon.N3000
     resumed: bool = False
+    #: Strata the ordering could not fill. Empty in the normal case; recorded
+    #: rather than silently absent so a thin event is visible in the data.
+    unfilled_strata: tuple[str, ...] = ()
 
     def as_event_block(self) -> dict[str, object]:
         return {
@@ -71,10 +95,39 @@ class Cohort:
                         Lane.EXTREME_HORIZON
                     ].value,
                     "stratum_size": member.stratum_size,
+                    "degenerate_stratum": member.degenerate,
                 }
                 for member in self.members
             ],
+            "unfilled_strata": list(self.unfilled_strata),
         }
+
+
+def _stratum_pools(ids):
+    """Split the N1000 ordering into the four pre-registered pools.
+
+    Every pool holds MORE THAN ONE candidate wherever the ordering allows it,
+    and that is the load-bearing property. The first implementation used
+    single-candidate pools (`ids[:1]`, `ids[-1:]`), which made two of the four
+    strata literally the same population and reduced every "draw" to the one
+    candidate it could possibly pick. A band restores the draw, so the
+    recorded probability is a probability rather than a formality.
+
+    The bands are thirds because the N1000 pool is small (six candidates by
+    pre-registration): thirds give two candidates per band, the smallest split
+    that still leaves something to choose between. A short ordering degrades by
+    OVERLAPPING rather than emptying -- an overlapping band is still an honest
+    draw from the region it names, while an empty one would drop a stratum.
+    """
+    order = list(ids)
+    n = len(order)
+    band = max(1, n // 3)
+    return {
+        "top_finite": order[:band],
+        "middle_finite": order[band : n - band] or order,
+        "bottom_finite": order[n - band :],
+        "random_finite": order,
+    }
 
 
 def draw_designated_event(*, tour_index: int, seed: int, event_count: int) -> int:
@@ -125,22 +178,19 @@ def select(
     ids = [str(row["candidate_id"]) for row in ordered]
     rng = random.Random(int(seed))
 
-    pools: dict[str, list[str]] = {
-        # The tail of the ordering that still produced a finite reading -- the
-        # worst candidates that nonetheless completed.
-        "finite_tail": ids[-1:],
-        "top_finite": ids[:1],
-        "bottom_finite": ids[-1:],
-        "random_finite": list(ids),
-    }
+    pools = _stratum_pools(ids)
 
     members: list[CohortMember] = []
+    unfilled: list[str] = []
     taken: set[str] = set()
     for stratum in COHORT_STRATA:
-        pool = [cid for cid in pools[stratum] if cid not in taken] or [
-            cid for cid in ids if cid not in taken
-        ]
+        pool = [cid for cid in pools[stratum] if cid not in taken]
         if not pool:
+            # No fallback to the full set. Filling a `bottom_finite` slot from
+            # everyone and still labelling it `bottom_finite` would put a lie
+            # in the stratum column, and the stratum column is the whole
+            # instrument. An unfilled stratum is recorded as unfilled (H4).
+            unfilled.append(stratum)
             continue
         chosen = rng.choice(pool)
         taken.add(chosen)
@@ -150,6 +200,11 @@ def select(
                 stratum=stratum,
                 inclusion_probability=1.0 / len(pool),
                 stratum_size=len(pool),
+                degenerate=len(pool) == 1,
             )
         )
-    return Cohort(event_index=int(event_index), members=tuple(members))
+    return Cohort(
+        event_index=int(event_index),
+        members=tuple(members),
+        unfilled_strata=tuple(unfilled),
+    )

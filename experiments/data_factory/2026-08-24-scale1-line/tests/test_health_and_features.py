@@ -259,3 +259,50 @@ def test_derive_is_reproducible_from_the_stored_series_alone():
         dock_time_loss=3.0,
     )
     assert derive(**kwargs) == derive(**kwargs)
+
+
+# --------------------------------------------------------------------------
+# A diverged run writes NaN; NaN is not a measurement
+# --------------------------------------------------------------------------
+
+
+def test_a_nan_validation_loss_is_absent_rather_than_propagated():
+    """NaN here is a certainty, not an edge case: it is what divergence
+    writes. Passing it through poisons every statistic it reaches."""
+    import math
+
+    from scale1_line.late_labels import realized_validation_gain
+
+    rows = [
+        {"segment_index": 0, "round_index": 0, "val_loss": 0.4},
+        {"segment_index": 0, "round_index": 1, "val_loss": float("nan")},
+        {"segment_index": 1, "round_index": 0, "val_loss": 0.5},
+    ]
+    gain = realized_validation_gain(round_rows=rows, committing_segment_index=0)
+    assert gain is None or math.isfinite(gain)
+
+
+def test_an_infinite_validation_loss_is_treated_the_same_way():
+    import math
+
+    from scale1_line.late_labels import realized_validation_gain
+
+    rows = [
+        {"segment_index": 0, "round_index": 0, "val_loss": float("inf")},
+        {"segment_index": 1, "round_index": 0, "val_loss": 0.5},
+    ]
+    gain = realized_validation_gain(round_rows=rows, committing_segment_index=0)
+    assert gain is None or math.isfinite(gain)
+
+
+def test_a_finite_boundary_pair_still_computes_the_gain():
+    """The guard must not swallow the ordinary case it sits in front of."""
+    from scale1_line.late_labels import realized_validation_gain
+
+    rows = [
+        {"segment_index": 0, "round_index": 0, "val_loss": 0.9},
+        {"segment_index": 0, "round_index": 1, "val_loss": 0.7},
+        {"segment_index": 1, "round_index": 0, "val_loss": 0.5},
+    ]
+    gain = realized_validation_gain(round_rows=rows, committing_segment_index=0)
+    assert gain == pytest.approx(0.2)

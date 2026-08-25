@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from math import ceil
 from typing import Mapping, Sequence
 
-from .lanes import LANE_PROBABILITY_ORIGIN, Lane
+from .lanes import CENSUS_ORIGIN, LANE_PROBABILITY_ORIGIN, Lane
 from .preregistration import (
     DIVERSITY_CAP,
     FIXED_QUOTA_HORIZONS,
@@ -149,9 +149,17 @@ def plan_screen(
       fact nothing was selected.
 
     The lane is `top` because that is what the pre-registered table calls the
-    screen's population ("everyone"), and the inclusion probability is null
-    with a deterministic origin -- which is honest: membership here is not a
-    draw at all.
+    screen's population ("everyone"). The inclusion probability is 1.0 with a
+    CENSUS origin, and that 1.0 is not the forbidden one: the rule against
+    recording 1.0 exists so a purposive rank cut cannot pose as a probability
+    sample, and a census is the opposite of a purposive cut -- nobody was
+    chosen, everybody was measured.
+
+    Recording null here would be the actual error, and it was the original
+    one: null propagates through `cumulative_probability`, so every candidate
+    sampled at a later rung inherited a null cumulative and the unbiased lane
+    could not weight anything at all. A stage that includes everyone
+    contributes a factor of exactly 1 to that product.
     """
     order = list(candidates)
     if len(set(order)) != len(order):
@@ -163,8 +171,8 @@ def plan_screen(
             members=tuple(order),
             eligible_pool_size=len(order),
             quota=len(order),
-            inclusion_probability=None,
-            probability_origin=LANE_PROBABILITY_ORIGIN[Lane.TOP],
+            inclusion_probability=1.0,
+            probability_origin=CENSUS_ORIGIN,
             shortfall=0,
         )
     )

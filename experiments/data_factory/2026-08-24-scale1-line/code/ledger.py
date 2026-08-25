@@ -111,17 +111,66 @@ class Ledger:
         return self._iter_rows()
 
     def _iter_rows(self) -> Iterator[dict[str, Any]]:
-        with self._path.open("r", encoding="utf-8") as handle:
-            for number, line in enumerate(handle, start=1):
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    yield json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise ValueError(
-                        f"{self._path}:{number} is not valid JSON: {exc}"
-                    ) from exc
+        lines = self._path.read_text(encoding="utf-8").splitlines()
+        last = len(lines)
+        for number, raw in enumerate(lines, start=1):
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError as exc:
+                # A torn LAST line is the signature of a kill or a power cut
+                # mid-append: the bytes before it are complete rows and the
+                # data is the product (H3), so losing thousands of good rows
+                # to one truncated tail would be the real damage. It is
+                # skipped, and `torn_tail()` reports it so a resume can see
+                # what happened rather than infer it.
+                if number == last:
+                    return
+                raise ValueError(
+                    f"{self._path}:{number} is not valid JSON: {exc}"
+                ) from exc
+
+    def torn_tail(self) -> str | None:
+        """The unparseable final line, if the file ends in one.
+
+        Returns None for an intact file. A torn tail is a FACT about the run,
+        not a formatting nuisance -- it says the process died mid-append.
+        """
+        if not self._path.exists():
+            return None
+        lines = self._path.read_text(encoding="utf-8").splitlines()
+        while lines and not lines[-1].strip():
+            lines.pop()
+        if not lines:
+            return None
+        try:
+            json.loads(lines[-1])
+        except json.JSONDecodeError:
+            return lines[-1]
+        return None
+
+    def truncate_torn_tail(self) -> str | None:
+        """Drop a torn final line so the next append starts on a clean edge.
+
+        Returns what was removed, or None. Only ever removes a line that
+        cannot be parsed, and only ever the last one: a reader that dropped
+        anything else would be silently editing collected data.
+        """
+        torn = self.torn_tail()
+        if torn is None:
+            return None
+        rows = self._path.read_text(encoding="utf-8").splitlines()
+        while rows and not rows[-1].strip():
+            rows.pop()
+        rows.pop()
+        payload = "".join(line + "\n" for line in rows)
+        with self._path.open("w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return torn
 
     def read_latest_attempts(self) -> list[dict[str, Any]]:
         """One row per cell: the LAST attempt written for it.

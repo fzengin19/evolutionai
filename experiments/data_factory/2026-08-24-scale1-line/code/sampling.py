@@ -150,5 +150,13 @@ def cumulative_probability(chain: Sequence[float | None]) -> float | None:
     for stage in chain:
         if stage is None:
             return None
-        product *= float(stage)
+        value = float(stage)
+        # An out-of-range factor would silently rescale every weighted
+        # estimate that consumes this field, and nothing downstream re-checks
+        # it. NaN is caught by the same comparison, which it always fails.
+        if not 0.0 < value <= 1.0:
+            raise ValueError(
+                f"a stage probability must lie in (0, 1], got {stage!r}"
+            )
+        product *= value
     return product

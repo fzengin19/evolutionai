@@ -213,3 +213,94 @@ def test_the_designated_event_is_drawn_at_tour_start_and_is_reproducible():
         "different tours must land the stage at different depths -- that is "
         "the only way it ever covers more than one chain depth"
     )
+
+
+# --------------------------------------------------------------------------
+# The cohort's strata are BANDS, not single candidates
+# --------------------------------------------------------------------------
+
+
+def test_the_named_bands_are_disjoint_thirds_and_the_anchor_is_everyone():
+    from scale1_line.cohort import _stratum_pools
+
+    ids = [f"c{i}" for i in range(6)]
+    pools = _stratum_pools(ids)
+
+    assert pools["top_finite"] == ["c0", "c1"]
+    assert pools["middle_finite"] == ["c2", "c3"]
+    assert pools["bottom_finite"] == ["c4", "c5"]
+    # The anchor is uniform over the WHOLE set, which is what makes it an
+    # anchor; a band would inherit the band's bias.
+    assert pools["random_finite"] == ids
+
+    named = ("top_finite", "middle_finite", "bottom_finite")
+    seen: set[str] = set()
+    for stratum in named:
+        band = set(pools[stratum])
+        assert not (band & seen), f"{stratum} overlaps an earlier band"
+        seen |= band
+
+
+def test_no_band_is_a_single_candidate_at_the_preregistered_pool_size():
+    """A one-candidate band is not a stratum, it is a fixed choice.
+
+    This is the defect the bands replaced: four strata over singleton pools,
+    two of which were the same singleton.
+    """
+    from scale1_line.cohort import _stratum_pools
+    from scale1_line.preregistration import RUNG_BY_HORIZON
+    from scale1_line.row_contract import Horizon
+
+    probed = RUNG_BY_HORIZON[Horizon.N1000].probed
+    pools = _stratum_pools([f"c{i}" for i in range(probed)])
+    for stratum, pool in pools.items():
+        assert len(pool) > 1, f"{stratum} degenerated to {pool}"
+
+
+def test_the_anchor_is_drawn_before_the_bands_remove_anything():
+    from scale1_line.cohort import COHORT_STRATA
+
+    assert COHORT_STRATA[0] == "random_finite"
+
+
+def test_an_exhausted_band_is_recorded_unfilled_rather_than_refilled():
+    """Filling a `bottom_finite` slot from everyone and still calling it
+    `bottom_finite` would put a lie in the column the whole stage rests on."""
+    from scale1_line.cohort import select as select_cohort
+
+    survivors = [
+        {
+            "candidate_id": "only",
+            "probe": {"probe_status": "completed"},
+            "features": {"loss_drop_vs_base_last_window": 0.2},
+        }
+    ]
+    cohort = select_cohort(event_index=0, survivors=survivors, seed=1)
+
+    assert len(cohort.members) == 1
+    assert cohort.members[0].candidate_id == "only"
+    assert set(cohort.unfilled_strata) == {
+        "top_finite",
+        "middle_finite",
+        "bottom_finite",
+    }
+    block = cohort.as_event_block()
+    assert block["unfilled_strata"] == list(cohort.unfilled_strata)
+
+
+def test_a_one_candidate_band_is_flagged_degenerate():
+    from scale1_line.cohort import select as select_cohort
+
+    survivors = [
+        {
+            "candidate_id": f"c{i}",
+            "probe": {"probe_status": "completed"},
+            "features": {"loss_drop_vs_base_last_window": 1.0 - i / 10},
+        }
+        for i in range(4)
+    ]
+    cohort = select_cohort(event_index=0, survivors=survivors, seed=7)
+    by_stratum = {member.stratum: member for member in cohort.members}
+    # n=4 gives band=1, so the two extreme bands hold one candidate each.
+    assert by_stratum["top_finite"].degenerate is True
+    assert by_stratum["random_finite"].degenerate is False

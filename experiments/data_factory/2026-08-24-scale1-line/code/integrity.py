@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .lanes import Lane, probability_is_wellformed
+from .lanes import Lane, ProbabilityOrigin, probability_is_wellformed
 from .row_contract import RANKING_RUNGS, validate_row
 
 HALT_MARKER_NAME = "integrity_halt.json"
@@ -156,7 +156,13 @@ def _validate_candidate_row(row: Mapping[str, Any], report: IntegrityReport) -> 
         report.problem(f"row for {candidate_id}: lane {selection['lane']!r} is not typed")
         return
 
-    ok, why = probability_is_wellformed(lane, selection["inclusion_probability"])
+    try:
+        origin = ProbabilityOrigin(selection["probability_origin"])
+    except (KeyError, ValueError):
+        return "selection_context.probability_origin is not a typed origin"
+    ok, why = probability_is_wellformed(
+        lane, selection["inclusion_probability"], origin
+    )
     if not ok:
         report.problem(f"row for {candidate_id}: {why}")
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from .chain_context import ChainContextResolver
-from .lanes import Lane, LANE_PROBABILITY_ORIGIN
+from .lanes import Lane
 from .row_contract import (
     DATASET_SCHEMA_VERSION,
     PREDICTOR_INELIGIBLE_PATHS,
@@ -187,7 +187,7 @@ class RowBuilder:
             "cumulative_inclusion_probability": cumulative_probability(
                 probability_chain
             ),
-            "probability_origin": LANE_PROBABILITY_ORIGIN[lane].value,
+            "probability_origin": draw.probability_origin.value,
             "stratum_shortfall": int(draw.shortfall),
             "diversity_signature": diversity_signature,
             "attempt_index": int(attempt_index),

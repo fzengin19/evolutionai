@@ -265,13 +265,46 @@ def test_a_single_family_pool_is_screened_in_full():
     assert len(plan.promoted) == 40
 
 
-def test_the_screen_records_null_because_membership_is_not_a_draw():
+def test_the_screen_is_a_census_and_says_so_with_a_probability_of_one():
+    """The screen measures everyone, so membership is certain BY CONSTRUCTION.
+
+    Recording null here (the original mistake) poisoned every later stage:
+    null propagates through the cumulative product, so the unbiased lane
+    inherited a null cumulative at every rung and could weight nothing.
+    """
     from scale1_line.promotion import plan_screen
 
     plan = plan_screen(candidates=_pool(10), candidate_pool_size=POOL_SIZE)
     draw = plan.ledger.draws[0]
-    assert draw.inclusion_probability is None
-    assert draw.probability_origin.value == "deterministic_rank_selection"
+    assert draw.inclusion_probability == 1.0
+    assert draw.probability_origin.value == "census_all_candidates"
+
+
+def test_a_census_factor_leaves_a_later_sampled_stage_untouched():
+    """The whole point of the 1.0: it is the multiplicative identity."""
+    from scale1_line.sampling import cumulative_probability
+
+    assert cumulative_probability((1.0, 0.25)) == pytest.approx(0.25)
+
+
+def test_only_the_census_may_record_a_probability_of_one():
+    from scale1_line.lanes import Lane, ProbabilityOrigin, probability_is_wellformed
+
+    ok, why = probability_is_wellformed(
+        Lane.TOP, 1.0, ProbabilityOrigin.DETERMINISTIC_RANK_SELECTION
+    )
+    assert not ok and "purposive" in why
+
+    ok, _ = probability_is_wellformed(
+        Lane.TOP, 1.0, ProbabilityOrigin.CENSUS_ALL_CANDIDATES
+    )
+    assert ok
+
+    # A census that is not certain is a contradiction in terms.
+    ok, why = probability_is_wellformed(
+        Lane.TOP, 0.5, ProbabilityOrigin.CENSUS_ALL_CANDIDATES
+    )
+    assert not ok and "every candidate" in why
 
 
 def test_the_screen_refuses_a_duplicated_pool():

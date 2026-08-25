@@ -253,11 +253,23 @@ def _validate_selection(selection: dict[str, Any], horizon: Horizon) -> tuple[bo
             f"selection_context.probability_origin "
             f"{selection['probability_origin']!r} is not a typed origin"
         )
-    ok, why = probability_is_wellformed(lane, selection["inclusion_probability"])
+    ok, why = probability_is_wellformed(
+        lane, selection["inclusion_probability"], origin
+    )
     if not ok:
         return False, f"selection_context: {why}"
-    from .lanes import LANE_PROBABILITY_ORIGIN
+    from .lanes import CENSUS_ORIGIN, LANE_PROBABILITY_ORIGIN
 
+    # A census may appear under any lane label: at N50 nobody is selected, so
+    # the lane's rank-cut origin does not describe how the row got there.
+    if origin is CENSUS_ORIGIN:
+        if int(selection["selected_for_horizon"]) != int(Horizon.N50):
+            return False, (
+                f"selection_context: {CENSUS_ORIGIN.value} is only legal at "
+                f"the screen (N={int(Horizon.N50)}), got "
+                f"N={selection['selected_for_horizon']}"
+            )
+        return True, ""
     if origin is not LANE_PROBABILITY_ORIGIN[lane]:
         return False, (
             f"lane {lane.value} must carry origin "

@@ -28,8 +28,8 @@ from .cohort import Cohort, select as select_cohort
 from .event_log import EventKey, EventLog
 from .features import rank_by_raw_drop
 from .health import HealthVerdict
-from .integrity import IntegrityReport, enforce, validate_event
-from .lanes import Lane
+from .integrity import IntegrityReport, enforce, halt, validate_event
+from .lanes import LANE_PROBABILITY_ORIGIN, Lane
 from .ledger import Ledger
 from .null_canary import CanaryReading
 from .probe_runner import ProbeResult, ProbeRunner, ProbeStatus, rung_index
@@ -253,10 +253,30 @@ class StratifiedCampaign:
 
         winner, winner_horizon = self._decide_winner(rungs)
         canary = self._canary_probe(event_index=event_index) if self._canary_probe else None
-        rescue = self._run_rescue(rungs=rungs, seed=seed)
-        cohort = self._run_extreme_horizon(
-            event_index=event_index, rungs=rungs, seed=seed
+        rescue, rescue_rows = self._run_rescue(
+            rungs=rungs,
+            seed=seed,
+            chain_index=chain_index,
+            event_index=event_index,
+            specs=specs,
+            signatures=signatures,
+            pool_size=len(pool),
+            attempt_index=key.attempt_index,
+            probability_chain=probability_chain,
         )
+        rows_written += rescue_rows
+        cohort, cohort_rows = self._run_extreme_horizon(
+            event_index=event_index,
+            rungs=rungs,
+            seed=seed,
+            chain_index=chain_index,
+            specs=specs,
+            signatures=signatures,
+            pool_size=len(pool),
+            attempt_index=key.attempt_index,
+            probability_chain=probability_chain,
+        )
+        rows_written += cohort_rows
 
         report = validate_event(
             candidate_rows=list(self._candidate_ledger.read_all()),
@@ -378,9 +398,26 @@ class StratifiedCampaign:
             if draw is None:
                 # Every probed candidate must belong to a recorded draw, or its
                 # row could not state what population it came from.
-                raise RuntimeError(
-                    f"candidate {candidate_id} was probed at N={int(horizon)} "
-                    "without belonging to any recorded draw"
+                #
+                # Raised through `halt`, NOT as a bare exception. The growth
+                # controller wraps the recipe in a broad `except Exception`
+                # and turns whatever it catches into a rollback, so a bare
+                # raise here would be read as "this candidate did not work
+                # out" and the run would carry on with a broken instrument.
+                # `halt` writes the marker and touches the stop sentinel FIRST,
+                # so the run stops at the next round boundary regardless of
+                # what the controller does with the exception.
+                halt(
+                    run_directory=self._run_directory,
+                    report=IntegrityReport(
+                        problems=[
+                            f"candidate {candidate_id} was probed at "
+                            f"N={int(horizon)} without belonging to any "
+                            "recorded draw"
+                        ]
+                    ),
+                    event_index=int(event_index),
+                    detail="a probed candidate had no recorded draw",
                 )
             probability_chain[candidate_id].append(draw.inclusion_probability)
 
@@ -416,37 +453,138 @@ class StratifiedCampaign:
 
     # -- the additive lanes ----------------------------------------------
 
+    def _probe_additive(
+        self,
+        *,
+        candidate_id: str,
+        draw: Draw,
+        horizon: Horizon,
+        crn: int,
+        specs: Mapping[str, Any],
+        signatures: Mapping[str, str],
+        pool_size: int,
+        attempt_index: int,
+        probability_chain: Mapping[str, list[float | None]],
+    ) -> Any:
+        """Probe one member of an additive lane and write its row.
+
+        The additive lanes -- rescue and the extreme-horizon stage -- used to
+        be PLANNED and never RUN: the code chose the members, recorded who they
+        were, and stopped. A tour then completed looking entirely healthy while
+        producing not one row of the evidence those lanes exist to collect.
+        They probe through this one path so the omission cannot come back in
+        only one of them.
+        """
+        result = self._runner.probe(
+            candidate_id=candidate_id,
+            spec=specs[candidate_id],
+            horizon=int(horizon),
+            crn_seed=crn,
+            tokens_per_step=prereg.TOKENS_PER_TRAIN_STEP,
+        )
+        verdict = result.health(spike_bound=self._spike_bound)
+        chain = tuple(probability_chain.get(candidate_id, ()))
+        row = self._row_builder.build(
+            candidate_id=candidate_id,
+            genome=_genome_of(specs[candidate_id], candidate_id, signatures),
+            horizon=horizon,
+            draw=draw,
+            candidate_pool_size=pool_size,
+            attempt_index=attempt_index,
+            probe=result.as_probe_block(),
+            features=result.features(),
+            anchor_observation=self._anchor_observation(
+                candidate_id=candidate_id,
+                horizon=int(horizon),
+                diverged=verdict.flags.get("diverge", False),
+            ),
+            cost=result.cost,
+            health=verdict.as_row_blocks(),
+            recovery=result.recovery(spike_bound=self._spike_bound).as_row_block(),
+            probability_chain=chain + (draw.inclusion_probability,),
+            diversity_signature=signatures.get(candidate_id),
+        )
+        self._candidate_ledger.append(row)
+        return result
+
     def _run_rescue(
-        self, *, rungs: Sequence[RungOutcome], seed: int
-    ) -> Draw | None:
+        self,
+        *,
+        rungs: Sequence[RungOutcome],
+        seed: int,
+        chain_index: int,
+        event_index: int,
+        specs: Mapping[str, Any],
+        signatures: Mapping[str, str],
+        pool_size: int,
+        attempt_index: int,
+        probability_chain: Mapping[str, list[float | None]],
+    ) -> tuple[Draw | None, int]:
+        """Quarantined candidates get one deeper look, and it is ADDITIVE.
+
+        The deep rule is pinned at N400 and never N1000 (protocol section
+        4.2.1): a candidate that was shocked has to show it closed the excess,
+        and that is visible at N400. Rescue rows never displace a ranked slot.
+        """
         quarantined: list[str] = []
         for rung in rungs:
             for candidate in rung.quarantined():
                 if candidate not in quarantined:
                     quarantined.append(candidate)
         if not quarantined:
-            return None
-        return plan_rescue(
+            return None, 0
+        draw = plan_rescue(
             quarantined=quarantined, quota=prereg.RESCUE_QUOTA, seed=seed
         )
+        horizon = prereg.RESCUE_DEEPEST_HORIZON
+        crn = prereg.crn_seed(
+            chain_index=chain_index,
+            event_index=event_index,
+            rung_index=len(RANKING_RUNGS),
+        )
+        written = 0
+        for candidate_id in draw.members:
+            self._probe_additive(
+                candidate_id=candidate_id,
+                draw=draw,
+                horizon=horizon,
+                crn=crn,
+                specs=specs,
+                signatures=signatures,
+                pool_size=pool_size,
+                attempt_index=attempt_index,
+                probability_chain=probability_chain,
+            )
+            written += 1
+        return draw, written
 
     def _run_extreme_horizon(
-        self, *, event_index: int, rungs: Sequence[RungOutcome], seed: int
-    ) -> Cohort | None:
+        self,
+        *,
+        event_index: int,
+        rungs: Sequence[RungOutcome],
+        seed: int,
+        chain_index: int,
+        specs: Mapping[str, Any],
+        signatures: Mapping[str, str],
+        pool_size: int,
+        attempt_index: int,
+        probability_chain: Mapping[str, list[float | None]],
+    ) -> tuple[Cohort | None, int]:
         """The stage runs inside its DESIGNATED event only, and is never
         relocated: relocating it would make its depth a function of how the
         tour ended, which is the outcome-dependent selection the seeded draw
         exists to avoid."""
         if self._extreme_horizon_event is None:
-            return None
+            return None, 0
         if int(event_index) != int(self._extreme_horizon_event):
-            return None
+            return None, 0
         deepest = next(
             (r for r in reversed(rungs) if r.horizon is Horizon.N1000 and r.results),
             None,
         )
         if deepest is None:
-            return None
+            return None, 0
         survivors = [
             {
                 "candidate_id": candidate_id,
@@ -458,9 +596,43 @@ class StratifiedCampaign:
             }
             for candidate_id, result in deepest.results.items()
         ]
-        return select_cohort(
+        cohort = select_cohort(
             event_index=event_index, survivors=survivors, seed=seed
         )
+
+        # Selecting the cohort is not the stage. The stage is the 3,000-step
+        # probe: a FRESH one from the base, on the same footing as every other
+        # rung, run BEFORE the winner commits so it is measured against the
+        # base state this event actually had.
+        crn = prereg.crn_seed(
+            chain_index=chain_index,
+            event_index=event_index,
+            rung_index=len(RANKING_RUNGS) + 1,
+        )
+        written = 0
+        for member in cohort.members:
+            draw = Draw(
+                lane=Lane.EXTREME_HORIZON,
+                members=(member.candidate_id,),
+                eligible_pool_size=member.stratum_size,
+                quota=1,
+                inclusion_probability=member.inclusion_probability,
+                probability_origin=LANE_PROBABILITY_ORIGIN[Lane.EXTREME_HORIZON],
+                shortfall=0,
+            )
+            self._probe_additive(
+                candidate_id=member.candidate_id,
+                draw=draw,
+                horizon=Horizon.N3000,
+                crn=crn,
+                specs=specs,
+                signatures=signatures,
+                pool_size=pool_size,
+                attempt_index=attempt_index,
+                probability_chain=probability_chain,
+            )
+            written += 1
+        return cohort, written
 
     # -- the winner -------------------------------------------------------
 

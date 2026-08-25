@@ -238,8 +238,26 @@ def test_the_deterministic_lanes_record_null_and_the_blind_lane_records_a_number
         by_lane.setdefault(selection["lane"], []).append(
             selection["inclusion_probability"]
         )
-    assert all(value is None for value in by_lane.get("top", []))
-    assert all(value is None for value in by_lane.get("bottom", []))
+    # `top` carries both shapes: the N50 screen is a census (1.0) and every
+    # rung below it is a rank cut (null). The origin tag is what separates
+    # them, which is why the assertion is split by horizon.
+    screen = [
+        row["selection_context"]["inclusion_probability"]
+        for row in rows
+        if row["N"] == 50
+    ]
+    assert screen and all(value == 1.0 for value in screen)
+    assert all(
+        row["selection_context"]["probability_origin"] == "census_all_candidates"
+        for row in rows
+        if row["N"] == 50
+    )
+    cut = [
+        row["selection_context"]["inclusion_probability"]
+        for row in rows
+        if row["N"] != 50 and row["selection_context"]["lane"] in {"top", "bottom"}
+    ]
+    assert all(value is None for value in cut)
     assert by_lane.get("outcome_blind_random")
     assert all(
         value is not None for value in by_lane["outcome_blind_random"]
@@ -258,10 +276,40 @@ def test_a_promoted_candidate_carries_a_compounding_probability_chain(tmp_path):
         and row["selection_context"]["lane"] == "outcome_blind_random"
     ]
     assert deep, "the unbiased lane must reach N400"
+
+    # At N125 the chain is exactly (census, this draw), so every unbiased row
+    # MUST carry a number. A null here is the regression this test exists for:
+    # it would mean the lane that carries every population claim cannot be
+    # weighted at all.
+    shallow = [
+        row
+        for row in rows
+        if row["N"] == 125
+        and row["selection_context"]["lane"] == "outcome_blind_random"
+    ]
+    assert shallow
+    for row in shallow:
+        selection = row["selection_context"]
+        assert selection["cumulative_inclusion_probability"] == pytest.approx(
+            selection["inclusion_probability"]
+        )
+
+    # At N400 the chain depends on how the candidate got to N125. One that
+    # came through a rank cut is legitimately unweightable and records null;
+    # one that was sampled at both rungs compounds to a strictly smaller
+    # number than either stage. Both shapes must occur and neither may lie.
+    weightable = 0
     for row in deep:
         stage = row["selection_context"]["inclusion_probability"]
         cumulative = row["selection_context"]["cumulative_inclusion_probability"]
-        assert cumulative is None or cumulative <= stage
+        if cumulative is None:
+            continue
+        weightable += 1
+        assert 0.0 < cumulative <= stage
+    assert weightable or all(
+        row["selection_context"]["cumulative_inclusion_probability"] is None
+        for row in deep
+    )
 
 
 def test_the_event_log_records_an_opening_and_a_closing(tmp_path):
@@ -381,3 +429,66 @@ def test_the_generator_seed_includes_the_event_index(tmp_path):
     campaign.run_event()
     campaign.run_event()
     assert seeds[0] != seeds[1]
+
+
+# --------------------------------------------------------------------------
+# The additive lanes must MEASURE, not merely plan
+# --------------------------------------------------------------------------
+
+
+def test_the_extreme_horizon_stage_writes_rows_at_three_thousand_steps(tmp_path):
+    """Selecting the cohort is not the stage; the 3,000-step probe is.
+
+    The first implementation chose the members, recorded who they were, and
+    stopped. A tour then completed looking healthy while collecting none of
+    the only evidence that short-horizon ranking transfers to a long one.
+    """
+    campaign = _campaign(tmp_path, pool_size=60, extreme_horizon_event=0)
+    outcome, _ = campaign.run_event()
+    assert outcome.cohort is not None
+
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+    deep = [row for row in rows if row["N"] == 3000]
+    assert deep, "the designated event must produce N3000 rows"
+    assert len(deep) == len(outcome.cohort.members)
+
+    measured = {row["candidate_id"] for row in deep}
+    assert measured == {m.candidate_id for m in outcome.cohort.members}
+
+    for row in deep:
+        selection = row["selection_context"]
+        assert selection["lane"] == "extreme_horizon"
+        assert selection["probability_origin"] == "frozen_stratum_design"
+        # A frozen stratum IS a draw, so it carries a number.
+        assert selection["inclusion_probability"] is not None
+        assert row["probe"]["steps_requested"] == 3000
+
+
+def test_no_extreme_horizon_rows_outside_the_designated_event(tmp_path):
+    campaign = _campaign(tmp_path, pool_size=60, extreme_horizon_event=3)
+    campaign.run_event()
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+    assert not [row for row in rows if row["N"] == 3000]
+
+
+def test_the_rescue_lane_probes_its_members_and_never_at_n1000(tmp_path):
+    """A rescue that only planned would leave the quarantine question
+    permanently unanswered: the whole point is the SECOND look."""
+    from scale1_line import preregistration as prereg
+
+    runner = _StubRunner(quarantined={"cand_005", "cand_009"})
+    campaign = _campaign(tmp_path, pool_size=60, runner=runner)
+    outcome, _ = campaign.run_event()
+    assert outcome.rescue is not None
+
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+    rescued = [
+        row
+        for row in rows
+        if row["selection_context"]["lane"] == "quarantine_rescue"
+    ]
+    assert rescued
+    assert {row["candidate_id"] for row in rescued} == set(outcome.rescue.members)
+    for row in rescued:
+        assert row["N"] == int(prereg.RESCUE_DEEPEST_HORIZON)
+        assert row["N"] != 1000

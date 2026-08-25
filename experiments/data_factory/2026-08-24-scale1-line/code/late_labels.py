@@ -11,6 +11,8 @@ modules.
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass, asdict
 from typing import Mapping, Sequence
 
@@ -96,8 +98,22 @@ def _segment_rows(
 
 
 def _validation_loss(row: Mapping[str, object]) -> float | None:
+    """The row's validation loss, or None when there is not a real one.
+
+    NaN and infinity are what a DIVERGED run writes here, so this is a
+    certainty rather than an edge case. Passing one through would be worse
+    than the imputation this module refuses to do: an imputed number is at
+    least inert, while a NaN propagates through every mean, correlation and
+    rank it touches and turns a whole tour's late labels into NaN. "Not
+    measurable" is a fact the dataset can carry; NaN is not.
+    """
     value = row.get("val_loss")
-    return None if value is None else float(value)
+    if value is None:
+        return None
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    return number
 
 
 def build(
