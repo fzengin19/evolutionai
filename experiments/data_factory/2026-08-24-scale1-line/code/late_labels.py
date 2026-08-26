@@ -35,7 +35,6 @@ def segment_persistence(
     *,
     committing_segment_index: int,
     round_rows: Sequence[Mapping[str, object]],
-    tour_sealed: bool,
 ) -> tuple[int | None, bool]:
     """How many rounds the segment AFTER the commit carried.
 
@@ -44,10 +43,17 @@ def segment_persistence(
     The segment index advances on commit only and does not reset on rollback,
     so the join is durable.
 
-    Right-CENSORED for the last committed block of a tour: there is no
-    following segment, so the row carries the partial observed length and a
-    censoring flag. Any later analysis must treat it as censored rather than
-    as a short segment -- the difference is the whole content of the label.
+    **Censoring is read off the STREAM, not off a `tour_sealed` flag.** The
+    earlier version took one and inverted it, so a sealed tour's LAST
+    committed block came out as `censored = False` -- reported as having
+    survived N rounds when the truth is that its segment was cut off at N by
+    the tour ending. Those are opposite findings, and section 5.G says
+    explicitly that the last committed block of a tour is right-censored.
+
+    The stream answers it without a flag: the segment index advances on commit
+    only, so a segment BEYOND the following one exists if and only if the
+    following segment ended with a commit rather than with the tour. Uncensored
+    means exactly that, in a sealed tour and in a running one alike.
     """
     following = int(committing_segment_index) + 1
     rounds = [
@@ -55,9 +61,10 @@ def segment_persistence(
     ]
     if not rounds:
         return (None, True)
-    # A tour that has not sealed may still add rounds to this segment, so the
-    # count observed so far is a lower bound, not the final length.
-    return (len(rounds), not tour_sealed)
+    ended_with_a_commit = any(
+        int(row.get("segment_index", -1)) > following for row in round_rows
+    )
+    return (len(rounds), not ended_with_a_commit)
 
 
 def realized_validation_gain(
@@ -121,13 +128,17 @@ def build(
     committing_segment_index: int,
     chain_depth_at_commit: int,
     round_rows: Sequence[Mapping[str, object]],
-    tour_sealed: bool,
 ) -> SerialLabels:
-    """Both serial labels for one committed block."""
+    """Both serial labels for one committed block, from the raw stream.
+
+    Everything here is DERIVED at backfill time from the section 6.6 rounds
+    stream, which is the whole point: the two scalars below are the labels
+    anyone has thought of so far, and the stream they come from is what lets a
+    different label be defined later without collecting the tour again.
+    """
     persistence, censored = segment_persistence(
         committing_segment_index=committing_segment_index,
         round_rows=round_rows,
-        tour_sealed=tour_sealed,
     )
     return SerialLabels(
         segment_persistence_rounds=persistence,

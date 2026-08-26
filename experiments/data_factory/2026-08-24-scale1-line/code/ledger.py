@@ -81,20 +81,35 @@ class Ledger:
             dominate a row's size and are written at reduced precision, which
             is still beyond the precision of a bf16 training signal (protocol
             section 11). Set to None to store full precision.
+        keyed: whether every row must carry the candidate key. TRUE by
+            default, and the default is the guard: an unkeyable candidate row
+            cannot be joined to anything and must not land silently. The
+            section 6.6 rounds stream is the one caller that sets it False,
+            because a round belongs to a SEGMENT and not to an event or a
+            candidate -- giving it an event index and a candidate id to
+            satisfy the key would be inventing two values rather than
+            recording one. It carries its own indices instead.
     """
 
-    def __init__(self, path: Path | str, *, float_digits: int | None = 7) -> None:
+    def __init__(
+        self,
+        path: Path | str,
+        *,
+        float_digits: int | None = 7,
+        keyed: bool = True,
+    ) -> None:
         self._path = Path(path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._float_digits = float_digits
+        self._keyed = bool(keyed)
 
     @property
     def path(self) -> Path:
         return self._path
 
-    def append(self, row: dict[str, Any]) -> RowKey:
-        """Append one row, durably. Returns its key."""
-        row_key = key_of(row)
+    def append(self, row: dict[str, Any]) -> RowKey | None:
+        """Append one row, durably. Returns its key, or `None` if unkeyed."""
+        row_key = key_of(row) if self._keyed else None
         payload = json.dumps(
             self._round_floats(row), ensure_ascii=False, separators=(",", ":")
         )

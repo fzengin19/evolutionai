@@ -886,8 +886,11 @@ pre-clip norm and clip flags, pre-projection gate, weight and update
 dynamics, observer-free step time (§6, §2.5); per-pair capability records
 (§6.2); activation samples (§6.3); probe window identity (§6.1, §9.7);
 identity deviation (§5.C); memory decomposition and the four-point trace
-(§6.4); the growth moment (§6.5). Still open at the time of writing: the
-post-commit round stream (§5.G).
+(§6.4); the growth moment (§6.5); the rounds stream (§6.6). Every row of the
+table above now has a section that governs it. What remains is not capture
+but WIRING: the modules that must produce these records — `admission`,
+`round_loop`, the composition root — are on the line's own unwritten list,
+and until they run the families they feed report themselves unmeasured.
 
 | item | today | required | cost |
 |---|---|---|---|
@@ -1251,6 +1254,66 @@ step and rounds are not steps, so each trajectory carries its own index list.
 A series whose cadence is left to the writer is a series that has to be
 paired by guess later, which is the same defect as an unpairable validation
 curve — named once, then allowed back in through the other series.
+
+
+### 6.6 The rounds stream — the record §5.G reads and nobody writes
+
+`late_labels` already derives both serial labels from `round_rows`. It reads
+three fields out of them: `segment_index`, `round_index` and `val_loss`.
+Nothing produces those rows, and that is the smaller half of the problem. The
+larger half is that if the first thing to produce them were written against
+its only consumer, the round record would BE those three fields — and the
+label set would then be frozen at collection time rather than at analysis
+time, which is precisely what §5.G exists to avoid.
+
+**One continuous stream, not a stream per commit.** The chain is serial, so
+every round belongs to exactly one segment; a block committed at segment K has
+its post-commit life recorded in the rounds whose `segment_index` exceeds K's.
+One stream therefore serves every committed block's late labels at once. This
+keeps §6.5's boundary intact rather than blurring it: §6.5 records the growth
+MOMENT, §5.G CONSUMES this stream, and the stream itself is neither — it is
+just the tour's round-by-round record of its own training.
+
+This is a SIXTH stream. §9.7's table listed five and phase C says "all five
+stream kinds"; both now say six.
+
+**What one record carries.**
+
+    identity:        round_index, segment_index, global_step, tokens
+                     consumed. Every record carries its own indices, so
+                     alignment holds by construction rather than by a
+                     reader's reconstruction.
+    training:        the round's train-window loss.
+    validation:      val_loss AND the step it was evaluated at. Validation
+                     does not run every round; a value with no evaluated-at
+                     index cannot be paired with anything later, which is the
+                     rule §6.5 already states for its trajectories.
+    admission:       the round's own trigger evaluation, as the §6.5
+                     `TriggerObservation` -- the SAME type, not a second one.
+                     The rule is evaluated every round, and two shapes for one
+                     reading is two schemas to keep in step forever.
+    gates:           the gate value of every committed block, keyed by block.
+                     A block whose gate decays toward zero over the rounds
+                     after its commit has been rejected by the chain in a way
+                     no label derived from validation loss can see.
+
+**Home: a ledger stream, not the side-file store.** These records are small
+and arrive one per round, which is what a JSONL ledger is for. The store
+exists for things too large to sit in a line.
+
+**Censoring is a property of the stream's end, and the derivation must say
+so.** A block committed near the end of a tour has a following segment that
+was cut short by the tour ending, not by the chain rejecting it. It is
+recorded as censored-at-N and never as survived-N: those are opposite
+findings, and a truncated stream that produced a survival label would state
+the opposite of what happened.
+
+**An invariant worth having: two paths to the same numbers.** §6.5's
+`SegmentHistory` is emitted by the decider at event open. The same
+trajectories are reconstructable from this stream by filtering on
+`segment_index`. They are produced by different code at different times, so
+when they disagree one of them is wrong -- and without both, neither would
+ever be checked.
 
 
 ## 7. The chain context (what makes this line different from the old one)
@@ -1642,6 +1705,7 @@ multi-attempt cell.
 |---|---|---|
 | `candidates` | candidate x horizon | genome, raw series, derived features, all §5 families, health verdicts, anchor observation, capability scores, cost model, selection context (17 fields incl. inclusion probability), chain context |
 | `events` | growth event | trigger audit, chain context snapshot, promotion plan with full stratum membership, attrition ledger, rescue ledger, reference-lane results, winner, commit outcome |
+| `rounds` | round | round and segment index, global step, tokens, train-window loss, val_loss with its evaluated-at step, the round's own admission evaluation as a §6.5 trigger observation, and the gate value of every committed block. The record §5.G reads; see §6.6 |
 | `segments` | segment | rounds, validation trajectory, and the segment-persistence label for the block committed at its start. The LAST committed block of a tour has no following segment, so its label is right-CENSORED: the row carries `persistence_censored = true` and the partial observed length, and any later analysis must treat it as censored rather than as a short segment |
 | `tours` | tour | committed growths, stop reason, tokens, rollbacks, base identity, archive path and hash |
 | `extreme_horizon` | N3000 cohort member | stratum, inclusion probability, terminal metrics |
@@ -1720,7 +1784,7 @@ neither deleted nor moved while a tour can still resume. Sealed tour ~1 GB.
 | B-0 | **The first gate.** A small fixture on the REAL device with the REAL components (H13): a two-block network, two rounds of the real growth controller with a stub campaign, the live context read between rounds, then one row built through the line's own builder and round-tripped through this line's own row validator. Accept when the row validates AND the two rounds' rows differ in exactly the chain-context fields they should. Small does not mean simulated — it is the real network, the real loop, the real device, just short. This one fixture de-risks the row contract, the registry extension and the context-freshness trap together. Two sampling checks ride along: a frequency test that runs every seeded draw thousands of times over a small universe and asserts the empirical inclusion frequency matches the recorded probability for each lane of §4.11, checked against an independently written oracle so the test cannot pass by agreeing with itself; and an `attempt_index` collision test that replays an interrupted event and asserts the ledger keys do not collide and the reader takes the last attempt | fixture green |
 | B | Implement §6 measurements + the §9.3 logic + the §9.4 modules, all written fresh, with tests: **an equivalence test against the existing analyzer's row expectations** (§9.3 parity oracle); an adapted row passes the existing schema-7 validator unchanged and carries `probe.probe_status` / `probe.steps_requested` / top-level `N`; strata quotas match the pre-registered table; lane attrition is ledgered; rescue continuation obeys the four-part criterion; inclusion probabilities recorded; the registry extension admits every new field; ROW-level context freshness (two consecutive events differ); anchor fingerprint round-trips; capability scoring reproduces the existing harness's numbers on a known checkpoint; analytic cost model matches a hand-computed FLOP count for two known block types; base variant yields distinct corpus positions with byte-identical weights; the governor stops exactly at 15 commits and never mid-round; promotion membership recomputed from logged rows reproduces the original plan after a simulated crash; **the null canary reads zero** on a synthetic fixture; **the shortfall rule never reallocates** across strata; **the effective-sample-size estimator of §16 reproduces a hand-computed value** on a synthetic clustered fixture; **every measurement family proves it MEASURES, not merely that it records** — for each family, values must MOVE across candidates and across steps, and the check must itself be proved by disconnecting a family on purpose and watching the gate fail. This last one is not one more test among many: §17 records four defects of exactly this shape, every one of which passed a green suite, so a gate that only asks "is the field populated" has already been shown not to work here. And it tests BEHAVIOUR, not text — a guard that greps source for a forbidden token does not enforce a rule: the clock guard missed `perf_counter` and the language guard knew only Turkish letters | scoped suite green |
 | B-1 | **The growth moment reports itself (§6.5).** `admission` exists, is injected into the growth controller as a `SaturationDetector` subclass, and EMITS its own observation: the window drops it read, the confirmed reference, the computed ratio, the gradient statistics and their floor, each sub-verdict separately, and whether the fire came through the grace path. The observation is produced BY the decider, never reconstructed beside it. The segment trajectories and the optimizer moments reach the store, once per event. The phase is complete when the integrity report of a live event raises NO `growth_moment_*_unobserved` flag — while any event raises one, the trigger's input window is unrecorded and no tour may run | flags absent on a live event; equivalence test against the §8.1 rule written out in §6.5 |
-| C | Dry run at tiny horizons: one full event lands all five stream kinds; every horizon executes — under H1 the only legitimate reason a rung does not run is an empty eligible pool, and that must appear as an explicit shortfall (§4.11); every §5.D/§5.E/§5.F field is populated and non-degenerate; features re-derive offline byte-identically; **pinned batch validated at the deepest expected chain point** (§8.6). The deep artifact is CONSTRUCTED, not waited for: fifteen generator-drawn blocks at the upper end of the parameter budget are docked onto the base WITHOUT training, purely to occupy memory, and the largest candidate probe plus the extreme-horizon and rescue probe shapes are then run against it. This is a memory measurement, not a training run, so it costs minutes and needs no tour to have happened; kill/resume drill on a copy of the existing half-cohort directory | checklist signed |
+| C | Dry run at tiny horizons: one full event lands all six stream kinds; every horizon executes — under H1 the only legitimate reason a rung does not run is an empty eligible pool, and that must appear as an explicit shortfall (§4.11); every §5.D/§5.E/§5.F field is populated and non-degenerate; features re-derive offline byte-identically; **pinned batch validated at the deepest expected chain point** (§8.6). The deep artifact is CONSTRUCTED, not waited for: fifteen generator-drawn blocks at the upper end of the parameter budget are docked onto the base WITHOUT training, purely to occupy memory, and the largest candidate probe plus the extreme-horizon and rescue probe shapes are then run against it. This is a memory measurement, not a training run, so it costs minutes and needs no tour to have happened; kill/resume drill on a copy of the existing half-cohort directory | checklist signed |
 | D | Soak: at least 2 natural growth fires at scale 1; per-candidate-step cost measured AT TWO OR MORE CHAIN DEPTHS so the depth correction of §11 is quantified; unbiased-cohort census matches the pre-registered quotas; segment-persistence label produced for at least one committed block; partial-tour path exercised; reference-block invariance checked; effective sample size computed with within-event correlation; raw versus depth-normalized cross-depth calibration compared | soak report |
 | E-1 | Up to FOUR tours on base A accumulate (§8.4 pass cap); weekly report includes cohort census, effective-n, capability trajectory and pass-boundary tracking | running |
 | E-2 | Train a SECOND base with independent seeds; collect its tours; report which findings survive the base change | approved separately |

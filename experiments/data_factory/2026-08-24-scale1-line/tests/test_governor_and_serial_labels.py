@@ -262,10 +262,10 @@ def _rounds(segments: dict[int, list[float | None]]) -> list[dict]:
 
 
 def test_segment_persistence_counts_the_following_segment():
-    rows = _rounds({2: [3.0] * 5, 3: [2.9] * 11})
-    rounds, censored = segment_persistence(
-        committing_segment_index=2, round_rows=rows, tour_sealed=True
-    )
+    """Uncensored means the following segment ENDED WITH A COMMIT, which is
+    what a segment beyond it proves."""
+    rows = _rounds({2: [3.0] * 5, 3: [2.9] * 11, 4: [2.8] * 2})
+    rounds, censored = segment_persistence(committing_segment_index=2, round_rows=rows)
     assert rounds == 11
     assert censored is False
 
@@ -273,18 +273,29 @@ def test_segment_persistence_counts_the_following_segment():
 def test_the_last_block_of_a_tour_is_right_censored():
     """There is no following segment, so the label is censored -- not short."""
     rows = _rounds({2: [3.0] * 5})
-    rounds, censored = segment_persistence(
-        committing_segment_index=2, round_rows=rows, tour_sealed=True
-    )
+    rounds, censored = segment_persistence(committing_segment_index=2, round_rows=rows)
     assert rounds is None
     assert censored is True
 
 
-def test_an_unsealed_tour_reports_a_lower_bound_as_censored():
+def test_the_last_committed_block_of_a_SEALED_tour_is_still_censored():
+    """The defect this rule was rewritten to remove.
+
+    The earlier version read censoring off an inverted `tour_sealed` flag, so
+    the last committed block of a finished tour came back `censored = False`:
+    reported as having SURVIVED eleven rounds when the truth is that its
+    segment was cut off at eleven by the tour ending. Those are opposite
+    findings, and section 5.G says this block is right-censored.
+    """
+    rows = _rounds({2: [3.0] * 5, 3: [2.9] * 11})
+    rounds, censored = segment_persistence(committing_segment_index=2, round_rows=rows)
+    assert rounds == 11
+    assert censored is True
+
+
+def test_a_running_tour_reports_a_lower_bound_as_censored():
     rows = _rounds({2: [3.0] * 5, 3: [2.9] * 4})
-    rounds, censored = segment_persistence(
-        committing_segment_index=2, round_rows=rows, tour_sealed=False
-    )
+    rounds, censored = segment_persistence(committing_segment_index=2, round_rows=rows)
     assert rounds == 4
     assert censored is True, "the segment may still grow, so 4 is a lower bound"
 
@@ -316,12 +327,11 @@ def test_a_missing_validation_loss_yields_null_rather_than_a_guess():
 
 def test_the_segment_index_does_not_reset_on_rollback():
     """The join is durable because the index advances on commit only."""
-    rows = _rounds({5: [3.0, 2.95], 6: [2.9] * 7})
+    rows = _rounds({5: [3.0, 2.95], 6: [2.9] * 7, 7: [2.85]})
     labels = build(
         committing_segment_index=5,
         chain_depth_at_commit=5,
         round_rows=rows,
-        tour_sealed=True,
     )
     assert labels.segment_persistence_rounds == 7
     assert labels.realized_validation_gain == pytest.approx(0.05)
@@ -334,7 +344,6 @@ def test_the_label_block_is_flat_and_self_describing():
         committing_segment_index=0,
         chain_depth_at_commit=0,
         round_rows=rows,
-        tour_sealed=True,
     ).as_row_block()
     assert set(block) == {
         "segment_persistence_rounds",
