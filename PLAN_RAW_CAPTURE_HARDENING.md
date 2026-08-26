@@ -363,6 +363,18 @@ by writing the wrong thing first:
   (N400+) are thousands of pairs and belong in the section 6.2 store, which
   has no line for them yet. Add it when the decision is made; a family with no
   declared home is a family that quietly does not get collected.
+  **DECIDED 2026-08-27** in `protocol.md` §6.2 and implemented: small sets in
+  the row, large sets in the store.
+- **D3 — decide before implementing, exactly as L4's home was.** The store
+  serializes payloads as JSON, which is right for pair records and sketches
+  and is what makes an entry readable without the library that wrote it. §6.2
+  also lists initial and final island weights and the optimizer `state_dict`
+  per candidate per horizon. A one-million-parameter island as JSON is roughly
+  18 MB before compression, twice over, across a hundred candidates at N50 —
+  gigabytes and real serialization minutes per event. When D3's weight capture
+  lands, either MEASURE that cost on a real island and accept it, or add a
+  binary payload path to the store. What must not happen is the store's
+  current design quietly capping what D3 promised.
 
 Then L1 through L10, ordered by value-per-risk:
 
@@ -381,7 +393,19 @@ a populated field.
 
 ### Phase 3 — Contract hardening and the chunk journal
 
-L11 and L12. `_validate_probe` gains the Phase-0 rules and starts refusing a
+Two obligations recorded here as they were discovered, so Phase 3 does not
+have to rediscover them:
+
+- **`_validate_capability` must learn the shape L4 introduced.** A completed
+  probe at N400 or deeper must carry a digest REFERENCE for each scheduled
+  large set in `large_set_pairs`, and in-row `pairs` for each small set. Today
+  the stored case and the not-retained case are told apart only by which key
+  is present (`digest` versus `status`), so a future edit that drops the
+  routing still validates — and so does a large set that scored but arrived
+  with empty records, which currently falls through with no reference at all.
+- **The same for L6's data-identity fields** once they exist.
+
+Then L11 and L12. `_validate_probe` gains the Phase-0 rules and starts refusing a
 hollow row where today it accepts one. The chunk journal makes a probe's
 measurements durable before the probe completes: append-only, hashed, sealed
 into the row on completion. An incomplete probe still never enters ranking —
@@ -437,6 +461,7 @@ line has one gate list and not two:
 | Source verification of the external audit | 2026-08-26 | Every claim re-read against source. Four claims did not survive and are recorded in §2 rather than silently dropped. |
 | Advisor review | 2026-08-26 | Five amendments: Phase 2 gained item 0 (nothing consumed the engine's new output — the recurring defect, inverted); E2 gained staleness semantics for the three paths that measure nothing; E4 gained the conditional-read rule against the loop's stated single-sync budget; four side-file families that had been dropped in silence were given a home in §Phase 0.6; §2.1 was softened from "already calls" to "is designed to call". |
 | Phase 0 execution | 2026-08-26 | Amendments landed: `protocol.md` §2.5 (named engine exception), §5.H (outcome leakage), §6 table (the LR row was CORRECTED — it claimed the progress hook carries the learning rate, which is false on the schedule-free path), §6.1 (raw-record contract), §6.2 (side-file store), §9.5 (validator obligations), §9.6 (chunk journal), §12 (phases A-1/A-2 and the measurement gate), §18 (decision record); `preregistration.md` §9.5-§9.6. `PLAN_SCALE1_DATA_FACTORY.md` re-mirrored and hash-verified. Line suite: 334 passed. |
+| L6, data identity | 2026-08-27 | `ProbeRegion.batch` now returns the window starts with the tokens instead of dropping them, and the return type changed rather than gaining a parallel method — the line is fresh, so breakage is loud, while a second method would have left the old one silently in use. Starts are recorded once per `(horizon, seed)`, not per arm: both arms draw with the same seed, so one stored list makes the common-random-number claim CHECKABLE instead of asserting it. Alongside it a data-identity module: full corpus sha256 once per tour with an mtime/length cache key that decides whether to LOOK and never what the answer is, tokenizer and pair-set digests, and batch geometry. A length-only fingerprint was rejected and the rejection is tested — a corpus regenerated to the same size is exactly what it cannot see. Pre-registration §9.7 pins all of it, cost stated, so nobody softens the 40 GB read quietly. Line suite 378 passed. |
 | L4 and the side store | 2026-08-27 | The §6.2 store landed first because L4's large half needs it and so do L5 and L10 — building it here unblocks three families instead of deferring one. Content-addressed, self-describing (shape, dtype, schema id beside the payload), append-only, and it refuses an entry whose bytes no longer hash to its name: a reference that quietly resolves to different bytes would produce analysis that is wrong in a way nothing downstream could detect. L4 itself keeps both log-probabilities, the margin and the drop reason for every pair; where they live is decided by set size in `protocol.md` §6.2 — small Turkish sets in the row, `blimp`/`turblimp` in the store — and enforced rather than described. A pair that could not be scored is recorded as unanswerable, never as a wrong answer. Line suite 366 passed. |
 | L2 and the docked-island gate | 2026-08-27 | L2 landed: island weight norm, distance from init, realized update norm, update-to-weight and grad-to-weight, with the observed iterate NAMED (on the schedule-free path the callback fires after `train_point`, so these describe the averaged iterate X, not the fast iterate Z). Two traps are tested rather than reasoned about: snapshots are copies, because references would report every update as exactly 0.0 — a clean, plausible, wrong series — and a changed parameter count yields no number at all rather than a distance over mismatched tensors. Open item 1 of §6.1 closed with it. Line suite 355 passed. |
 | Phase 2, first tranche | 2026-08-27 | Item 0 (collector consumes the engine's observations, probe runner forwards the pre-projection hook), L1 (applied learning rate from the optimizer's own reading, with `lr_source` naming the instrument, and the accessor asked exactly ONCE per step — asserted by counting, since the cheap wrong version costs a second host sync and breaks nothing visibly), L3 (the step clock now runs from the END of the previous callback, so the observer's cost stops landing on the candidate; the split is documented as partial because E4's read happens inside the step where this clock cannot reach), L7 (identity deviation as a magnitude, with a measured zero kept distinct from nobody having looked). Line suite 350 passed. One self-inflicted defect fixed first: `test_the_observer_is_not_called_when_none_is_attached` asserted a default by grepping `inspect.getsource` for `"= None"` — the project's own named anti-pattern, a guard reading text instead of behaviour — replaced by running a segment and observing that nothing fires. |

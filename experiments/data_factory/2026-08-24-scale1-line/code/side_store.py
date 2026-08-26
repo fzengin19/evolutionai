@@ -22,6 +22,14 @@ Three properties, each load-bearing:
 * **Append-only.** An entry is written once. Rewriting one would silently
   change the meaning of every row already referencing it.
 
+One consequence of naming entries by their PAYLOAD bytes: two writers storing
+identical payloads under different `schema_id`s share one entry, and the
+envelope on disk keeps the FIRST writer's metadata. The reference a row
+carries is therefore authoritative for `schema_id`, `shape` and `dtype`; the
+envelope's copy is advisory, present so an entry can be read at all without
+the row that points at it. A reader reconciling the two should believe the
+row.
+
 What does NOT go here: the base model. It is referenced by a shared
 checkpoint hash and never copied per candidate -- that distinction is the
 whole difference between this store and the whole-model candidate

@@ -34,6 +34,40 @@ from .preregistration import PROBE_REGION_TOKEN_END, PROBE_REGION_TOKEN_START
 
 
 @dataclass(frozen=True)
+class DrawnBatch:
+    """One batch, plus the evidence of where it came from.
+
+    Iterable as a `(inputs, targets)` pair so a caller that only wants the
+    tokens reads naturally; the identity fields are there for the row.
+    """
+
+    inputs: Any
+    targets: Any
+    #: The window start of every sequence in the batch, in token offsets.
+    starts: tuple[int, ...]
+    seed: int
+    seq_len: int
+
+    def __iter__(self):
+        yield self.inputs
+        yield self.targets
+
+    def as_row_value(self) -> dict[str, Any]:
+        """What the row records about this draw.
+
+        Recorded once per `(horizon, seed)` rather than once per arm: both
+        arms draw with the same seed, so a second copy would assert the
+        invariant instead of evidencing it.
+        """
+        return {
+            "starts": list(self.starts),
+            "seed": int(self.seed),
+            "seq_len": int(self.seq_len),
+            "batch_size": len(self.starts),
+        }
+
+
+@dataclass(frozen=True)
 class RegionBounds:
     """The window-start range the region admits, in window indices."""
 
@@ -112,13 +146,22 @@ class ProbeRegion:
             seq_len=seq_len,
         )
 
-    def batch(self, *, batch_size: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    def batch(self, *, batch_size: int, seed: int) -> "DrawnBatch":
         """One common-random-number batch drawn from inside the region.
 
         A pure function of `(seed, batch_size, region)`: the same seed returns
         byte-identical windows, which is what makes the base and grown arms
         comparable. The base arm and the candidate arm MUST be called with the
         same seed, and the drop is only meaningful because they are.
+
+        The STARTS come back with the tokens (protocol section 9.7 of the
+        pre-registration). They used to be drawn, used and dropped, which left
+        a seed as the only record of what was read -- and a seed is a promise
+        about a computation, not evidence about data. It stops being sufficient
+        the moment the RNG path, the region arithmetic or the corpus file
+        changes, and nothing stored would reveal that it had. With the starts
+        recorded, an auditor can confirm the two arms actually saw identical
+        windows instead of trusting that they did.
         """
         if batch_size < 1:
             raise ValueError(f"batch size must be positive, got {batch_size}")
@@ -128,7 +171,14 @@ class ProbeRegion:
             self._bounds.last_start + 1,
             size=int(batch_size),
         )
-        return self._corpus.batch_from_starts(starts)
+        inputs, targets = self._corpus.batch_from_starts(starts)
+        return DrawnBatch(
+            inputs=inputs,
+            targets=targets,
+            starts=tuple(int(value) for value in starts),
+            seed=int(seed),
+            seq_len=int(self._bounds.seq_len),
+        )
 
     def consumed_fraction(self, *, tokens_consumed: int, corpus_tokens: int) -> float:
         """How much of the corpus pass training has consumed so far.

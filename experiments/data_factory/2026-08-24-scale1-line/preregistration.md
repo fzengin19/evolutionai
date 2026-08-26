@@ -385,3 +385,41 @@ is the same error, in a new place, that H5 exists to prevent.
 Powers of two rather than a fixed interval because the interesting motion is
 at the start: a docked block does most of its adapting in the first tens of
 steps, and a uniform grid would either miss it or pay for it everywhere.
+
+### 9.7 Data identity — what is recorded, and how often it is computed
+
+Frozen 2026-08-27. Pinned here because one of these numbers is expensive
+enough that a later reader would be tempted to weaken it, and the weakening
+would not look like tampering.
+
+    probe window starts:      recorded ONCE per (horizon, crn_seed), not per
+                              arm. Both arms draw with the same seed, so one
+                              stored list makes the common-random-number
+                              guarantee CHECKABLE: an auditor can confirm the
+                              base and the candidate saw identical windows
+                              rather than taking the seed's word for it.
+
+    batch geometry:           batch size, micro-batch count, sequence length,
+                              tokens per step -- cheap reads, recorded per probe
+
+    tokenizer identity:       vocabulary size and the tokenizer artifact's
+                              sha256, once per tour
+
+    corpus identity:          sha256 of the ENTIRE token file, once per TOUR,
+                              cached on (absolute path, byte length, mtime)
+
+    pair-set identity:        sha256 of each minimal-pair JSON, once per tour
+
+The corpus rule is the one that needs its cost stated so nobody quietly
+softens it: the training file is roughly 40 GB, so a full digest costs minutes
+of sequential read. Once per tour that is negligible against a tour's compute;
+once per event it would be absurd, and once per probe it would dominate the
+measurement. A sampled or size-only fingerprint was rejected -- it cannot
+distinguish a corpus that was regenerated with the same length, which is
+exactly the confusion the field exists to prevent.
+
+Why a seed is not enough on its own, stated once: `ProbeRegion.batch` is a
+pure function of `(seed, batch_size, region)` TODAY. Any change to the RNG
+path, to the region arithmetic, or to the corpus file silently redefines what
+"the same batch" means, and nothing stored would reveal it. The recorded
+starts and digests are what turn reproducibility from a claim into evidence.

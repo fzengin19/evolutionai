@@ -21,7 +21,7 @@ def test_the_same_payload_stored_twice_costs_one_copy():
     Two candidates that produced identical samples -- a null canary and a
     gate-zero block, say -- must not each pay for a copy.
     """
-    store = SideStore(pytest.importorskip("pathlib").Path(_tmp()))
+    store = SideStore(_tmp())
     first = store.put([[1.0, 2.0], [3.0, 4.0]], schema_id="activation_sample")
     second = store.put([[1.0, 2.0], [3.0, 4.0]], schema_id="activation_sample")
 

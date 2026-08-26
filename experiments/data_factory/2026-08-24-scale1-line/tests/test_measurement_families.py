@@ -95,10 +95,11 @@ def test_every_probe_window_stays_inside_the_declared_region():
     corpus = _FakeCorpus(tokens=1_000_000, seq_len=256)
     region = ProbeRegion(corpus, token_start=500_000, token_end=600_000)
     for seed in range(50):
-        starts, _ = region.batch(batch_size=16, seed=seed)
-        assert starts.min() >= 500_000
+        drawn = region.batch(batch_size=16, seed=seed)
+        starts = drawn.starts
+        assert min(starts) >= 500_000
         # A window starting here reads seq_len + 1 tokens; none may pass the end.
-        assert starts.max() + 256 + 1 <= 600_000
+        assert max(starts) + 256 + 1 <= 600_000
 
 
 def test_the_same_seed_returns_byte_identical_windows():
@@ -106,11 +107,11 @@ def test_the_same_seed_returns_byte_identical_windows():
     measures the text rather than the block."""
     corpus = _FakeCorpus(tokens=1_000_000, seq_len=256)
     region = ProbeRegion(corpus, token_start=0, token_end=900_000)
-    first, _ = region.batch(batch_size=8, seed=11)
-    again, _ = region.batch(batch_size=8, seed=11)
-    other, _ = region.batch(batch_size=8, seed=12)
-    assert list(first) == list(again)
-    assert list(first) != list(other)
+    first = region.batch(batch_size=8, seed=11)
+    again = region.batch(batch_size=8, seed=11)
+    other = region.batch(batch_size=8, seed=12)
+    assert first.starts == again.starts
+    assert first.starts != other.starts
 
 
 def test_the_region_is_the_same_for_every_event():
@@ -118,9 +119,9 @@ def test_the_region_is_the_same_for_every_event():
     region = ProbeRegion(corpus, token_start=100_000, token_end=200_000)
     bounds = region.bounds.as_dict()
     for seed in range(20):
-        starts, _ = region.batch(batch_size=4, seed=seed)
-        assert starts.min() >= bounds["first_window_start"]
-        assert starts.max() <= bounds["last_window_start"]
+        starts = region.batch(batch_size=4, seed=seed).starts
+        assert min(starts) >= bounds["first_window_start"]
+        assert max(starts) <= bounds["last_window_start"]
 
 
 def test_a_region_too_small_for_one_window_is_refused():
@@ -901,3 +902,67 @@ def test_dropping_large_pairs_without_a_store_is_recorded_not_silent():
     reference = block["large_set_pairs"]["turblimp"]
     assert reference["status"] == MeasurementStatus.NOT_MEASURABLE.value
     assert reference["reason"], "the records were dropped and the row says nothing"
+
+
+# --- L6: the draw stops being a promise and becomes evidence ---------------
+
+
+def test_the_starts_come_back_with_the_batch():
+    """A seed is a promise about a computation, not a record of data.
+
+    It stops being sufficient the moment the RNG path, the region arithmetic
+    or the corpus file changes -- and nothing stored would reveal that it had.
+    """
+    from scale1_line.probe_region import ProbeRegion
+
+    corpus = _FakeCorpus(tokens=1_000_000, seq_len=256)
+    region = ProbeRegion(corpus, token_start=0, token_end=900_000)
+    drawn = region.batch(batch_size=8, seed=11)
+
+    assert len(drawn.starts) == 8
+    assert drawn.seed == 11
+    assert drawn.seq_len == 256
+    assert all(isinstance(value, int) for value in drawn.starts)
+
+
+def test_the_recorded_draw_makes_the_common_random_number_claim_checkable():
+    """The point of storing starts: an auditor can VERIFY the two arms matched.
+
+    Before this, "both arms saw the same text" rested entirely on both calls
+    having been passed the same seed -- which is exactly the kind of invariant
+    that survives in a comment long after it stops being true in the code.
+    """
+    from scale1_line.probe_region import ProbeRegion
+
+    corpus = _FakeCorpus(tokens=1_000_000, seq_len=256)
+    region = ProbeRegion(corpus, token_start=0, token_end=900_000)
+
+    base_arm = region.batch(batch_size=4, seed=7)
+    candidate_arm = region.batch(batch_size=4, seed=7)
+    different = region.batch(batch_size=4, seed=8)
+
+    assert base_arm.as_row_value()["starts"] == candidate_arm.as_row_value()["starts"]
+    assert base_arm.as_row_value()["starts"] != different.as_row_value()["starts"]
+
+
+def test_the_drawn_batch_still_reads_as_a_pair_of_tensors():
+    """Callers that only want the tokens must not have to know about identity."""
+    from scale1_line.probe_region import ProbeRegion
+
+    corpus = _FakeCorpus(tokens=1_000_000, seq_len=256)
+    region = ProbeRegion(corpus, token_start=0, token_end=900_000)
+    inputs, targets = region.batch(batch_size=4, seed=3)
+    assert inputs is not None and targets is not None
+
+
+def test_the_recorded_draw_is_plain_row_data():
+    import json
+
+    from scale1_line.probe_region import ProbeRegion
+
+    corpus = _FakeCorpus(tokens=1_000_000, seq_len=256)
+    region = ProbeRegion(corpus, token_start=0, token_end=900_000)
+    value = region.batch(batch_size=4, seed=3).as_row_value()
+
+    assert json.loads(json.dumps(value)) == value
+    assert value["batch_size"] == 4
