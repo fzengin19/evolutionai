@@ -20,6 +20,7 @@ from scale1_line.late_labels import build as build_labels
 from scale1_line.ledger import Ledger
 from scale1_line.round_record import (
     RoundRecord,
+    comparable_trajectories,
     RoundStream,
     segment_trajectories,
 )
@@ -194,14 +195,16 @@ def test_the_segment_trajectories_reconstruct_what_the_decider_recorded(tmp_path
     for index in range(1, 5):
         stream.append(_record(index, 7))
 
-    rebuilt = segment_trajectories(list(Ledger(path, keyed=False).read_all()), 7)
-    declared = SegmentHistory(
+    rebuilt = comparable_trajectories(
+        segment_trajectories(list(Ledger(path, keyed=False).read_all()), 7)
+    )
+    declared = comparable_trajectories(SegmentHistory(
         train_loss=tuple(3.0 - 0.01 * i for i in range(1, 5)),
         train_steps=tuple(100 * i for i in range(1, 5)),
         validation_loss=tuple(3.2 - 0.01 * i for i in range(1, 5)),
         validation_steps=tuple(100 * i for i in range(1, 5)),
         segment_index=7,
-    ).as_payload()
+    ).as_payload())
 
     assert rebuilt["train_steps"] == declared["train_steps"]
     assert rebuilt["validation_steps"] == declared["validation_steps"]
@@ -223,3 +226,60 @@ def test_a_round_that_skipped_validation_leaves_no_hole_in_the_rebuild(tmp_path)
     assert len(rebuilt["train_loss"]) == 3
     assert len(rebuilt["validation_loss"]) == 2
     assert rebuilt["validation_steps"] == [100, 300]
+
+
+def test_a_restarted_stream_reads_its_watermark_off_the_file(tmp_path):
+    """An in-memory watermark protects only a stream written by one process.
+
+    This line is built around resume, so a tour restarted mid-way constructs a
+    fresh `RoundStream` over an existing file -- and a watermark that started
+    at nothing would let it append a round that comes BEFORE rounds already on
+    disk. That is the out-of-order pairing the refusal exists for, reopened by
+    the one path most likely to take it.
+    """
+    path = tmp_path / "rounds.jsonl"
+    first = RoundStream(Ledger(path, keyed=False))
+    first.append(_record(1, 3))
+    first.append(_record(2, 3))
+
+    resumed = RoundStream(Ledger(path, keyed=False))
+    with pytest.raises(ValueError, match="must advance"):
+        resumed.append(_record(1, 3))
+    resumed.append(_record(3, 3))
+
+    rows = list(Ledger(path, keyed=False).read_all())
+    assert [row["round_index"] for row in rows] == [1, 2, 3]
+
+
+def test_a_stream_over_a_missing_file_starts_clean(tmp_path):
+    stream = RoundStream(Ledger(tmp_path / "nothing_yet.jsonl", keyed=False))
+    stream.append(_record(0, 0))
+
+
+def test_a_diverged_round_does_not_make_the_two_paths_disagree(tmp_path):
+    """A NaN is what a diverged round writes. The decider's history keeps it
+    and the rebuild drops it, so an unfiltered comparison would report a
+    disagreement on a CORRECT run -- and a gate that cries wolf is a gate that
+    gets loosened by hand."""
+    from scale1_line.growth_moment import SegmentHistory
+
+    path = tmp_path / "rounds.jsonl"
+    stream = RoundStream(Ledger(path, keyed=False))
+    stream.append(_record(1, 0))
+    stream.append(_record(2, 0, val_loss=float("nan"), val_evaluated_at_step=200))
+    stream.append(_record(3, 0))
+
+    rebuilt = comparable_trajectories(
+        segment_trajectories(list(Ledger(path, keyed=False).read_all()), 0)
+    )
+    declared = comparable_trajectories(
+        SegmentHistory(
+            train_loss=(2.99, 2.98, 2.97),
+            train_steps=(100, 200, 300),
+            validation_loss=(3.19, float("nan"), 3.17),
+            validation_steps=(100, 200, 300),
+            segment_index=0,
+        ).as_payload()
+    )
+    assert rebuilt["validation_steps"] == declared["validation_steps"] == [100, 300]
+    assert len(rebuilt["validation_loss"]) == 2

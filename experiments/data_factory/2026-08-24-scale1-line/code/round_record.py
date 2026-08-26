@@ -123,9 +123,17 @@ class RoundStream:
             ledger: an UNKEYED `Ledger` -- see its `keyed` argument. A round
                 belongs to a segment, not to an event or a candidate, so it
                 has no candidate key and must not be given an invented one.
+
+        The watermark is read from the FILE, not started at nothing. An
+        in-memory watermark protects only a stream written by one process:
+        this line is built around resume -- attempt indices, torn tails -- so
+        a tour restarted mid-way would construct a fresh stream over an
+        existing file, start from `None`, and append a round that comes
+        before rounds already on disk. That is the exact out-of-order pairing
+        this class refuses, reopened by the one path most likely to take it.
         """
         self._ledger = ledger
-        self._last: tuple[int, int] | None = None
+        self._last = _last_key_on_disk(ledger)
 
     def append(self, record: RoundRecord) -> dict[str, Any]:
         key = (int(record.segment_index), int(record.round_index))
@@ -152,6 +160,14 @@ def segment_trajectories(
     are reconstructed from the stream afterwards. Different code, different
     time, same quantities -- so when they disagree one of them is wrong, and
     without both neither would ever be checked.
+
+    Non-finite entries are dropped, and the comparison must drop them on the
+    other side too -- which is why `comparable_trajectories` exists and is the
+    only supported way to check the two against each other. A diverged round
+    writes a NaN; the decider's history keeps it and this rebuild would not,
+    so an UNFILTERED comparison would report a disagreement on a correct run.
+    A gate that cries wolf is a gate that gets loosened by hand, which is the
+    failure this line is least able to afford.
     """
     ordered = sorted(
         (row for row in rows if int(row.get("segment_index", -1)) == int(segment_index)),
@@ -183,9 +199,55 @@ def _optional_float(value: float | None) -> float | None:
     return None if value is None else float(value)
 
 
+def comparable_trajectories(payload: Mapping[str, Any]) -> dict[str, list[Any]]:
+    """One trajectory payload reduced to the entries the two paths can share.
+
+    The only supported way to compare a section 6.5 `SegmentHistory` against a
+    rebuild from this stream. Both sides go through here, so the NaN policy
+    lives in ONE place instead of being remembered twice -- and a diverged
+    round cannot make a correct run look like a disagreement.
+    """
+    result: dict[str, list[Any]] = {"segment_index": payload.get("segment_index")}
+    for values_key, steps_key in (
+        ("train_loss", "train_steps"),
+        ("validation_loss", "validation_steps"),
+    ):
+        values = list(payload.get(values_key) or [])
+        steps = list(payload.get(steps_key) or [])
+        kept = [
+            (value, step)
+            for value, step in zip(values, steps)
+            if value is not None and math.isfinite(float(value))
+        ]
+        result[values_key] = [value for value, _ in kept]
+        result[steps_key] = [step for _, step in kept]
+    return result
+
+
 __all__ = [
     "RoundRecord",
     "RoundStream",
     "ROUND_RECORD_FIELDS",
     "segment_trajectories",
+    "comparable_trajectories",
 ]
+
+
+def _last_key_on_disk(ledger: Any) -> tuple[int, int] | None:
+    """The highest (segment, round) already written, or `None` for a new file.
+
+    A torn tail is skipped by the ledger's own reader, so a stream cut off
+    mid-append resumes from its last COMPLETE round rather than refusing to
+    open. Losing the whole stream to one truncated line would be the real
+    damage (H3).
+    """
+    try:
+        rows = list(ledger.read_all())
+    except (AttributeError, OSError, ValueError):
+        return None
+    keys = [
+        (int(row["segment_index"]), int(row["round_index"]))
+        for row in rows
+        if "segment_index" in row and "round_index" in row
+    ]
+    return max(keys) if keys else None

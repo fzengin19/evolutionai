@@ -1312,8 +1312,22 @@ the opposite of what happened.
 `SegmentHistory` is emitted by the decider at event open. The same
 trajectories are reconstructable from this stream by filtering on
 `segment_index`. They are produced by different code at different times, so
-when they disagree one of them is wrong -- and without both, neither would
+when they disagree one of them is wrong — and without both, neither would
 ever be checked.
+
+**The comparison is over FINITE entries on both sides.** A diverged round
+writes a NaN; the decider's history keeps it and the rebuild drops it, so an
+unfiltered comparison would report a disagreement on a correct run. A gate
+that cries wolf is a gate that gets loosened by hand, which is the failure
+this line is least able to afford. The rule lives in one function that both
+sides pass through rather than in two places that must remember it.
+
+**The stream's ordering watermark is read from the FILE, not held in memory.**
+This line is built around resume — attempt indices, torn tails — so a tour
+restarted mid-way opens a fresh writer over an existing stream. A watermark
+starting at nothing would let it append a round that comes before rounds
+already on disk, which is the out-of-order pairing the ordering rule exists to
+refuse, reopened by the one path most likely to take it.
 
 
 ## 7. The chain context (what makes this line different from the old one)
