@@ -80,6 +80,14 @@ class IdentityCache:
 
     A file whose length or mtime moved is re-digested rather than trusted. The
     cheap key decides whether to LOOK; it never decides what the answer is.
+
+    The one case this cannot see: a rewrite to the SAME length within the
+    filesystem's mtime granularity would be served from cache. That is
+    accepted rather than defended against, and the reason is the scope -- the
+    cache lives for one tour, and a corpus rewritten mid-tour violates an
+    assumption the whole tour rests on, not just this cache. Defending here
+    would mean re-reading forty gigabytes per lookup to catch a case that
+    invalidates the run anyway.
     """
 
     def __init__(self) -> None:
@@ -152,12 +160,17 @@ def digest_bytes(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def digest_json(payload: Any) -> str:
-    """sha256 of a JSON-serializable value, canonically encoded.
+def canonical_bytes(payload: Any) -> bytes:
+    """One artifact, one byte sequence, regardless of how it was built.
 
-    Canonical encoding matters: the same mapping written with different key
-    order must not produce two identities for one artifact.
+    The single definition of canonical encoding in this line. The side store
+    names its entries by the digest of these bytes, so a second implementation
+    of "sorted-keys JSON" elsewhere would be a way for one artifact to acquire
+    two identities -- or for two to collide into one.
     """
-    return digest_bytes(
-        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    )
+    return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+
+
+def digest_json(payload: Any) -> str:
+    """sha256 of a JSON-serializable value, canonically encoded."""
+    return digest_bytes(canonical_bytes(payload))

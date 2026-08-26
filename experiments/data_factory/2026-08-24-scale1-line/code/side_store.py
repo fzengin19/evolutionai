@@ -38,12 +38,13 @@ base that never changed.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
+
+from .data_identity import canonical_bytes, digest_bytes
 
 #: Bumped when the ON-DISK layout changes, never for a payload's own meaning.
 STORE_FORMAT_VERSION = 1
@@ -115,9 +116,12 @@ class SideStore:
         Writing the same payload twice is a no-op that returns the same
         reference, which is what content-addressing buys.
         """
-        body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
-        raw = body.encode("utf-8")
-        digest = hashlib.sha256(raw).hexdigest()[:_NAME_LENGTH]
+        # Canonical encoding comes from ONE place. Two modules independently
+        # implementing "sorted-keys JSON, then sha256" is two places for it to
+        # drift, and a drift would silently split one artifact into two
+        # identities -- or worse, merge two into one.
+        raw = canonical_bytes(payload)
+        digest = digest_bytes(raw)[:_NAME_LENGTH]
         resolved_shape = tuple(int(v) for v in (shape if shape is not None else _shape_of(payload)))
         ref = StoredRef(
             digest=digest,
@@ -166,8 +170,7 @@ class SideStore:
             )
         envelope = json.loads(zlib.decompress(path.read_bytes()).decode("utf-8"))
         payload = envelope["payload"]
-        body = json.dumps(payload, separators=(",", ":"), sort_keys=True)
-        actual = hashlib.sha256(body.encode("utf-8")).hexdigest()[:_NAME_LENGTH]
+        actual = digest_bytes(canonical_bytes(payload))[:_NAME_LENGTH]
         if actual != digest:
             raise ValueError(
                 f"entry {digest!r} hashes to {actual!r}: the bytes on disk are "

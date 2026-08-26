@@ -399,11 +399,23 @@ would not look like tampering.
                               base and the candidate saw identical windows
                               rather than taking the seed's word for it.
 
+                              It therefore lands on the EVENTS stream, not on
+                              the candidate row: `crn_seed` is shared by every
+                              candidate in a rung, so a per-row copy would
+                              repeat one fact a hundred times and would state
+                              the invariant rather than evidence it. Named
+                              here so the composition root does not have to
+                              guess.
+
     batch geometry:           batch size, micro-batch count, sequence length,
                               tokens per step -- cheap reads, recorded per probe
 
-    tokenizer identity:       vocabulary size and the tokenizer artifact's
-                              sha256, once per tour
+    tokenizer identity:       vocabulary size and the sha256 of
+                              `data/tokenizer_assets/tokenizer.json`, once per
+                              tour. The file was CONFIRMED to exist before this
+                              was frozen -- promising a hash that never
+                              arrives would have pre-registered a permanent
+                              gap into every row.
 
     corpus identity:          sha256 of the ENTIRE token file, once per TOUR,
                               cached on (absolute path, byte length, mtime)

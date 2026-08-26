@@ -513,7 +513,18 @@ today, so neither has to be rediscovered later.
    configuration, and loses the biggest per-pair family in the line on every
    candidate at N400 and deeper.
 
-Items 2, 3 and 4 go on the composition root's definition of done TODAY, so
+5. **The root draws probe batches through `ProbeRegion` and records what it
+   drew.** L6 made the window starts and the data digests available; nothing
+   in production reads them yet, because the batch-drawing path and the
+   per-tour identity computation both live in the root. Until it does, L6 is
+   a family with a producer and no consumer — the same defect as an engine
+   reporting truth into a recorder that drops it, which is why this is written
+   down here rather than left to be noticed. Concretely: draw through
+   `ProbeRegion`, write `DrawnBatch.as_row_value()` to the EVENTS stream once
+   per `(horizon, crn_seed)` per pre-registration §9.7, and build
+   `data_identity_block(...)` once per tour with a shared `IdentityCache`.
+
+Items 2, 3, 4 and 5 go on the composition root's definition of done TODAY, so
 none is rediscovered when the root is written. They share one shape worth
 naming: each is a collaborator the runner asks for politely and does without
 quietly. That is the correct design — a probe must not die because a
