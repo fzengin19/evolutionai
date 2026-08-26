@@ -19,6 +19,14 @@ Why these configurations and not one:
   CONDITIONAL on an attached observer, which makes these two different code
   paths after the change. Both must be bit-identical to their own baseline,
   and a production segment (no observer) must remain untouched.
+* a docked island with a LEARNABLE gate -- the other three configurations
+  exercise the gate path in name only. `MindNetwork` already wraps its blocks
+  in `MaskedBlock`, but with `learnable_gate=False`, and
+  `project_learnable_gate_` returns immediately in that case: nothing is
+  clamped, so nothing could differ before and after the clamp. This
+  configuration is the only one where the projection actually does something,
+  which makes it the only one where E4's read is a real measurement rather
+  than a hook firing into an empty room.
 
 Determinism was verified on the real device before this file was written:
 every configuration below reproduced its curve exactly across repeated runs,
@@ -27,6 +35,7 @@ which is what makes an equality assertion legitimate rather than flaky.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import torch
 
@@ -44,6 +53,9 @@ DEV_TOKENS = REPO_ROOT / "data" / "dev.bin"
 
 VOCAB_SIZE = 26_112
 SEQ_LEN = 128
+#: The function-preserving dock's gate. Matches the library's own default, so
+#: this fixture docks the way a real candidate docks.
+GATE_INIT = 1e-4
 DIM = 64
 N_HEADS = 2
 BATCH_SIZE = 4
@@ -52,11 +64,13 @@ SEED = 0
 
 #: Every configuration the A-2 gate compares. Keys are the baseline's keys, so
 #: renaming one invalidates the baseline loudly instead of silently.
-CONFIGURATIONS: tuple[tuple[str, bool, bool], ...] = (
-    ("scheduled_no_observer", False, False),
-    ("scheduled_with_observer", False, True),
-    ("schedule_free_no_observer", True, False),
-    ("schedule_free_with_observer", True, True),
+CONFIGURATIONS: tuple[tuple[str, bool, bool, bool], ...] = (
+    ("scheduled_no_observer", False, False, False),
+    ("scheduled_with_observer", False, True, False),
+    ("schedule_free_no_observer", True, False, False),
+    ("schedule_free_with_observer", True, True, False),
+    ("docked_island_with_observer", False, True, True),
+    ("docked_island_no_observer", False, False, True),
 )
 
 
@@ -65,7 +79,31 @@ def corpus_available() -> bool:
     return DEV_TOKENS.exists()
 
 
-def run_segment(*, schedule_free: bool, attach_observer: bool) -> list[str]:
+def dock_learnable_gate(net: Any) -> Any:
+    """Re-wrap the last block so its gate is TRAINABLE, and return the wrapper.
+
+    `MindNetwork` already builds `MaskedBlock` wrappers, but with a frozen
+    gate. Rebuilding one from the SAME base and new branches -- rather than
+    stacking a second wrapper on top -- keeps the network's shape and its
+    parameter count exactly what they were, so this configuration differs from
+    the others in one property only: whether the projection has anything to do.
+    """
+    from evolutionai.model.wrappers.masked_block import MaskedBlock
+
+    existing = net.blocks[-1]
+    wrapper = MaskedBlock(
+        existing.base,
+        existing.new,
+        learnable_gate=True,
+        gate_init=GATE_INIT,
+    ).cuda()
+    net.blocks[-1] = wrapper
+    return wrapper
+
+
+def run_segment(
+    *, schedule_free: bool, attach_observer: bool, dock_island: bool = False
+) -> list[str]:
     """One fixed-seed segment. Returns the loss curve as exact decimal strings.
 
     Strings rather than floats on purpose: the comparison must be on the
@@ -86,6 +124,9 @@ def run_segment(*, schedule_free: bool, attach_observer: bool) -> list[str]:
         n_heads=N_HEADS,
         head_dim=DIM // N_HEADS,
     ).cuda()
+
+    if dock_island:
+        dock_learnable_gate(net)
 
     corpus = MemmapCorpus(DEV_TOKENS, vocab_size=VOCAB_SIZE)
     corpus.set_seq_len(SEQ_LEN)
@@ -117,6 +158,8 @@ def run_segment(*, schedule_free: bool, attach_observer: bool) -> list[str]:
 def run_all() -> dict[str, list[str]]:
     """Every configuration's curve, keyed for comparison against the baseline."""
     return {
-        name: run_segment(schedule_free=sf, attach_observer=obs)
-        for name, sf, obs in CONFIGURATIONS
+        name: run_segment(
+            schedule_free=sf, attach_observer=obs, dock_island=dock
+        )
+        for name, sf, obs, dock in CONFIGURATIONS
     }

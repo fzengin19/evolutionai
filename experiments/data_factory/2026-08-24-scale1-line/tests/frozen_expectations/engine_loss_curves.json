@@ -1,5 +1,5 @@
 {
-  "recorded_on": "2026-08-26",
+  "recorded_on": "2026-08-26; docked-island configurations added 2026-08-27",
   "recorded_before": "the protocol section 2.5 engine window (phase A-2)",
   "steps": 8,
   "seed": 0,
@@ -43,6 +43,28 @@
       "10.180475234985352",
       "10.191333770751953",
       "10.1705322265625"
+    ],
+    "docked_island_with_observer": [
+      "10.186040878295898",
+      "10.185688018798828",
+      "10.17065143585205",
+      "10.182886123657227",
+      "10.169530868530273",
+      "10.179206848144531",
+      "10.172248840332031",
+      "10.183767318725586"
+    ],
+    "docked_island_no_observer": [
+      "10.186040878295898",
+      "10.185688018798828",
+      "10.17065143585205",
+      "10.182886123657227",
+      "10.169530868530273",
+      "10.179206848144531",
+      "10.172248840332031",
+      "10.183767318725586"
     ]
-  }
+  },
+  "regenerated_from_commit": "5a42f32",
+  "regeneration_note": "The docked-island curves were produced in a git worktree checked out at 5a42f32, the commit BEFORE the engine window, with only the segment-matrix module copied in from the later tree and the real corpus symlinked. The four original curves came back byte-identical from that worktree, which is what licenses trusting the two new ones. A baseline regenerated from the current tree would assert that the change equals itself."
 }

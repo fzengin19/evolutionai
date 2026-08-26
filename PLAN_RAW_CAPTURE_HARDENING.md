@@ -4,6 +4,9 @@
 > the engine window (A-2) — implemented, bit-identity gate green. Phase 2
 > under way: item 0, L1, L3 and L7 are done.** Two items remain before A-2
 > can be SIGNED OFF; they are named in §6.1 rather than left implied.
+> Of those, the docked-island gate configuration is now CLOSED; what remains
+> is entirely composition-root work that cannot be discharged until the root
+> exists.
 > Written after an external audit of the line claimed that a large amount of
 > collectable raw signal is being destroyed before it reaches a row. Every
 > claim in that audit was re-verified against the source before it was
@@ -434,6 +437,7 @@ line has one gate list and not two:
 | Source verification of the external audit | 2026-08-26 | Every claim re-read against source. Four claims did not survive and are recorded in §2 rather than silently dropped. |
 | Advisor review | 2026-08-26 | Five amendments: Phase 2 gained item 0 (nothing consumed the engine's new output — the recurring defect, inverted); E2 gained staleness semantics for the three paths that measure nothing; E4 gained the conditional-read rule against the loop's stated single-sync budget; four side-file families that had been dropped in silence were given a home in §Phase 0.6; §2.1 was softened from "already calls" to "is designed to call". |
 | Phase 0 execution | 2026-08-26 | Amendments landed: `protocol.md` §2.5 (named engine exception), §5.H (outcome leakage), §6 table (the LR row was CORRECTED — it claimed the progress hook carries the learning rate, which is false on the schedule-free path), §6.1 (raw-record contract), §6.2 (side-file store), §9.5 (validator obligations), §9.6 (chunk journal), §12 (phases A-1/A-2 and the measurement gate), §18 (decision record); `preregistration.md` §9.5-§9.6. `PLAN_SCALE1_DATA_FACTORY.md` re-mirrored and hash-verified. Line suite: 334 passed. |
+| L2 and the docked-island gate | 2026-08-27 | L2 landed: island weight norm, distance from init, realized update norm, update-to-weight and grad-to-weight, with the observed iterate NAMED (on the schedule-free path the callback fires after `train_point`, so these describe the averaged iterate X, not the fast iterate Z). Two traps are tested rather than reasoned about: snapshots are copies, because references would report every update as exactly 0.0 — a clean, plausible, wrong series — and a changed parameter count yields no number at all rather than a distance over mismatched tensors. Open item 1 of §6.1 closed with it. Line suite 355 passed. |
 | Phase 2, first tranche | 2026-08-27 | Item 0 (collector consumes the engine's observations, probe runner forwards the pre-projection hook), L1 (applied learning rate from the optimizer's own reading, with `lr_source` naming the instrument, and the accessor asked exactly ONCE per step — asserted by counting, since the cheap wrong version costs a second host sync and breaks nothing visibly), L3 (the step clock now runs from the END of the previous callback, so the observer's cost stops landing on the candidate; the split is documented as partial because E4's read happens inside the step where this clock cannot reach), L7 (identity deviation as a magnitude, with a measured zero kept distinct from nobody having looked). Line suite 350 passed. One self-inflicted defect fixed first: `test_the_observer_is_not_called_when_none_is_attached` asserted a default by grepping `inspect.getsource` for `"= None"` — the project's own named anti-pattern, a guard reading text instead of behaviour — replaced by running a segment and observing that nothing fires. |
 | Phase 1 execution (A-2) | 2026-08-27 | Engine changed in exactly the three permitted files. Determinism was MEASURED before anything was written — all four configurations reproduced their curves exactly, which is what makes an equality gate legitimate rather than flaky — and the pre-change baseline was frozen to `tests/frozen_expectations/engine_loss_curves.json` from a tree that predated the change. After the change: every curve bit-identical, library failure set byte-identical to the pre-change set (proved by stashing, not asserted), `test_concrete_only_in_wiring` green, line suite 344 passed. One violation was introduced and fixed en route: constructing `ClipObservation` inside `grad_guard` broke the concrete-instantiation rule, so the type moved to `core/types/progress.py` and construction moved behind value-object factories. Phase 2 item 0 landed with it: the collector consumes the new observations and the probe runner forwards the pre-projection hook. |
 | Pre-implementation existence check | 2026-08-26 | Three plan-text errors, all from assuming a mechanism was new or existing when the opposite was true: `MeasurementStatus` already exists and is extended rather than introduced; `measured_at_stage`/`eligible_from_stage` do **not** exist and are introduced, on the existing `Horizon`/`stage_for_horizon` machinery; `PREDICTOR_INELIGIBLE_PATHS` exists with twelve entries and genuinely lacks the outcome paths. Protocol/plan byte-identity confirmed by hash. |
@@ -450,20 +454,35 @@ whichever Phase 2 task first builds a dock fixture (in the order above, L2's
 real-device test), and item 2 joins the composition root's definition of done
 today, so neither has to be rediscovered later.
 
-1. **The docked-island configuration of the bit-identity matrix.** The
-   protocol's A-2 gate names three axes; two are covered (observer attached
-   and detached, schedule-free and scheduled). The third — a segment with an
-   island actually docked — is not, because a plain two-block network carries
-   no learnable gate, so the pre-projection read currently observes a network
-   that has nothing to observe. The E4 HOOK is proved to fire; what is not yet
-   proved is that a real gate's pre-projection value is read and differs from
-   the clamped one. This needs the line's dock path, which is Phase 2 work.
+1. ~~**The docked-island configuration of the bit-identity matrix.**~~
+   **CLOSED 2026-08-27.** The diagnosis was right and slightly worse than
+   stated: `MindNetwork` does wrap its blocks in `MaskedBlock`, but with
+   `learnable_gate=False`, and `project_learnable_gate_` returns immediately
+   in that case — so the first four configurations were firing E4's hook into
+   a room where the projection provably did nothing. Two configurations now
+   dock a trainable gate rebuilt from the SAME base and new branches, so they
+   differ from the others in one property only: whether the clamp has work to
+   do. Their baseline was produced in a worktree at `5a42f32`, the commit
+   before the engine window, and the four already-frozen curves came back
+   byte-identical from that worktree — which is what licenses trusting the two
+   new ones. All six are bit-identical after the change.
 2. **The composition root actually attaches the observer.** The probe runner
    forwards `pre_projection_observer` to the injected `run_steps`, and a test
    asserts that forwarding. Nothing yet proves the root binds it to the train
    loop's attribute, because the root is not written. Until it is, E4's series
    would be silently empty in a real run. `probe_runner`'s docstring states
    the obligation; only the root's own test can discharge it.
+3. **The dock handle exposes `optimizer_metrics`.** Same class of hole, found
+   while writing L1: `probe_runner` reads it with `getattr(handle,
+   "optimizer_metrics", None)`, so a handle that does not offer it produces no
+   error and no gap — the learning-rate series silently falls back to the
+   progress hook. On the scheduled path that is correct. On the schedule-free
+   path it is a labelled but still confident `0.0`, which is the exact failure
+   L1 exists to remove. `lr_source` makes it detectable after the fact; only
+   the root's own test makes it impossible.
+
+Items 2 and 3 go on the composition root's definition of done TODAY, so
+neither is rediscovered when the root is written.
 
 ---
 

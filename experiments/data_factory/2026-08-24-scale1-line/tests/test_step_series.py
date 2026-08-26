@@ -325,6 +325,26 @@ def test_gradients_are_still_live_when_the_progress_hook_fires():
         "fires after gradients are cleared, and the per-layer credit-"
         "assignment family would have been silently all zeros"
     )
+    # L2 on the production path. The unit tests prove the arithmetic against
+    # hand-checkable numbers; this proves the family MEASURES when a real
+    # optimizer is moving real weights. A weight-dynamics series that is
+    # correct in isolation and identically zero in a real probe would look
+    # like a finding about the candidates rather than a defect in the
+    # instrument -- which is exactly how this line's earlier defects hid.
+    assert all(
+        math.isfinite(value) and value > 0.0
+        for value in collector.series.island_weight_norm
+    ), "the island reports no weights at all during real training"
+    assert any(
+        math.isfinite(value) and value > 0.0
+        for value in collector.series.island_update_norm
+    ), (
+        "no step moved the weights, so either the optimizer did nothing or "
+        "the snapshot is aliasing the live tensors"
+    )
+    assert collector.series.island_distance_from_init[-1] >= (
+        collector.series.island_distance_from_init[0]
+    ), "distance from dock time went backwards, which it cannot do here"
     assert all(math.isfinite(value) for value in collector.series.loss)
     assert all(t >= 0.0 for t in collector.series.step_seconds)
 
@@ -413,3 +433,92 @@ def test_the_step_clock_stops_charging_the_candidate_for_the_instrument():
     )
     assert collector.series.observer_seconds == [1.0, 1.0]
     collector.series.assert_aligned()
+
+
+# --- L2: weight and update dynamics ---------------------------------------
+# Protocol section 5.E promised these and nothing measured them. They are the
+# answer to "did this block MOVE", which loss stops answering once a chain is
+# deep enough that everything improves a little.
+
+torch = pytest.importorskip("torch")
+
+
+def _param(values):
+    return torch.nn.Parameter(torch.tensor(values, dtype=torch.float32))
+
+
+def test_weight_dynamics_measure_the_motion_they_claim_to():
+    """Exact arithmetic on a hand-checkable island, not "greater than zero"."""
+    param = _param([3.0, 4.0])  # norm 5.0
+    collector = _collector(island_parameters=lambda: [param])
+    collector.start()
+
+    param.data = torch.tensor([3.0, 4.0 + 2.0])  # moves by exactly 2.0
+    collector(_Snapshot(0, loss=1.0, lr=1e-4))
+
+    series = collector.series
+    assert series.island_weight_norm[0] == pytest.approx(math.sqrt(9.0 + 36.0))
+    assert series.island_update_norm[0] == pytest.approx(2.0)
+    assert series.island_distance_from_init[0] == pytest.approx(2.0), (
+        "the first step is measured against dock time, not against nothing"
+    )
+    assert series.update_to_weight_ratio[0] == pytest.approx(
+        2.0 / math.sqrt(45.0)
+    )
+
+    param.data = torch.tensor([3.0, 6.0 + 1.0])  # moves by 1.0 more
+    collector(_Snapshot(1, loss=1.0, lr=1e-4))
+    assert series.island_update_norm[1] == pytest.approx(1.0)
+    assert series.island_distance_from_init[1] == pytest.approx(3.0), (
+        "distance from init must accumulate, not reset to the last step"
+    )
+    series.assert_aligned()
+
+
+def test_the_previous_weights_are_copied_and_not_aliased():
+    """The bug this guards against produces a clean, plausible, wrong series.
+
+    If the snapshot held REFERENCES to the live tensors, every update would
+    measure exactly 0.0 -- and a probe reporting "this block never moved" for
+    every candidate looks like a finding, not like a defect.
+    """
+    param = _param([1.0, 0.0])
+    collector = _collector(island_parameters=lambda: [param])
+    collector.start()
+    for step in range(3):
+        param.data = param.data + torch.tensor([1.0, 0.0])
+        collector(_Snapshot(step, loss=1.0, lr=1e-4))
+
+    assert collector.series.island_update_norm == pytest.approx([1.0, 1.0, 1.0])
+    assert collector.series.island_distance_from_init == pytest.approx(
+        [1.0, 2.0, 3.0]
+    )
+
+
+def test_a_dock_that_rebuilt_its_parameter_list_is_not_given_a_number():
+    """A changed parameter count is a finding, not something to average over.
+
+    Comparing mismatched tensors and reporting a plausible distance would hide
+    a dock that rebuilt itself mid-probe.
+    """
+    params = [_param([1.0]), _param([2.0])]
+    collector = _collector(island_parameters=lambda: params)
+    collector.start()
+    params.pop()
+    collector(_Snapshot(0, loss=1.0, lr=1e-4))
+
+    assert math.isnan(collector.series.island_update_norm[0])
+    assert math.isnan(collector.series.island_distance_from_init[0])
+
+
+def test_a_weightless_island_gets_no_ratio_rather_than_a_zero():
+    """A zero-norm island is a question with no answer, not an answer of zero."""
+    param = _param([0.0, 0.0])
+    collector = _collector(island_parameters=lambda: [param])
+    collector.start()
+    collector(_Snapshot(0, loss=1.0, lr=1e-4))
+
+    assert collector.series.island_weight_norm[0] == 0.0
+    assert math.isnan(collector.series.update_to_weight_ratio[0]), (
+        "a ratio over a zero denominator was reported as a measurement"
+    )

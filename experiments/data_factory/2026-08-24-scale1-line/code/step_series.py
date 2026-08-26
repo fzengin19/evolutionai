@@ -21,6 +21,7 @@ recorded as such.
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
@@ -105,6 +106,27 @@ class StepSeries:
     # `observer_seconds` accounts for the callback and nothing else.
     observer_seconds: list[float] = field(default_factory=list)
 
+    # --- weight and update dynamics (L2) ---------------------------------
+    # Protocol section 5.E promises these and nothing measured them, so they
+    # could not even be derived offline: no series carried weight state at all.
+    #
+    # WHICH WEIGHTS: on the schedule-free path the progress hook fires after
+    # `train_point` has restored `p.data`, so what is observed is the AVERAGED
+    # iterate X, not the fast iterate Z. That is a legitimate thing to measure
+    # and a dangerous thing to leave unlabelled, so it is labelled here: these
+    # series describe X's motion.
+    island_weight_norm: list[float] = field(default_factory=list)
+    island_distance_from_init: list[float] = field(default_factory=list)
+    island_update_norm: list[float] = field(default_factory=list)
+    update_to_weight_ratio: list[float] = field(default_factory=list)
+    #: NOT the same instrument as `grad_pre_clip_norm`. The callback fires
+    #: after the optimizer has stepped, so this numerator is the APPLIED
+    #: gradient: token-normalized and already clipped. `grad_pre_clip_norm`
+    #: is what the guard saw BEFORE the leash. Joining the two as one series
+    #: would compare a measurement taken before a transformation with one
+    #: taken after it.
+    grad_to_weight_ratio: list[float] = field(default_factory=list)
+
     # --- which instrument reported the learning rate (L1) ----------------
     # On the scheduled path the progress hook's `lr` is correct. On the
     # schedule-free path it is a confident `0.0` while a non-zero eta is
@@ -139,6 +161,11 @@ class StepSeries:
             "gate_pre_projection_series": list(self.gate_pre_projection),
             "observer_seconds_series": list(self.observer_seconds),
             "lr_source_series": list(self.lr_source),
+            "island_weight_norm_series": list(self.island_weight_norm),
+            "island_distance_from_init_series": list(self.island_distance_from_init),
+            "island_update_norm_series": list(self.island_update_norm),
+            "update_to_weight_ratio_series": list(self.update_to_weight_ratio),
+            "grad_to_weight_ratio_series": list(self.grad_to_weight_ratio),
         }
 
     def measured_steps(self) -> int:
@@ -174,6 +201,11 @@ class StepSeries:
             ("gate_pre_projection", self.gate_pre_projection),
             ("observer_seconds", self.observer_seconds),
             ("lr_source", self.lr_source),
+            ("island_weight_norm", self.island_weight_norm),
+            ("island_distance_from_init", self.island_distance_from_init),
+            ("island_update_norm", self.island_update_norm),
+            ("update_to_weight_ratio", self.update_to_weight_ratio),
+            ("grad_to_weight_ratio", self.grad_to_weight_ratio),
         ):
             if len(series) != length:
                 raise ValueError(
@@ -229,12 +261,21 @@ class StepSeriesCollector:
         #: At most one buffered pre-projection reading, produced by
         #: `observe_pre_projection` and consumed on the same step.
         self._pre_projection_gate: list[float] = []
+        #: The island's weights at dock time and at the end of the previous
+        #: step. Detached copies, island only -- the base is frozen and
+        #: copying it would cost more than the whole probe.
+        self._init_weights: list[Any] | None = None
+        self._previous_weights: list[Any] | None = None
 
     def start(self) -> None:
         """Mark the beginning of the first step."""
         now = self._clock()
         self._last_tick = now
         self._last_release = now
+        # Dock time. `distance_from_init` is measured against THIS, so the
+        # first step's update is a real reading rather than a NaN placeholder.
+        self._init_weights = _snapshot(self._island_parameters())
+        self._previous_weights = self._init_weights
 
     def __call__(self, snapshot: Any) -> None:
         """The progress-hook callback. One call per effective step.
@@ -263,10 +304,40 @@ class StepSeriesCollector:
         self.series.optimizer_relative_distance.append(
             _as_float(metrics.get(OPTIMIZER_DISTANCE_KEY)) if metrics else float("nan")
         )
+        self._record_weight_dynamics()
         self._record_engine_observation(getattr(snapshot, "extras", None))
         # Last, so it covers everything above it.
         self.series.observer_seconds.append(float(self._clock() - now))
         self._last_release = self._clock()
+
+    def _record_weight_dynamics(self) -> None:
+        """How far the island's weights actually moved, and for what.
+
+        Loss says whether a candidate improved; these say whether it MOVED,
+        which stops explaining itself once a chain is deep. A block whose loss
+        falls while its weights barely travel is doing something different
+        from one that is being dragged across the space, and the row could not
+        previously tell them apart.
+
+        Cost, stated rather than hoped: one squared-sum reduction and one host
+        sync per parameter tensor per step, over the ISLAND only. The same
+        order as the per-layer gradient series the protocol already measured
+        and accepted, and it is bounded by the candidate parameter band.
+        """
+        current = list(self._island_parameters())
+        weight_sq = _param_square_sum(current)
+        weight_norm = math.sqrt(weight_sq) if weight_sq == weight_sq else float("nan")
+        self.series.island_weight_norm.append(weight_norm)
+        self.series.island_distance_from_init.append(
+            _distance(current, self._init_weights)
+        )
+        update = _distance(current, self._previous_weights)
+        self.series.island_update_norm.append(update)
+        self.series.update_to_weight_ratio.append(_ratio(update, weight_norm))
+        grad_sq = _grad_square_sum(current)
+        grad_norm = math.sqrt(grad_sq) if grad_sq == grad_sq else float("nan")
+        self.series.grad_to_weight_ratio.append(_ratio(grad_norm, weight_norm))
+        self._previous_weights = _snapshot(current)
 
     def _read_optimizer_metrics(self) -> dict:
         """The optimizer's telemetry for this step, read exactly once.
@@ -382,6 +453,87 @@ def _grad_rms(parameters: Sequence[Any]) -> float:
     if count == 0:
         return float("nan")
     return (total / count) ** 0.5
+
+
+def _snapshot(parameters: Sequence[Any]) -> list[Any]:
+    """Detached copies of the island's weights, for the next step to compare to.
+
+    Copies rather than references: a reference would alias the live tensor and
+    every "update" would measure exactly zero -- a bug that produces a clean,
+    plausible, entirely wrong series.
+    """
+    copies: list[Any] = []
+    for parameter in parameters:
+        data = getattr(parameter, "detach", None)
+        if data is None:
+            continue
+        try:
+            copies.append(parameter.detach().clone())
+        except (AttributeError, TypeError, RuntimeError):
+            continue
+    return copies
+
+
+def _param_square_sum(parameters: Sequence[Any]) -> float:
+    """Sum of squares over a parameter group, or NaN when nothing is readable."""
+    total = 0.0
+    seen = 0
+    for parameter in parameters:
+        try:
+            total += float(parameter.detach().float().pow(2).sum().item())
+        except (AttributeError, TypeError, RuntimeError):
+            continue
+        seen += 1
+    return total if seen else float("nan")
+
+
+def _grad_square_sum(parameters: Sequence[Any]) -> float:
+    """Sum of squared gradients, or NaN when no parameter carries one."""
+    total = 0.0
+    seen = 0
+    for parameter in parameters:
+        grad = getattr(parameter, "grad", None)
+        if grad is None:
+            continue
+        try:
+            total += float(grad.detach().float().pow(2).sum().item())
+        except (AttributeError, TypeError, RuntimeError):
+            continue
+        seen += 1
+    return total if seen else float("nan")
+
+
+def _distance(current: Sequence[Any], reference: Sequence[Any] | None) -> float:
+    """Euclidean distance between two parameter groups.
+
+    NaN when there is no reference or the two no longer line up. A dock that
+    rebuilt its parameter list mid-probe is a finding; silently comparing
+    mismatched tensors and reporting a number would hide it.
+    """
+    if reference is None or len(current) != len(reference):
+        return float("nan")
+    total = 0.0
+    seen = 0
+    for parameter, before in zip(current, reference):
+        try:
+            total += float(
+                (parameter.detach().float() - before.float()).pow(2).sum().item()
+            )
+        except (AttributeError, TypeError, RuntimeError):
+            continue
+        seen += 1
+    return math.sqrt(total) if seen else float("nan")
+
+
+def _ratio(numerator: float, denominator: float) -> float:
+    """A ratio, or NaN when the denominator carries no scale.
+
+    A zero-norm island is not a ratio of zero, it is a question with no
+    answer -- and the feature math reads NaN as unmeasurable, which is right.
+    """
+    if numerator != numerator or denominator != denominator or denominator == 0.0:
+        return float("nan")
+    return numerator / denominator
 
 
 def _as_float(value: Any) -> float:

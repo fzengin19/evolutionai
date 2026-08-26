@@ -102,7 +102,7 @@ def test_attaching_an_observer_does_not_change_the_curve():
     model that only exists while it is being watched.
     """
     curves = matrix.run_all()
-    for label in ("scheduled", "schedule_free"):
+    for label in ("scheduled", "schedule_free", "docked_island"):
         assert curves[f"{label}_no_observer"] == curves[f"{label}_with_observer"], (
             f"attaching an observer changed the {label} curve; the measurement "
             "is perturbing the thing it measures"
@@ -406,4 +406,91 @@ def test_a_loop_nobody_asked_to_observe_does_not_observe():
     loop.run_segment(steps=2, on_progress=None)
     assert tripped, (
         "the observer was attached and still never fired, so E4's hook is dead"
+    )
+
+
+@pytest.mark.skipif(
+    not matrix.corpus_available(),
+    reason="the real token corpus is required; there is no CPU stand-in (H13)",
+)
+def test_a_live_gate_is_read_before_the_projection_hides_it():
+    """E4 on a gate that the projection actually acts on.
+
+    The other configurations exercise this hook into an empty room:
+    `MindNetwork` wraps its blocks in `MaskedBlock` with `learnable_gate=False`,
+    and `project_learnable_gate_` returns immediately in that case. Only a
+    docked island with a trainable gate makes the clamp real, and therefore
+    only here can "before the projection" mean anything.
+
+    The claim is NOT that the gate hits its boundary in eight steps -- it may
+    not, and a test that demanded it would be asserting an outcome rather than
+    an instrument. The claim is that a real value is READ, once per step, from
+    the live gate rather than from a default.
+    """
+    from evolutionai.data.corpus import MemmapCorpus
+    from evolutionai.model.network import MindNetwork
+    from evolutionai.orchestration.wiring import build_train_loop
+    from evolutionai.training.grad_guard import NaNGuardImpl
+    from evolutionai.training.losses import CrossEntropyLoss
+    from evolutionai.training.optimizer.adamw import AdamWFactory
+    from evolutionai.training.schedule.wsd import Wsd
+
+    torch.manual_seed(matrix.SEED)
+    net = MindNetwork(
+        dim=matrix.DIM,
+        vocab_size=matrix.VOCAB_SIZE,
+        max_seq_len=matrix.SEQ_LEN,
+        n_blocks=2,
+        position_kind="rope",
+        attention_kind="softmax",
+        ffn_kind="swiglu",
+        norm_kind="pre_rms",
+        cross_kind="none",
+        n_heads=matrix.N_HEADS,
+        head_dim=matrix.DIM // matrix.N_HEADS,
+    ).cuda()
+    wrapper = matrix.dock_learnable_gate(net)
+    assert wrapper.gate_raw_value() == pytest.approx(matrix.GATE_INIT), (
+        "the fixture did not dock a function-preserving gate"
+    )
+
+    corpus = MemmapCorpus(matrix.DEV_TOKENS, vocab_size=matrix.VOCAB_SIZE)
+    corpus.set_seq_len(matrix.SEQ_LEN)
+    corpus.set_batch_size(matrix.BATCH_SIZE)
+
+    loop = build_train_loop(
+        net=net,
+        corpus=corpus,
+        optimizer=AdamWFactory().build(net, lr=1e-2, new_params=None),
+        schedule=Wsd(max_lr=1e-2, warmup=1, total_steps=64),
+        loss_fn=CrossEntropyLoss(),
+        grad_guard=NaNGuardImpl(),
+        device="cuda",
+    )
+
+    before: list[float] = []
+    loop.pre_projection_observer = lambda step: before.append(
+        float(wrapper.gate_raw_value())
+    )
+
+    after: list[float] = []
+    loop.run_segment(
+        steps=matrix.STEPS,
+        on_progress=lambda snap: after.append(float(wrapper.gate_raw_value())),
+    )
+
+    assert len(before) == matrix.STEPS, (
+        f"the pre-projection hook fired {len(before)} times over "
+        f"{matrix.STEPS} steps"
+    )
+    assert len(after) == matrix.STEPS
+    assert all(value == value for value in before), (
+        "a pre-projection reading came back non-finite, so nothing was read"
+    )
+    # The projection clamps into [0, 1]; every post-projection value must
+    # therefore be inside it. If a pre-projection value ever sits outside, that
+    # is exactly the boundary pressure this series exists to record, and it is
+    # unrecoverable from the clamped value alone.
+    assert all(0.0 <= value <= 1.0 for value in after), (
+        "the projection did not clamp, so this fixture is not exercising it"
     )

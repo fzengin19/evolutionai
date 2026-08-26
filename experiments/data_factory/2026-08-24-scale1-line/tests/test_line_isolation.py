@@ -105,23 +105,68 @@ def test_nothing_in_this_line_reads_a_private_attribute_of_the_library():
     two lines under a comment claiming nothing private was touched. Private
     names of THIS line's own objects are its own business, so only attribute
     reads on names the line did not define are checked.
+
+    BOTH SPELLINGS are checked, and the second was added after this guard
+    missed one. Walking `ast.Attribute` alone sees `net._resync_cached_topology`
+    and is blind to `getattr(net, "_resync_cached_topology", None)`, which
+    reaches the same internal by putting the name in a string. A real call of
+    that second form sat in this line's own tests while this guard was green.
+
+    That is the same failure this project has now made three times: a guard
+    that recognises a spelling instead of a behaviour. The clock guard searched
+    for `time.time` and let `perf_counter` through; the language guard knew only
+    Turkish letters. Any future check added here should be read with the
+    question "which spelling of this would I miss?"
     """
     OWN_PREFIXES = ("self", "cls")
     offenders: list[str] = []
+
+    def _is_private(name: str) -> bool:
+        return name.startswith("_") and not name.startswith("__")
+
     for path in _line_python_files():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Attribute):
+            if isinstance(node, ast.Attribute):
+                if not _is_private(node.attr):
+                    continue
+                root = node.value
+                while isinstance(root, ast.Attribute):
+                    root = root.value
+                if isinstance(root, ast.Name) and root.id in OWN_PREFIXES:
+                    continue
+                offenders.append(
+                    f"{path.relative_to(LINE_ROOT)}:{node.lineno}: .{node.attr}"
+                )
                 continue
-            if not node.attr.startswith("_") or node.attr.startswith("__"):
+            if not isinstance(node, ast.Call):
                 continue
-            root = node.value
+            target = node.func
+            if not isinstance(target, ast.Name) or target.id not in (
+                "getattr",
+                "setattr",
+                "hasattr",
+                "delattr",
+            ):
+                continue
+            if len(node.args) < 2:
+                continue
+            name_node = node.args[1]
+            if not isinstance(name_node, ast.Constant):
+                continue
+            if not isinstance(name_node.value, str) or not _is_private(
+                name_node.value
+            ):
+                continue
+            subject = node.args[0]
+            root = subject
             while isinstance(root, ast.Attribute):
                 root = root.value
             if isinstance(root, ast.Name) and root.id in OWN_PREFIXES:
                 continue
             offenders.append(
-                f"{path.relative_to(LINE_ROOT)}:{node.lineno}: .{node.attr}"
+                f"{path.relative_to(LINE_ROOT)}:{node.lineno}: "
+                f"{target.id}(..., {name_node.value!r})"
             )
     assert not offenders, "\n".join(offenders)
 
