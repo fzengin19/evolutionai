@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from .lanes import Lane, ProbabilityOrigin, probability_is_wellformed
-from .row_contract import RANKING_RUNGS, validate_row
+from .row_contract import RANKING_RUNGS, MeasurementStatus, validate_row
 
 HALT_MARKER_NAME = "integrity_halt.json"
 STOP_SENTINEL_NAME = "stop"
@@ -63,6 +63,7 @@ def validate_event(
     *,
     candidate_rows: Sequence[Mapping[str, Any]],
     event_row: Mapping[str, Any] | None,
+    opening_row: Mapping[str, Any] | None = None,
     planned_rungs: Sequence[int] = tuple(int(rung) for rung in RANKING_RUNGS),
     executed_rungs: Mapping[int, int] = {},
     rung_shortfalls: Mapping[int, str] = {},
@@ -74,6 +75,10 @@ def validate_event(
     Args:
         candidate_rows: every row the event wrote.
         event_row: the event's closing row.
+        opening_row: the event's OPENING row, which carries the section 6.5
+            growth-moment block. Checked here because nothing checked it
+            before: the opening row was written and never read back, so a
+            trigger observation that went missing would have been invisible.
         planned_rungs: the ranking rungs this event was supposed to run.
         executed_rungs: horizon -> number of candidates actually probed.
         rung_shortfalls: horizon -> the explicit reason a rung did not run.
@@ -96,6 +101,8 @@ def validate_event(
             "a preset-rotation fallback was used; the event did not probe the "
             "pool it was supposed to"
         )
+
+    _check_growth_moment(opening_row, report)
 
     if event_row is None:
         report.problem("the event has no closing row")
@@ -155,8 +162,15 @@ def _validate_candidate_row(row: Mapping[str, Any], report: IntegrityReport) -> 
     # threshold invented here would be a constant living in code.
     trace = (row.get("cost") or {}).get("memory_trace") or {}
     if trace.get("leaked"):
+        # Keyed by candidate AND horizon. One candidate appears at several
+        # rungs, so a key of the id alone would keep only the last write and a
+        # repeat offender would be summarised as one leak. The rows still
+        # carry the truth, but the flag is what a human reads, and a summary
+        # that silently drops occurrences is this line's own defect in
+        # miniature.
         leaks = dict(report.flags.get("memory_leaks", {}))
-        leaks[str(candidate_id)] = int(trace.get("leak_bytes") or 0)
+        stage = (row.get("observation_context") or {}).get("stage_value")
+        leaks[f"{candidate_id}@N{stage}"] = int(trace.get("leak_bytes") or 0)
         report.flag("memory_leaks", leaks)
 
     selection = row["selection_context"]
@@ -280,3 +294,42 @@ def enforce(
     if not report.ok:
         halt(run_directory=run_directory, report=report, event_index=event_index)
     return report
+
+
+def _check_growth_moment(
+    opening_row: Mapping[str, Any] | None, report: IntegrityReport
+) -> None:
+    """Section 6.5, checked on the row that carries it.
+
+    Two different failures, and they are kept apart on purpose. A block that
+    is STRUCTURALLY broken is a problem: the event wrote something the schema
+    does not describe, and nothing downstream can read it. A block that is
+    structurally fine and reports `not_measurable` with a reason is a FLAG:
+    while `admission` is unwritten that is the honest state of the line, and
+    turning it into a problem would make this guard block work rather than
+    catch a defect. Section 12's gate is where the flag becomes a bar to
+    running a tour.
+    """
+    if opening_row is None:
+        report.problem("the event has no opening row, so no growth moment was recorded")
+        return
+    block = opening_row.get("trigger")
+    if not isinstance(block, dict):
+        report.problem("the opening row carries no growth-moment block")
+        return
+    for name in ("trigger", "segment_history", "optimizer_moments"):
+        part = block.get(name)
+        if not isinstance(part, dict) or "status" not in part:
+            report.problem(f"the growth-moment block has no {name} section")
+            continue
+        if part.get("status") == MeasurementStatus.MEASURED.value:
+            continue
+        reason = str(part.get("reason", "")).strip()
+        if not reason:
+            report.problem(
+                f"growth_moment.{name} is not measured and gives no reason; an "
+                "absent measurement that does not say why is indistinguishable "
+                "from one nobody attempted"
+            )
+            continue
+        report.flag(f"growth_moment_{name}_unobserved", reason)

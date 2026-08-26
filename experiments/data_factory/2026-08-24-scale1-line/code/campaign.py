@@ -26,6 +26,7 @@ from typing import Any, Callable, Mapping, Sequence
 from . import preregistration as prereg
 from .cohort import Cohort, select as select_cohort
 from .cost_model import CostModel, as_cost_block
+from .growth_moment import growth_moment_block
 from .event_log import EventKey, EventLog
 from .features import rank_by_raw_drop
 from .health import HealthVerdict
@@ -140,6 +141,13 @@ class StratifiedCampaign:
             callable rather than being computed here.
         reference_probe / canary_probe: the constant instruments.
         run_directory: where an integrity halt writes its marker.
+        growth_moment: reads the section 6.5 block for THIS event -- the
+            trigger's own input window, the segment trajectories, the
+            optimizer moments. Called once when the event opens, before any
+            probing, because two of the three are destroyed by the growth
+            itself. Absent, the event records that no admission rule reported
+            an observation, which is the truth while `admission` is unwritten
+            and is a different row from one that reports nothing.
     """
 
     def __init__(
@@ -160,6 +168,7 @@ class StratifiedCampaign:
         reference_probe: Callable[..., Sequence[ProbeResult]] | None = None,
         canary_probe: Callable[..., CanaryReading] | None = None,
         extreme_horizon_event: int | None = None,
+        growth_moment: Callable[[], Mapping[str, Any]] | None = None,
     ) -> None:
         self._generate = generate
         self._runner = runner
@@ -170,6 +179,7 @@ class StratifiedCampaign:
         self._anchor_observation = anchor_observation
         self._analytic_cost = analytic_cost
         self._chain_index = chain_index
+        self._growth_moment = growth_moment
         self._tour_index = int(tour_index)
         self._run_directory = run_directory
         self._spike_bound = float(spike_bound)
@@ -234,9 +244,12 @@ class StratifiedCampaign:
                 event_index=event_index,
             ),
         )
-        self._event_log.open_event(
+        opening_row = self._event_log.open_event(
             key=key,
-            trigger={"rule": "stall_and_grow", "windows": prereg.STALL_WINDOWS},
+            # What the rule CONSUMED and COMPUTED, not its name and a
+            # constant. The old value was identical on every event of every
+            # tour and carried no measurement at all.
+            trigger=self._growth_moment_block(),
             chain_context={"parameter_band": list(band)},
             candidate_pool_size=len(pool),
             seeds={"candidate_generator": seed},
@@ -308,6 +321,10 @@ class StratifiedCampaign:
 
         report = validate_event(
             candidate_rows=list(self._candidate_ledger.read_all()),
+            # The opening row, read back rather than assumed. It was written
+            # and never checked, so a growth-moment block that went missing
+            # would have been invisible for the whole tour.
+            opening_row=opening_row,
             event_row={
                 "winner": winner,
                 "winner_horizon": winner_horizon,
@@ -496,6 +513,35 @@ class StratifiedCampaign:
         return outcome
 
     # -- the additive lanes ----------------------------------------------
+
+    def _growth_moment_block(self) -> dict[str, Any]:
+        """The section 6.5 block, read once as the event opens.
+
+        Once, and here, because two of its three parts are destroyed by the
+        growth it describes: the segment trajectories end at this moment and
+        the optimizer state is about to change. Read after the probing and
+        they would describe a different chain.
+        """
+        if self._growth_moment is None:
+            return growth_moment_block(
+                trigger=None,
+                history=None,
+                optimizer_moments=None,
+                trigger_reason=(
+                    "no growth-moment reader was injected into the campaign"
+                ),
+            )
+        try:
+            return dict(self._growth_moment())
+        except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
+            return growth_moment_block(
+                trigger=None,
+                history=None,
+                optimizer_moments=None,
+                trigger_reason=(
+                    f"the growth-moment reader failed: {type(exc).__name__}: {exc}"
+                ),
+            )
 
     def _cost_block(self, spec: Any, result: ProbeResult) -> dict[str, Any]:
         """The whole section 5.D block: the model, and what it actually cost.

@@ -182,6 +182,10 @@ Never one shared seed. Cross-tour cohorts differ by construction.
     admission: stall&grow only, K=3, ratio 0.10, gradient floor ratio 0.01,
                minimum 4 windows per segment, 20-window no-reference grace,
                2-window reference confirmation
+               (what these are ratios OF is written out in protocol section
+               6.5, added 2026-08-27. Six constants with no statement of the
+               quantity they bound are not a pre-registration -- they are a
+               rule that can still be chosen after the data is seen.)
     batch: pinned, autofit OFF — training micro 64 x accum 2 (32,768 tokens
            per step at seq 256), probes at micro-batch 128
     extreme-horizon stage: one seeded-random event index per tour, drawn at

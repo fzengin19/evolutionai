@@ -85,4 +85,26 @@ def test_a_leaking_row_is_flagged_and_the_run_is_not_halted():
     _validate_candidate_row(row, report)
 
     assert report.ok, report.problems
-    assert report.flags["memory_leaks"] == {row["candidate_id"]: 8_192}
+    # Keyed by candidate AND horizon: the same candidate is probed at several
+    # rungs, and a key of the id alone would summarise a repeat offender as
+    # one leak.
+    assert report.flags["memory_leaks"] == {f"{row['candidate_id']}@N125": 8_192}
+
+
+def test_the_same_candidate_leaking_at_two_rungs_is_counted_twice():
+    """The defect the key exists to prevent: a dict keyed by candidate alone
+    keeps only the last write, so a repeat offender reads as a one-off."""
+    from test_integrity import _row
+
+    report = IntegrityReport()
+    for horizon, leak in ((50, 4_096), (125, 8_192)):
+        row = _row(horizon=horizon)
+        row["cost"]["memory_trace"] = memory_trace(
+            _points(after_restore=1_000 + leak)
+        )
+        _validate_candidate_row(row, report)
+
+    assert report.flags["memory_leaks"] == {
+        "cand_0@N50": 4_096,
+        "cand_0@N125": 8_192,
+    }

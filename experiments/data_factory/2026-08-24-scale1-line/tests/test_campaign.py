@@ -982,3 +982,78 @@ def _memory_trace(*, docked=True):
             points.append(memory_trace_point(name, None, "the candidate did not construct"))
     points.append(memory_trace_point("after_restore", {"allocated_bytes": base}))
     return memory_trace(points)
+
+
+def test_the_growth_moment_reaches_the_event_log(tmp_path):
+    """L8's consumption test. A block nothing writes is a block nothing has.
+
+    The event row used to carry the rule's NAME and a pre-registered constant
+    -- the same bytes on every event of every tour. This asserts the event log
+    now holds what the rule actually read.
+    """
+    from scale1_line.growth_moment import (
+        SegmentHistory,
+        TriggerObservation,
+        growth_moment_block,
+    )
+    from scale1_line.side_store import SideStore
+
+    store = SideStore(tmp_path / "store")
+
+    def read_growth_moment():
+        return growth_moment_block(
+            trigger=TriggerObservation(
+                rule_id="stall_and_grow",
+                window_drops=(0.04, 0.002, 0.001),
+                confirmed_reference=0.04,
+                stall_ratio=0.025,
+                gradient_rms=(7e-4,),
+                gradient_floor=1.3e-5,
+                verdicts={"stalled": True, "gradient_healthy": True, "fired": True},
+                thresholds={"stall_ratio": 0.10},
+            ),
+            history=SegmentHistory(
+                train_loss=(3.1, 3.0),
+                validation_loss=(3.2,),
+                validation_steps=(100,),
+                segment_index=1,
+            ),
+            optimizer_moments=[{"layer": 0, "exp_avg_rms": 1e-4}],
+            store=store,
+        )
+
+    campaign = _campaign(tmp_path, pool_size=60, growth_moment=read_growth_moment)
+    campaign.run_event()
+
+    opened = _opened_events(tmp_path)
+    assert opened, "the event never opened"
+    block = opened[0]["trigger"]
+    assert block["trigger"]["window_drops"] == [0.04, 0.002, 0.001]
+    assert block["trigger"]["rule_id"] == "stall_and_grow"
+    assert store.get(block["segment_history"])["train_loss"] == [3.1, 3.0]
+
+
+def test_an_event_with_no_admission_reader_records_that_and_does_not_pretend(tmp_path):
+    """While `admission` is unwritten, the honest row says so. What it must
+    never do is carry a rule name and a constant that look like a reading."""
+    campaign = _campaign(tmp_path, pool_size=60)
+    campaign.run_event()
+
+    block = _opened_events(tmp_path)[0]["trigger"]["trigger"]
+    assert block["status"] == "not_measurable"
+    assert "no growth-moment reader" in block["reason"]
+    assert block["window_drops"] == []
+
+
+def _opened_events(tmp_path):
+    """The opening rows the event log wrote, read back through the ledger.
+
+    Read from the FILE rather than from the campaign's own event log object:
+    a test that reaches into a collaborator proves the object held the value,
+    not that the value was written down, and written down is the claim.
+    """
+    return [
+        row
+        for row in Ledger(tmp_path / "event_log.jsonl").read_all()
+        if row.get("phase") == "opened"
+    ]

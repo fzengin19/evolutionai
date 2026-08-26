@@ -7,6 +7,9 @@ BEFORE the exception leaves.
 """
 from __future__ import annotations
 
+import pathlib
+import tempfile
+
 import json
 
 import pytest
@@ -196,6 +199,7 @@ def _clean_kwargs(**overrides):
     kwargs = dict(
         candidate_rows=[_row()],
         event_row=_event(),
+        opening_row=_opening_row(),
         executed_rungs={int(rung): 5 for rung in RANKING_RUNGS},
         canary={"passed": True},
     )
@@ -433,3 +437,43 @@ def _memory_trace(*, leak=0, docked=True):
             memory_trace_point("after_restore", {"allocated_bytes": base + leak}),
         ]
     )
+
+
+def _opening_row(**overrides):
+    """The event's opening row, carrying the section 6.5 growth moment.
+
+    Measured by default. While `admission` is unwritten the real line writes
+    an honest `not_measurable` here; the fixture models the state the line is
+    being built toward, so the checks that must hold THEN are exercised NOW.
+    """
+    from scale1_line.growth_moment import (
+        SegmentHistory,
+        TriggerObservation,
+        growth_moment_block,
+    )
+    from scale1_line.side_store import SideStore
+
+    store = SideStore(pathlib.Path(tempfile.mkdtemp()) / "store")
+    block = growth_moment_block(
+        trigger=TriggerObservation(
+            rule_id="stall_and_grow",
+            window_drops=(0.04, 0.003, 0.002, 0.001),
+            confirmed_reference=0.04,
+            stall_ratio=0.025,
+            gradient_rms=(7.1e-4, 6.9e-4),
+            gradient_floor=1.3e-5,
+            verdicts={"stalled": True, "gradient_healthy": True, "fired": True},
+            thresholds={"stall_ratio": 0.10, "gradient_floor_ratio": 0.01},
+        ),
+        history=SegmentHistory(
+            train_loss=(3.1, 3.0, 2.99),
+            validation_loss=(3.2, 3.19),
+            validation_steps=(100, 200),
+            segment_index=2,
+        ),
+        optimizer_moments=[{"layer": 0, "exp_avg_rms": 1e-4, "exp_avg_sq_rms": 1e-8}],
+        store=store,
+    )
+    row = {"trigger": block}
+    row.update(overrides)
+    return row

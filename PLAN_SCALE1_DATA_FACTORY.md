@@ -1138,6 +1138,93 @@ it, and says why -- the family is not voided by the points that could not
 exist.
 
 
+### 6.5 What the growth moment has to leave behind
+
+The chain context records where in the chain's life a candidate was tried:
+counters, a parameter count, the last validation loss. It cannot answer the
+question an analyst will actually ask, which is **what learning regime was
+this candidate tried in**. A candidate docked onto a chain that had been flat
+for twelve windows is not the same experiment as one docked onto a chain
+still improving, and today the two rows are indistinguishable.
+
+Three things are recorded at the growth moment. The boundary is the growth
+moment itself: what happens AFTER the commit is §5.G's business, and keeping
+that sentence here is what stops the two from bleeding together.
+
+**1. The trigger's own input window, not its verdict.** The event row today
+carries `{"rule": "stall_and_grow", "windows": 3}` — the name of the rule and
+a constant from the pre-registration. That is identical on every event of
+every tour and contains no measurement. What must be recorded is what the
+rule CONSUMED and what it COMPUTED: the per-window drop series it read, the
+confirmed reference it compared against, the ratio it produced, the gradient
+statistics and the floor they were tested against, each sub-verdict
+separately, and the final decision. The statistic is then derivable from the
+inputs, which is the §6.1 rule applied to a decision instead of to a tensor.
+
+**The observation is emitted by whatever makes the decision.** Not
+reconstructed alongside it. A reconstruction can drift from the decision path
+and then the row records a decision that did not happen, which is worse than
+recording nothing — the reader has no way to tell.
+
+**§8.1's rule, written out.** The pre-registration cites `K=3`, `ratio 0.10`,
+`gradient floor ratio 0.01`, `minimum 4 windows per segment`, `20-window
+no-reference grace`, `2-window reference confirmation` — six constants and no
+statement of what they are ratios OF. Constants without semantics are not a
+pre-registration; they are a rule that can still be chosen after the data is
+seen. The semantics below are read off the earlier tournament's documented
+trigger, which is where these six numbers came from. It is read as EVIDENCE
+under H10a: this line writes its own `admission` module and proves the match
+by test, never by import or copy.
+
+    stalled window:      a CONFIRMED positive reference drop exists, and
+                         this window's drop divided by it is below 0.10.
+                         A non-positive drop is the strongest stall evidence
+                         there is, never a refusal to fire.
+    confirmed reference: the segment opens with the mean of its first
+                         smoothing windows' drops. A RAISE is accepted only
+                         after 2 consecutive windows show it, so one lucky
+                         window cannot inflate the denominator and trivialise
+                         the ratio.
+    healthy gradient:    a measurable island gradient at or above 1% of this
+                         segment's own gradient-RMS peak, with at least one
+                         live block. Relative, because an absolute floor sat
+                         orders of magnitude below the measured band and
+                         could never fire.
+    the verdict:         the last K=3 (stalled, healthy) observations decide.
+                         Three stalled-and-healthy means GROW; three
+                         stalled-and-unhealthy is HOLD evidence, and the same
+                         K on both sides deliberately -- an asymmetry there
+                         was a measured race in the earlier campaign. Mixed
+                         evidence waits, because acting destructively on
+                         oscillating evidence is the one failure worse than
+                         waiting.
+    no-reference grace:  if no positive confirmed reference appears within 20
+                         evaluated windows, stall is forced true and the fire
+                         is marked as having come through the grace path. A
+                         fire that reached the row through grace must be
+                         distinguishable from one that did not.
+
+**2. The pre-growth trajectories, verbatim.** The train and validation loss
+series of the CURRENT SEGMENT — since the last commit, which is the boundary
+§8.1 already uses when it says "minimum 4 windows per segment". Not a summary
+of them: the shape of the approach to a plateau is exactly the thing a
+summary destroys.
+
+**3. The optimizer at the growth moment.** Per-layer moment summaries read
+once at event open, not an invented "saturation" scalar. Saturation is not a
+defined quantity in this line and inventing one here would be a threshold
+living in code, decided before anyone has seen what the moments look like.
+Store the readings; let the statistic be chosen when there is data to choose
+it against.
+
+**Where they live.** All three are per-EVENT, not per-candidate: the hundred
+candidates of one event share one chain history, one trigger window and one
+optimizer state. So they are stored ONCE per event in the §6.2 store and
+every row references the same hash — the same economy the base gets from
+being referenced by checkpoint hash rather than copied. No geometry
+compromise is needed here and none is made.
+
+
 ## 7. The chain context (what makes this line different from the old one)
 
 Every row must answer: **where in the chain's life was this measured?**
@@ -1604,6 +1691,7 @@ neither deleted nor moved while a tour can still resume. Sealed tour ~1 GB.
 | A-2 | **The engine window (§2.5 exception).** The four quantities that die inside `TrainLoop`: step outcome truth, pre-clip gradient norm, clip and finite flags, gate value before projection — carried out on `ProgressSnapshot.extras`. Test-first, three files, observation only. The phase is NOT complete when the engine emits them; it is complete when this line's collector STORES them, because an engine that reports truth into a recorder that drops it is this line's own defect wearing a new costume | **bit-identical loss curve** on the real device, before versus after, across a MATRIX and not a single case: observer attached AND detached (the conditional gate read makes these different code paths), schedule-free AND scheduled optimizer, and with an island docked so the guard's clip path actually executes. Plus: **the library's own test suite green**, import-linter, `check_naming.py`, `test_layering.py` and `test_line_isolation.py` green |
 | B-0 | **The first gate.** A small fixture on the REAL device with the REAL components (H13): a two-block network, two rounds of the real growth controller with a stub campaign, the live context read between rounds, then one row built through the line's own builder and round-tripped through this line's own row validator. Accept when the row validates AND the two rounds' rows differ in exactly the chain-context fields they should. Small does not mean simulated — it is the real network, the real loop, the real device, just short. This one fixture de-risks the row contract, the registry extension and the context-freshness trap together. Two sampling checks ride along: a frequency test that runs every seeded draw thousands of times over a small universe and asserts the empirical inclusion frequency matches the recorded probability for each lane of §4.11, checked against an independently written oracle so the test cannot pass by agreeing with itself; and an `attempt_index` collision test that replays an interrupted event and asserts the ledger keys do not collide and the reader takes the last attempt | fixture green |
 | B | Implement §6 measurements + the §9.3 logic + the §9.4 modules, all written fresh, with tests: **an equivalence test against the existing analyzer's row expectations** (§9.3 parity oracle); an adapted row passes the existing schema-7 validator unchanged and carries `probe.probe_status` / `probe.steps_requested` / top-level `N`; strata quotas match the pre-registered table; lane attrition is ledgered; rescue continuation obeys the four-part criterion; inclusion probabilities recorded; the registry extension admits every new field; ROW-level context freshness (two consecutive events differ); anchor fingerprint round-trips; capability scoring reproduces the existing harness's numbers on a known checkpoint; analytic cost model matches a hand-computed FLOP count for two known block types; base variant yields distinct corpus positions with byte-identical weights; the governor stops exactly at 15 commits and never mid-round; promotion membership recomputed from logged rows reproduces the original plan after a simulated crash; **the null canary reads zero** on a synthetic fixture; **the shortfall rule never reallocates** across strata; **the effective-sample-size estimator of §16 reproduces a hand-computed value** on a synthetic clustered fixture; **every measurement family proves it MEASURES, not merely that it records** — for each family, values must MOVE across candidates and across steps, and the check must itself be proved by disconnecting a family on purpose and watching the gate fail. This last one is not one more test among many: §17 records four defects of exactly this shape, every one of which passed a green suite, so a gate that only asks "is the field populated" has already been shown not to work here. And it tests BEHAVIOUR, not text — a guard that greps source for a forbidden token does not enforce a rule: the clock guard missed `perf_counter` and the language guard knew only Turkish letters | scoped suite green |
+| B-1 | **The growth moment reports itself (§6.5).** `admission` exists, is injected into the growth controller as a `SaturationDetector` subclass, and EMITS its own observation: the window drops it read, the confirmed reference, the computed ratio, the gradient statistics and their floor, each sub-verdict separately, and whether the fire came through the grace path. The observation is produced BY the decider, never reconstructed beside it. The segment trajectories and the optimizer moments reach the store, once per event. The phase is complete when the integrity report of a live event raises NO `growth_moment_*_unobserved` flag — while any event raises one, the trigger's input window is unrecorded and no tour may run | flags absent on a live event; equivalence test against the §8.1 rule written out in §6.5 |
 | C | Dry run at tiny horizons: one full event lands all five stream kinds; every horizon executes — under H1 the only legitimate reason a rung does not run is an empty eligible pool, and that must appear as an explicit shortfall (§4.11); every §5.D/§5.E/§5.F field is populated and non-degenerate; features re-derive offline byte-identically; **pinned batch validated at the deepest expected chain point** (§8.6). The deep artifact is CONSTRUCTED, not waited for: fifteen generator-drawn blocks at the upper end of the parameter budget are docked onto the base WITHOUT training, purely to occupy memory, and the largest candidate probe plus the extreme-horizon and rescue probe shapes are then run against it. This is a memory measurement, not a training run, so it costs minutes and needs no tour to have happened; kill/resume drill on a copy of the existing half-cohort directory | checklist signed |
 | D | Soak: at least 2 natural growth fires at scale 1; per-candidate-step cost measured AT TWO OR MORE CHAIN DEPTHS so the depth correction of §11 is quantified; unbiased-cohort census matches the pre-registered quotas; segment-persistence label produced for at least one committed block; partial-tour path exercised; reference-block invariance checked; effective sample size computed with within-event correlation; raw versus depth-normalized cross-depth calibration compared | soak report |
 | E-1 | Up to FOUR tours on base A accumulate (§8.4 pass cap); weekly report includes cohort census, effective-n, capability trajectory and pass-boundary tracking | running |
