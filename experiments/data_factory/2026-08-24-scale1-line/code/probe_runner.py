@@ -272,6 +272,11 @@ class ProbeRunner:
             at this horizon, returns one `SetScore` per set.
         read_memory: peak reserved, parameter and optimizer-state bytes for
             this candidate's scope, so the one opaque peak can be split.
+        side_store: the section 6.2 content-addressed store. Optional only so
+            that unit tests can run without a filesystem; a real run MUST
+            supply one, because without it the large capability sets' per-pair
+            records cannot be kept and the row falls back to recording their
+            absence. The composition root supplies it.
         run_steps: trains the island. It is called with `steps`, `crn_seed`,
             `on_progress` AND `pre_projection_observer`, and the composition
             root's implementation MUST attach the latter to the train loop's
@@ -294,6 +299,7 @@ class ProbeRunner:
         score_capability: Callable[..., Sequence[SetScore]],
         read_memory: Callable[[], Mapping[str, int]],
         base_arm: BaseArm | None = None,
+        side_store: Any = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self._dock = dock
@@ -306,6 +312,7 @@ class ProbeRunner:
         self._score_capability = score_capability
         self._read_memory = read_memory
         self._base_arm = base_arm if base_arm is not None else BaseArm()
+        self._side_store = side_store
         self._clock = clock
 
     @property
@@ -478,7 +485,36 @@ class ProbeRunner:
             return unmeasurable_capability_observation(
                 "the capability scorer returned no sets"
             )
-        return capability_row_block(scores)
+        return capability_row_block(
+            scores, store_large_pairs=self.store_large_pairs
+        )
+
+    def store_large_pairs(self, set_name: str, records: Sequence[Any]) -> Any:
+        """Put a large set's per-pair records in the side store (section 6.2).
+
+        Public because it is a collaborator boundary, not an internal: it is
+        handed to `capability_probe.as_row_block`, which decides by set size
+        which records to route here. A leading underscore would have said
+        "nobody outside calls this", which is not true.
+
+        Returns whatever the row should carry in their place. With no store
+        injected the records cannot be kept, and the row says so rather than
+        going quiet -- `as_row_block` handles that case, and this method is
+        only reached when a store exists.
+        """
+        if self._side_store is None:
+            return {
+                "status": MeasurementStatus.NOT_MEASURABLE.value,
+                "reason": "no side store was injected into the probe runner",
+            }
+        payload = [record.as_dict() for record in records]
+        ref = self._side_store.put(
+            payload,
+            schema_id=f"capability_pairs/{set_name}",
+            shape=(len(payload),),
+            dtype="record",
+        )
+        return ref.as_row_value()
 
     def _representation_block(
         self, *, horizon: int, handle: Any, reason: str

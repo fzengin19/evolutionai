@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -75,6 +75,49 @@ class SetScore:
     standard_error: float | None
     delta_vs_base: float | None
     adequately_powered: bool
+    #: One record per pair, kept rather than collapsed (protocol section 6.2).
+    #: Every number in here is computed on the way to `accuracy` and was
+    #: previously thrown away at the moment it existed -- which made this the
+    #: cheapest unclaimed measurement in the line. Accuracy answers "how often
+    #: was the model right"; these answer "by how much, on which pair, and
+    #: which ones could not be scored at all", and margin distribution and
+    #: calibration are derivable from them offline.
+    pairs: tuple["PairRecord", ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["pairs"] = [record.as_dict() for record in self.pairs]
+        return payload
+
+    def without_pairs(self) -> "SetScore":
+        """The same reading with the per-pair records dropped.
+
+        For the large sets, whose records go to the side store and are
+        referenced by hash instead of carried in the row.
+        """
+        return replace(self, pairs=())
+
+
+@dataclass(frozen=True)
+class PairRecord:
+    """One minimal pair's full result.
+
+    `index` identifies the pair within its set and is stable for a fixed set
+    file, so a record joins back to the sentence that produced it without
+    storing the sentence -- the pair file is on disk and unchanged.
+
+    `dropped_reason` is non-empty exactly when the pair could not be scored. A
+    dropped pair is NOT a wrong answer and must never be counted as one: the
+    model was not asked a question it got wrong, it was asked a question that
+    produced no reading.
+    """
+
+    index: int
+    good_score: float | None
+    bad_score: float | None
+    margin: float | None
+    correct: bool | None
+    dropped_reason: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -139,13 +182,39 @@ def score_set(
 
     correct = 0
     scored = 0
+    records: list[PairRecord] = []
     for index in range(0, len(scores), 2):
         good, bad = scores[index], scores[index + 1]
+        pair_index = index // 2
         if not (math.isfinite(good) and math.isfinite(bad)):
+            records.append(
+                PairRecord(
+                    index=pair_index,
+                    good_score=good if math.isfinite(good) else None,
+                    bad_score=bad if math.isfinite(bad) else None,
+                    margin=None,
+                    correct=None,
+                    dropped_reason="a sentence scored non-finite",
+                )
+            )
             continue
         scored += 1
-        if good > bad:
+        is_correct = good > bad
+        if is_correct:
             correct += 1
+        records.append(
+            PairRecord(
+                index=pair_index,
+                good_score=float(good),
+                bad_score=float(bad),
+                # Signed toward the model being RIGHT. A reader comparing two
+                # candidates needs to know how far apart the sentences were,
+                # not merely which side won: a pair decided by 1e-6 and one
+                # decided by 3.0 are the same bit and very different evidence.
+                margin=float(good) - float(bad),
+                correct=is_correct,
+            )
+        )
 
     accuracy = (correct / scored) if scored else None
     return SetScore(
@@ -163,6 +232,7 @@ def score_set(
             else None
         ),
         adequately_powered=is_adequately_powered(scored),
+        pairs=tuple(records),
     )
 
 
@@ -206,19 +276,53 @@ def pool_turkish(scores: Sequence[SetScore]) -> SetScore:
     )
 
 
-def as_row_block(scores: Sequence[SetScore]) -> dict[str, Any]:
+def as_row_block(
+    scores: Sequence[SetScore],
+    *,
+    store_large_pairs: Callable[[str, Sequence[PairRecord]], Any] | None = None,
+) -> dict[str, Any]:
     """The capability block one row carries.
 
     The pooled Turkish score is added here rather than by the caller, so a row
     can never carry the four diagnostics without the signal they are
     diagnostics for.
+
+    Where the per-pair records go is decided by SET SIZE, per protocol section
+    6.2: the four small Turkish sets keep theirs in the row, where they can be
+    read without tooling; `blimp` and `turblimp` are thousands of pairs each,
+    so theirs go to the side store and the row keeps a reference.
+
+    `store_large_pairs` is injected rather than built here to keep this module
+    pure and testable. When it is absent the large sets' records are DROPPED
+    from the row and the block says so in `large_set_pairs`, because silently
+    inlining thousands of records would bloat every row, and silently
+    discarding them without a note is the failure this whole section exists to
+    prevent.
     """
     pooled = pool_turkish(scores)
     everything = list(scores) + ([pooled] if pooled.n_pairs else [])
+    references: dict[str, Any] = {}
+    carried: list[SetScore] = []
+    for score in everything:
+        if score.name in LARGE_SET_NAMES and score.pairs:
+            if store_large_pairs is not None:
+                references[score.name] = store_large_pairs(score.name, score.pairs)
+            else:
+                references[score.name] = {
+                    "status": MeasurementStatus.NOT_MEASURABLE.value,
+                    "reason": (
+                        "no side store was supplied, so this set's per-pair "
+                        "records were not retained"
+                    ),
+                }
+            carried.append(score.without_pairs())
+        else:
+            carried.append(score)
     return {
         "status": MeasurementStatus.MEASURED.value,
         "reason": "",
-        "sets": {score.name: score.as_dict() for score in everything},
+        "sets": {score.name: score.as_dict() for score in carried},
+        "large_set_pairs": references,
         "primary_turkish_signal": POOLED_TURKISH_NAME,
         "diagnostic_only": list(SMALL_SET_NAMES),
         # Absolute accuracy may be inflated by evaluation-set contamination --

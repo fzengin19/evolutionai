@@ -770,3 +770,134 @@ def test_the_capability_schedule_has_exactly_one_definition():
         scored = set(sets_for_horizon(horizon))
         required = set(capability_sets_for_horizon(horizon))
         assert scored == required - {CAPABILITY_POOLED_SET}
+
+
+# --- L4: the per-pair records that were computed and thrown away -----------
+
+
+def _flat_scorer(values):
+    """A scorer returning fixed log-probabilities, good and bad interleaved."""
+    return lambda texts: list(values)
+
+
+def test_every_pair_keeps_the_numbers_that_produced_the_accuracy():
+    """L4. Accuracy is one bit per pair; the margin is the evidence.
+
+    Both log-probabilities, the margin and the verdict are computed on the way
+    to `accuracy` and were previously discarded at the instant they existed.
+    """
+    from scale1_line.capability_probe import score_set
+
+    pairs = [
+        {"good": "a", "bad": "b"},
+        {"good": "c", "bad": "d"},
+        {"good": "e", "bad": "f"},
+    ]
+    # pair 0 right by 0.5, pair 1 wrong by 2.0, pair 2 right by 0.25
+    scores = [-1.0, -1.5, -4.0, -2.0, -0.5, -0.75]
+
+    result = score_set(name="makulluk_tr", pairs=pairs, score_texts=_flat_scorer(scores))
+
+    assert result.accuracy == pytest.approx(2 / 3)
+    assert len(result.pairs) == 3
+    assert [record.correct for record in result.pairs] == [True, False, True]
+    assert result.pairs[0].margin == pytest.approx(0.5)
+    assert result.pairs[1].margin == pytest.approx(-2.0)
+    assert result.pairs[2].margin == pytest.approx(0.25)
+    assert result.pairs[0].good_score == pytest.approx(-1.0)
+    assert result.pairs[0].bad_score == pytest.approx(-1.5)
+
+
+def test_a_pair_that_could_not_be_scored_is_not_a_wrong_answer():
+    """A dropped pair is a question with no reading, not a question got wrong.
+
+    Counting it as a failure would understate every candidate by the rate at
+    which the scorer produced non-finite values -- a rate that is itself a
+    property of the candidate.
+    """
+    from scale1_line.capability_probe import score_set
+
+    pairs = [{"good": "a", "bad": "b"}, {"good": "c", "bad": "d"}]
+    scores = [-1.0, -2.0, float("nan"), -1.0]
+
+    result = score_set(name="makulluk_tr", pairs=pairs, score_texts=_flat_scorer(scores))
+
+    assert result.n_scored == 1
+    assert result.accuracy == pytest.approx(1.0)
+    assert len(result.pairs) == 2, "the dropped pair vanished from the record"
+    dropped = result.pairs[1]
+    assert dropped.correct is None, "an unscorable pair was recorded as an answer"
+    assert dropped.margin is None
+    assert dropped.dropped_reason
+
+
+def test_small_sets_keep_their_pairs_in_the_row_and_large_sets_go_to_the_store():
+    """Protocol section 6.2's decision, enforced rather than described.
+
+    The two halves of this family differ by three orders of magnitude, so a
+    single rule would be wrong for one of them.
+    """
+    from scale1_line.capability_probe import PairRecord, SetScore, as_row_block
+
+    def _score(name, n):
+        return SetScore(
+            name=name,
+            n_pairs=n,
+            n_scored=n,
+            accuracy=0.6,
+            chance_baseline=0.5,
+            standard_error=0.05,
+            delta_vs_base=0.1,
+            adequately_powered=n >= 100,
+            pairs=tuple(
+                PairRecord(
+                    index=i, good_score=-1.0, bad_score=-2.0, margin=1.0, correct=True
+                )
+                for i in range(n)
+            ),
+        )
+
+    stored: dict[str, int] = {}
+
+    def store(name, records):
+        stored[name] = len(records)
+        return {"digest": f"{name}-digest", "count": len(records)}
+
+    block = as_row_block(
+        [_score("makulluk_tr", 3), _score("blimp", 5)], store_large_pairs=store
+    )
+
+    assert len(block["sets"]["makulluk_tr"]["pairs"]) == 3, (
+        "a small set's pairs must stay readable in the row"
+    )
+    assert block["sets"]["blimp"]["pairs"] == [], (
+        "a large set inlined thousands of records into the row"
+    )
+    assert stored == {"blimp": 5}
+    assert block["large_set_pairs"]["blimp"]["digest"] == "blimp-digest"
+
+
+def test_dropping_large_pairs_without_a_store_is_recorded_not_silent():
+    """Silently discarding a measurement is the failure this line keeps making."""
+    from scale1_line.capability_probe import PairRecord, SetScore, as_row_block
+    from scale1_line.row_contract import MeasurementStatus
+
+    score = SetScore(
+        name="turblimp",
+        n_pairs=2,
+        n_scored=2,
+        accuracy=0.5,
+        chance_baseline=0.5,
+        standard_error=0.1,
+        delta_vs_base=None,
+        adequately_powered=False,
+        pairs=(
+            PairRecord(index=0, good_score=-1.0, bad_score=-2.0, margin=1.0, correct=True),
+            PairRecord(index=1, good_score=-2.0, bad_score=-1.0, margin=-1.0, correct=False),
+        ),
+    )
+    block = as_row_block([score])
+
+    reference = block["large_set_pairs"]["turblimp"]
+    assert reference["status"] == MeasurementStatus.NOT_MEASURABLE.value
+    assert reference["reason"], "the records were dropped and the row says nothing"

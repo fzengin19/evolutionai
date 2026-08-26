@@ -990,6 +990,22 @@ schema id, so a stored tensor stays readable without the code that wrote it.
 | weight and gradient direction sketches | R5 schedule | sketches, not full tensors |
 | token-level diagnostics on a fixed batch — target NLL, rank, entropy, top-k margin | R5 schedule | the batch is fixed and pre-registered, identical for every candidate |
 | sparse weight and gate snapshots of committed blocks | per round after a commit | needs the round loop |
+| per-pair capability records of the LARGE sets (`blimp`, `turblimp`) | per candidate per horizon from N400 | thousands of pairs; see below |
+
+Where the per-pair capability records live is decided HERE rather than in
+code, because the two halves of that family differ by three orders of
+magnitude and a single rule would be wrong for one of them:
+
+- the four small Turkish sets stay **in the row**. They are small enough to
+  read without tooling, and they are the pooled signal §5.F names as primary;
+- `blimp` and `turblimp` go **in the store**, referenced by hash.
+
+What is NOT acceptable for either is the current behaviour: both sentence
+log-probabilities, the margin and the drop reason are computed for every pair
+and then collapsed into a correct/scored counter. Margin distribution,
+per-pair movement and calibration are all derivable from numbers that already
+exist at the moment they are discarded, which makes this the cheapest
+unclaimed measurement in the whole line.
 
 The base model is NEVER copied per candidate: it is referenced by a shared
 checkpoint hash. This is what separates the store from the whole-model

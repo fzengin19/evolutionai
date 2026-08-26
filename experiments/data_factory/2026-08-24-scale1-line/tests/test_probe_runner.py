@@ -585,3 +585,47 @@ def test_the_probe_block_carries_the_identity_measurement_not_just_the_verdict()
         "the deviation is measured and then dropped before the row, which is "
         "this line's recurring defect"
     )
+
+
+def test_large_capability_pairs_reach_a_real_store_through_the_runner():
+    """The wire-through, not just the split.
+
+    `as_row_block` is tested on its own, but a delegation that never happens
+    produces a row saying "no side store was supplied" for every candidate --
+    which validates, reads as a deliberate configuration, and loses the
+    largest per-pair family in the line.
+    """
+    import pathlib
+    import tempfile
+
+    from scale1_line.capability_probe import PairRecord
+    from scale1_line.side_store import SideStore
+
+    store = SideStore(pathlib.Path(tempfile.mkdtemp()) / "store")
+    harness = Harness()
+    runner = harness.runner(side_store=store)
+
+    records = [
+        PairRecord(index=0, good_score=-1.0, bad_score=-2.0, margin=1.0, correct=True),
+        PairRecord(index=1, good_score=-3.0, bad_score=-1.0, margin=-2.0, correct=False),
+    ]
+    reference = runner.store_large_pairs("blimp", records)
+
+    assert reference["schema_id"] == "capability_pairs/blimp"
+    assert store.get(reference) == [record.as_dict() for record in records], (
+        "the records did not survive the round trip through the store"
+    )
+
+
+def test_a_runner_without_a_store_says_so_instead_of_going_quiet():
+    from scale1_line.capability_probe import PairRecord
+    from scale1_line.row_contract import MeasurementStatus
+
+    harness = Harness()
+    runner = harness.runner()
+    reference = runner.store_large_pairs(
+        "blimp",
+        [PairRecord(index=0, good_score=-1.0, bad_score=-2.0, margin=1.0, correct=True)],
+    )
+    assert reference["status"] == MeasurementStatus.NOT_MEASURABLE.value
+    assert reference["reason"]
