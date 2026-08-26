@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Mapping, Sequence
 
 from .lanes import Lane, LANE_PROBABILITY_ORIGIN
-from .row_contract import Horizon
+from .row_contract import COMPLETED_PROBE_STATUS, Horizon
 
 #: The strata of the frozen cohort, in the order they are drawn.
 #:
@@ -49,9 +49,10 @@ COHORT_STRATA: tuple[str, ...] = (
     "bottom_finite",
 )
 
-#: A probe that did not complete cannot contribute an extreme-horizon member:
-#: its N1000 reading is not a survival.
-COMPLETED_PROBE_STATUS = "completed"
+# A probe that did not complete cannot contribute an extreme-horizon member:
+# its N1000 reading is not a survival. The status string itself is the ROW
+# CONTRACT's -- read, not restated, so this filter and the contract's own
+# not-measurable rule can never come to disagree about what "completed" is.
 
 
 @dataclass(frozen=True)

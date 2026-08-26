@@ -16,15 +16,29 @@ from pathlib import Path
 import pytest
 
 from scale1_line.campaign import StratifiedCampaign
+from scale1_line.capability_probe import SetScore, as_row_block as capability_row_block
 from scale1_line.chain_context import ChainContextResolver
+from scale1_line.cost_model import build as build_cost_model
 from scale1_line.event_log import EventLog
 from scale1_line.integrity import IntegrityFailure
 from scale1_line.lanes import Lane
 from scale1_line.ledger import Ledger
 from scale1_line.null_canary import CanaryReading
 from scale1_line.probe_runner import ProbeResult, ProbeStatus
+from scale1_line.representation_probe import measure as measure_representation
 from scale1_line.row_builder import RowBuilder
-from scale1_line.row_contract import RANKING_RUNGS, Horizon
+from scale1_line.row_contract import (
+    CAPABILITY_POOLED_SET,
+    RANKING_RUNGS,
+    Horizon,
+    MeasurementStatus,
+    capability_sets_for_horizon,
+    representation_is_scheduled,
+    unmeasurable_capability_observation,
+    unmeasurable_representation_observation,
+    unscheduled_capability_observation,
+    unscheduled_representation_observation,
+)
 from scale1_line.step_series import StepSeries
 
 
@@ -66,6 +80,8 @@ class _StubRunner:
                 base_loss_series=base,
                 constructed=False,
                 detail="unbuildable",
+                capability=_unbuilt_capability(horizon),
+                representation=_unbuilt_representation(horizon),
             )
 
         # A lower index means a bigger drop, so cand_000 is the best.
@@ -89,8 +105,88 @@ class _StubRunner:
             base_loss_series=base,
             series=series,
             dock_time_loss=3.0,
-            cost={"step_time_mean_seconds": 0.01},
+            cost={
+                "step_time_mean_seconds": 0.01,
+                "step_time_std_seconds": 0.001,
+                "throughput_tokens_per_second": 1_000.0,
+                "forward_only_latency_seconds": 0.004,
+            },
+            memory={
+                "peak_reserved_bytes": 6_000_000_000,
+                "parameter_bytes": 400_000_000,
+                "optimizer_state_bytes": 800_000_000,
+                "activation_bytes": 4_800_000_000,
+                "decomposition_inconsistent": False,
+            },
+            capability=_capability_reading(horizon),
+            representation=_representation_reading(),
         )
+
+
+def _unbuilt_capability(horizon):
+    """What an unbuildable candidate's capability block looks like.
+
+    Not-scheduled BEATS not-measurable, and that ordering is the contract's,
+    not a preference: at N50 no candidate is scored, so a row saying "could not
+    be scored" there would claim a gap where the protocol never planned a
+    measurement, and it would stop reading like every other N50 row.
+    """
+    if not capability_sets_for_horizon(horizon):
+        return unscheduled_capability_observation(int(horizon))
+    return unmeasurable_capability_observation("the candidate did not construct")
+
+
+def _unbuilt_representation(horizon):
+    if not representation_is_scheduled(horizon):
+        return unscheduled_representation_observation(int(horizon))
+    return unmeasurable_representation_observation("the candidate did not construct")
+
+
+def _capability_reading(horizon):
+    """What the real probe returns once it has scored the scheduled sets."""
+    scheduled = [
+        name
+        for name in capability_sets_for_horizon(horizon)
+        if name != CAPABILITY_POOLED_SET
+    ]
+    if not scheduled:
+        return unscheduled_capability_observation(int(horizon))
+    return capability_row_block(
+        [
+            SetScore(
+                name=name,
+                n_pairs=24,
+                n_scored=24,
+                accuracy=0.6,
+                chance_baseline=0.5,
+                standard_error=0.1,
+                delta_vs_base=0.02,
+                adequately_powered=False,
+            )
+            for name in scheduled
+        ]
+    )
+
+
+def _representation_reading():
+    return measure_representation(
+        [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
+    ).as_row_block()
+
+
+def _analytic_cost(spec):
+    """The section 5.D model of one spec, as the composition root will supply it."""
+    return build_cost_model(
+        attention_kind="softmax",
+        ffn_kind="swiglu",
+        dim=192,
+        n_heads=4,
+        head_dim=48,
+        ffn_hidden_mult=4.0,
+        depth=1,
+        seq_len=1_024,
+        trainable_params=250_000,
+    )
 
 
 def _anchor(*, candidate_id, horizon, diverged):
@@ -164,6 +260,7 @@ def _campaign(tmp_path: Path, *, runner=None, pool_size=60, canary_passes=True, 
         event_log=EventLog(tmp_path / "event_log.jsonl"),
         live_parameter_count=net.num_params,
         anchor_observation=_anchor,
+        analytic_cost=_analytic_cost,
         chain_index=lambda: 2,
         tour_index=0,
         run_directory=tmp_path,
@@ -563,6 +660,8 @@ def test_the_winner_falls_back_when_the_deepest_rung_has_no_healthy_candidate(
                     base_loss_series=[3.0] * 12,
                     constructed=False,
                     detail="nothing survives the deep rung",
+                    capability=_unbuilt_capability(horizon),
+                    representation=_unbuilt_representation(horizon),
                 )
             return result
 
@@ -651,3 +750,174 @@ def test_a_row_that_fails_its_contract_halts_instead_of_rolling_back(tmp_path):
     # The event counter is bumped at the START of an event, so a report that
     # read it would name the NEXT event and send a reader to the wrong rows.
     assert marker["event_index"] == 0
+
+
+# --------------------------------------------------------------------------
+# Does the event produce MEASUREMENTS, or only records?
+#
+# Everything above asserts that the ladder behaved. These assert that what it
+# wrote is not hollow. The distinction is the one this line has got wrong
+# three times: an event where every record is in place, every rung closed and
+# the suite green, and a whole measurement family missing from the data.
+# --------------------------------------------------------------------------
+
+
+def test_every_row_of_a_real_event_carries_the_analytic_cost(tmp_path):
+    campaign = _campaign(tmp_path, pool_size=60)
+    campaign.run_event()
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+
+    assert rows, "an event that wrote no rows cannot be checked for anything"
+    for row in rows:
+        analytic = row["cost"]["analytic"]
+        assert analytic["model_is_analytic"] is True
+        assert analytic["flops_per_token"] > 0
+        assert analytic["kv_growth_class"]
+
+
+def test_every_probed_row_carries_a_real_representation_reading(tmp_path):
+    """Not "a representation block exists" -- a sample was actually read.
+
+    The screen probes a hundred candidates and the deep rungs a handful, and
+    all of them are docked, so there is no horizon in a real event where this
+    family may be absent.
+    """
+    campaign = _campaign(tmp_path, pool_size=60)
+    campaign.run_event()
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+
+    measured = 0
+    for row in rows:
+        block = row["representation"]
+        if row["probe"]["probe_status"] != "completed":
+            assert block["status"] != MeasurementStatus.MEASURED.value
+            continue
+        assert block["status"] == MeasurementStatus.MEASURED.value, (
+            f"{row['candidate_id']} at N={row['N']} completed its probe and "
+            "carries no representation reading"
+        )
+        assert block["sample_size"] > 0
+        measured += 1
+    assert measured > 0, "no row carried a representation measurement at all"
+
+
+def test_capability_is_scored_at_every_horizon_that_schedules_it(tmp_path):
+    campaign = _campaign(tmp_path, pool_size=60)
+    campaign.run_event()
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+
+    scored_horizons = set()
+    for row in rows:
+        block = row["capability"]
+        scheduled = capability_sets_for_horizon(row["N"])
+        if not scheduled:
+            assert block["status"] == MeasurementStatus.NOT_SCHEDULED.value
+            continue
+        if row["probe"]["probe_status"] != "completed":
+            continue
+        assert block["status"] == MeasurementStatus.MEASURED.value, (
+            f"{row['candidate_id']} at N={row['N']} completed its probe and "
+            "was never scored on a suite the horizon schedules"
+        )
+        for name in scheduled:
+            assert name in block["sets"], f"{name} missing at N={row['N']}"
+        scored_horizons.add(row["N"])
+
+    assert scored_horizons, (
+        "not one row was scored on the capability suite; the family exists in "
+        "the tree and reaches no data"
+    )
+    assert int(Horizon.N125) in scored_horizons
+
+
+def test_the_measured_cost_records_what_the_probe_actually_spent(tmp_path):
+    """The analytic model and the measurement are both on the row, and they
+    are kept apart: one is what the block should cost, the other is what it
+    did cost here."""
+    campaign = _campaign(tmp_path, pool_size=60)
+    campaign.run_event()
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+
+    probed = [r for r in rows if r["probe"]["probe_status"] == "completed"]
+    assert probed
+    for row in probed:
+        cost = row["cost"]
+        assert cost["status"] == MeasurementStatus.MEASURED.value
+        assert cost["measured"]["step_time_mean_seconds"] > 0
+        assert cost["memory"]["activation_bytes"] > 0
+        assert "step_time_mean_seconds" not in cost["analytic"], (
+            "the analytic and measured halves must stay in separate blocks; "
+            "flattened together a reader cannot tell a model from a reading"
+        )
+
+
+def test_an_unbuildable_candidate_still_reaches_the_ledger_with_its_cost(tmp_path):
+    """A candidate the generator produced and nothing could build is a RECORD,
+    and the analytic cost is the one thing still knowable about it."""
+    broken = {"cand_000", "cand_001"}
+    campaign = _campaign(
+        tmp_path, pool_size=60, runner=_StubRunner(broken=broken)
+    )
+    campaign.run_event()
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+
+    unbuilt = [r for r in rows if r["candidate_id"] in broken]
+    assert len(unbuilt) == len(broken)
+    for row in unbuilt:
+        assert row["probe"]["probe_status"] == "construct_failed"
+        assert row["cost"]["analytic"]["flops_per_token"] > 0
+        assert row["cost"]["status"] == MeasurementStatus.NOT_MEASURABLE.value
+        assert row["cost"]["reason"]
+
+
+def test_the_bottom_stratum_is_never_filled_with_unmeasurable_candidates(tmp_path):
+    """The bottom stratum must carry blocks that are BAD, not blocks that are
+    ABSENT.
+
+    The raw ranking sorts unmeasurable candidates last and the bottom stratum
+    takes the tail of it, so handing `plan_promotion` the unfiltered ranking
+    fills the deep bottom quota with candidates that never constructed. Every
+    symptom of a healthy run survives that: the quota is met, the rows are
+    written, the event closes, the suite passes -- and the stratum that exists
+    to teach a predictor what a bad-but-real block looks like contains not one
+    series.
+
+    Twelve of sixty unbuildable is more than the eight-candidate bottom quota
+    at N125, so without the filter the whole stratum is unmeasurable.
+    """
+    broken = {f"cand_{i:03d}" for i in range(12)}
+    campaign = _campaign(tmp_path, pool_size=60, runner=_StubRunner(broken=broken))
+    campaign.run_event()
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+
+    deep_bottom = [
+        row
+        for row in rows
+        if row["selection_context"]["lane"] == Lane.BOTTOM.value
+        and row["N"] > int(Horizon.N50)
+    ]
+    assert deep_bottom, "the bottom stratum did not run at any deep horizon"
+    for row in deep_bottom:
+        assert row["probe"]["probe_status"] == "completed", (
+            f"{row['candidate_id']} occupies a bottom-stratum slot at "
+            f"N={row['N']} without having produced a probe"
+        )
+        assert row["probe"]["crn_grown_loss_series"], (
+            "a bottom-stratum row with no loss series is a spent quota, not a "
+            "measurement of a bad block"
+        )
+
+
+def test_an_unbuildable_candidate_is_recorded_once_and_not_re_probed(tmp_path):
+    """Its construct failure is fully recorded by the screen row. Repeating it
+    at three deeper horizons adds no information and costs three real slots."""
+    broken = {"cand_000", "cand_001"}
+    campaign = _campaign(tmp_path, pool_size=60, runner=_StubRunner(broken=broken))
+    campaign.run_event()
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+
+    for candidate in broken:
+        horizons = [row["N"] for row in rows if row["candidate_id"] == candidate]
+        assert horizons == [int(Horizon.N50)], (
+            f"{candidate} could not be built and was probed at {horizons}"
+        )

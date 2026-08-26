@@ -20,6 +20,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 from enum import Enum
+from typing import Any, Mapping
+
+from .row_contract import MeasurementStatus
 
 #: Bytes per stored element at serving precision. bf16 is what this project
 #: trains and serves at; stated here so the arithmetic is auditable.
@@ -207,6 +210,39 @@ def build(
         kv_growth_class=kv_growth_class(attention_kind).value,
         parameter_bytes=int(trainable_params) * BYTES_PER_ELEMENT,
     )
+
+
+def as_cost_block(
+    *,
+    analytic: CostModel,
+    measured: Mapping[str, Any] | None = None,
+    memory: Mapping[str, Any] | None = None,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Assemble the whole section 5.D block for one row.
+
+    The analytic and the measured halves are kept in NAMED sub-blocks rather
+    than flattened together, because they answer the same question with
+    different authority: one is a model of what the block would cost, the
+    other is what it did cost on this device on this day. Flattening them
+    would leave a reader holding twelve numbers with no way to tell which is
+    which, and the analytic half is the one that exists at proposal stage.
+
+    A row where the probe never ran still carries the analytic half in full --
+    that is the point of it -- and says so with a status and a reason.
+    """
+    measurable = measured is not None and memory is not None
+    return {
+        "status": (
+            MeasurementStatus.MEASURED.value
+            if measurable
+            else MeasurementStatus.NOT_MEASURABLE.value
+        ),
+        "reason": "" if measurable else str(reason or "the probe ran no steps"),
+        "analytic": analytic.as_row_block(),
+        "measured": dict(measured) if measured is not None else None,
+        "memory": dict(memory) if memory is not None else None,
+    }
 
 
 def decompose_memory(

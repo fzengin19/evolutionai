@@ -25,6 +25,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from . import preregistration as prereg
 from .cohort import Cohort, select as select_cohort
+from .cost_model import CostModel, as_cost_block
 from .event_log import EventKey, EventLog
 from .features import rank_by_raw_drop
 from .health import HealthVerdict
@@ -130,6 +131,13 @@ class StratifiedCampaign:
             row that leaves a scheduled horizon's anchor suite unmeasured, and
             it is right to -- a collection that silently skipped retention
             would look complete and be missing a whole recorded family.
+        analytic_cost: the section 5.D cost model of one candidate SPEC. Also
+            required, and for a different reason from the rest: it needs no
+            device and no probe, so it is the one cost signal that exists
+            before a step is spent -- and it is therefore the one signal a
+            candidate that never constructed can still carry. Reading the
+            spec's shape is library knowledge, which is why it arrives as a
+            callable rather than being computed here.
         reference_probe / canary_probe: the constant instruments.
         run_directory: where an integrity halt writes its marker.
     """
@@ -144,6 +152,7 @@ class StratifiedCampaign:
         event_log: EventLog,
         live_parameter_count: Callable[[], int],
         anchor_observation: Callable[..., Mapping[str, Any]],
+        analytic_cost: Callable[[Any], CostModel],
         chain_index: Callable[[], int],
         tour_index: int,
         run_directory: Any,
@@ -159,6 +168,7 @@ class StratifiedCampaign:
         self._event_log = event_log
         self._live_parameter_count = live_parameter_count
         self._anchor_observation = anchor_observation
+        self._analytic_cost = analytic_cost
         self._chain_index = chain_index
         self._tour_index = int(tour_index)
         self._run_directory = run_directory
@@ -382,9 +392,23 @@ class StratifiedCampaign:
             members = tuple(carried)
         else:
             assert previous is not None
+            # `previous.healthy()`, NOT `previous.ranked`. The ranking puts
+            # unmeasurable candidates LAST, and the bottom stratum takes the
+            # tail of it -- so passing the raw ranking fills the bottom quota
+            # with the candidates that could not be built or were quarantined,
+            # at every deep horizon, forever.
+            #
+            # The cost is not the wasted probe (an unbuildable block fails to
+            # dock in microseconds). It is that the bottom stratum exists to
+            # teach a predictor what a BAD BUT REAL block looks like, and those
+            # rows carry no series at all: the quota is spent, the event closes
+            # clean, and the stratum's whole reason for existing is gone. A
+            # construct failure is already fully recorded by its N50 row;
+            # repeating it at three deeper horizons adds nothing and displaces
+            # what would have been evidence.
             plan = plan_promotion(
                 horizon=horizon,
-                ranked=list(previous.ranked),
+                ranked=list(previous.healthy()),
                 eligible_for_blind_draw=list(carried),
                 signatures=signatures,
                 seed=crn,
@@ -453,7 +477,9 @@ class StratifiedCampaign:
                     horizon=int(horizon),
                     diverged=verdict.flags.get("diverge", False),
                 ),
-                cost=result.cost,
+                cost=self._cost_block(specs[candidate_id], result),
+                capability=result.capability,
+                representation=result.representation,
                 health=verdict.as_row_blocks(),
                 recovery=result.recovery(
                     spike_bound=self._spike_bound
@@ -470,6 +496,25 @@ class StratifiedCampaign:
         return outcome
 
     # -- the additive lanes ----------------------------------------------
+
+    def _cost_block(self, spec: Any, result: ProbeResult) -> dict[str, Any]:
+        """The whole section 5.D block: the model, and what it actually cost.
+
+        Assembled here rather than in the probe runner because half of it does
+        not come from the probe at all. The analytic half is read off the SPEC,
+        so it is present on every row this line writes -- including the row of
+        a candidate the generator produced and nothing could build, where it is
+        the only cost fact there is.
+        """
+        return as_cost_block(
+            analytic=self._analytic_cost(spec),
+            measured=result.cost or None,
+            memory=result.memory,
+            reason=(
+                result.detail
+                or f"the probe produced no measured cost ({result.probe_status})"
+            ),
+        )
 
     def _build_row(self, **fields: Any) -> dict[str, Any]:
         """Build one row, halting the run if it fails its own contract.
@@ -538,7 +583,9 @@ class StratifiedCampaign:
                 horizon=int(horizon),
                 diverged=verdict.flags.get("diverge", False),
             ),
-            cost=result.cost,
+            cost=self._cost_block(specs[candidate_id], result),
+            capability=result.capability,
+            representation=result.representation,
             health=verdict.as_row_blocks(),
             recovery=result.recovery(spike_bound=self._spike_bound).as_row_block(),
             probability_chain=chain + (draw.inclusion_probability,),

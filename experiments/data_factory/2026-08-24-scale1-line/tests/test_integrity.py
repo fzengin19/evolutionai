@@ -20,13 +20,18 @@ from scale1_line.integrity import (
     halt,
     validate_event,
 )
-from scale1_line.row_contract import RANKING_RUNGS
+from scale1_line.row_contract import (
+    CAPABILITY_POOLED_SET,
+    RANKING_RUNGS,
+    capability_sets_for_horizon,
+    unscheduled_capability_observation,
+)
 
 
 def _row(*, candidate_id="cand_0", lane="top", probability=None, horizon=50, **extra):
     row = {
         "dataset_schema_version": 7,
-        "row_contract_id": "scale1_line_row_v1",
+        "row_contract_id": "scale1_line_row_v2",
         "candidate_id": candidate_id,
         "N": horizon,
         "candidate_genome": {"architecture_hash": "h", "layers": [{}]},
@@ -77,9 +82,80 @@ def _row(*, candidate_id="cand_0", lane="top", probability=None, horizon=50, **e
         "objective_broken": False,
         "broken": {"loss_spike": False},
         "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
+        "cost": _cost_block(),
+        "capability": _capability_block(horizon),
+        "representation": _representation_block(),
     }
     row.update(extra)
     return row
+
+
+def _cost_block():
+    """Section 5.D as a measured row carries it: the model AND the readings."""
+    return {
+        "status": "measured",
+        "reason": "",
+        "analytic": {
+            "flops_per_token": 1.0e6,
+            "attention_flops_per_token": 6.0e5,
+            "ffn_flops_per_token": 4.0e5,
+            "state_bytes_per_token": 768,
+            "kv_growth_class": "linear_in_context",
+            "parameter_bytes": 500_000,
+            "model_is_analytic": True,
+        },
+        "measured": {
+            "step_time_mean_seconds": 0.01,
+            "step_time_std_seconds": 0.001,
+            "throughput_tokens_per_second": 1_000.0,
+            "forward_only_latency_seconds": 0.004,
+        },
+        "memory": {
+            "peak_reserved_bytes": 6_000_000_000,
+            "parameter_bytes": 400_000_000,
+            "optimizer_state_bytes": 800_000_000,
+            "activation_bytes": 4_800_000_000,
+            "decomposition_inconsistent": False,
+        },
+    }
+
+
+def _capability_block(horizon):
+    scheduled = capability_sets_for_horizon(horizon)
+    if not scheduled:
+        return unscheduled_capability_observation(int(horizon))
+    return {
+        "status": "measured",
+        "reason": "",
+        "sets": {
+            name: {
+                "name": name,
+                "n_pairs": 24,
+                "n_scored": 24,
+                "accuracy": 0.6,
+                "chance_baseline": 0.5,
+                "standard_error": 0.1,
+                "delta_vs_base": 0.02,
+                "adequately_powered": False,
+            }
+            for name in scheduled
+        },
+        "primary_turkish_signal": CAPABILITY_POOLED_SET,
+        "diagnostic_only": [],
+        "absolute_accuracy_may_be_contaminated": True,
+    }
+
+
+def _representation_block():
+    return {
+        "status": "measured",
+        "reason": "",
+        "input_output_cosine": 0.98,
+        "relative_residual_norm": 0.14,
+        "effective_rank": 1.9,
+        "output_dimension": 2,
+        "sample_size": 2,
+    }
 
 
 def _event(**overrides):

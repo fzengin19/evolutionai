@@ -16,6 +16,7 @@ import pytest
 
 from scale1_line.capability_probe import (
     CHANCE_BASELINE,
+    SetScore,
     LARGE_SET_NAMES,
     POOLED_TURKISH_NAME,
     SMALL_SET_NAMES,
@@ -27,10 +28,16 @@ from scale1_line.capability_probe import (
     sets_for_horizon,
     standard_error,
 )
+from scale1_line.cost_model import (
+    as_cost_block,
+    build as build_cost_model,
+    decompose_memory,
+)
 from scale1_line.representation_probe import (
     effective_rank,
     input_output_cosine,
     measure,
+    measure as measure_representation,
     relative_residual_norm,
 )
 from scale1_line.retention_probe import (
@@ -42,7 +49,17 @@ from scale1_line.retention_probe import (
 )
 from scale1_line.preregistration import ANCHOR_BATCH_COUNT
 from scale1_line.probe_region import ProbeRegion
-from scale1_line.row_contract import AnchorStatus, Horizon, validate_row
+from scale1_line.row_contract import (
+    CAPABILITY_POOLED_SET,
+    AnchorStatus,
+    Horizon,
+    capability_sets_for_horizon,
+    unmeasurable_capability_observation,
+    unmeasurable_representation_observation,
+    unscheduled_capability_observation,
+    unscheduled_representation_observation,
+    validate_row,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 MINIMAL_PAIRS = REPO_ROOT / "data" / "eval_minimal_pairs"
@@ -254,7 +271,7 @@ def test_misaligned_anchor_arms_are_refused():
 def test_an_anchor_block_passes_the_row_contract():
     row = {
         "dataset_schema_version": 7,
-        "row_contract_id": "scale1_line_row_v1",
+        "row_contract_id": "scale1_line_row_v2",
         "candidate_id": "cand_0",
         "N": 50,
         "candidate_genome": {"architecture_hash": "h", "layers": [{}]},
@@ -291,6 +308,36 @@ def test_an_anchor_block_passes_the_row_contract():
         "objective_broken": False,
         "broken": {"loss_spike": False},
         "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
+        "cost": as_cost_block(
+            analytic=build_cost_model(
+                attention_kind="softmax",
+                ffn_kind="swiglu",
+                dim=192,
+                n_heads=4,
+                head_dim=48,
+                ffn_hidden_mult=4.0,
+                depth=1,
+                seq_len=1_024,
+                trainable_params=250_000,
+            ),
+            measured={
+                "step_time_mean_seconds": 0.01,
+                "step_time_std_seconds": 0.001,
+                "throughput_tokens_per_second": 1_000.0,
+                "forward_only_latency_seconds": 0.004,
+            },
+            memory=decompose_memory(
+                peak_reserved_bytes=6_000_000_000,
+                parameter_bytes=400_000_000,
+                optimizer_state_bytes=800_000_000,
+            ),
+        ),
+        # N50 schedules no capability sets; the representation family runs
+        # wherever a candidate is docked, which includes the screen.
+        "capability": unscheduled_capability_observation(50),
+        "representation": measure_representation(
+            [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
+        ).as_row_block(),
     }
     ok, why = validate_row(row)
     assert ok, why
@@ -478,3 +525,248 @@ def test_effective_rank_reads_the_width_actually_used():
 def test_mismatched_shapes_are_refused():
     with pytest.raises(ValueError, match="same shape"):
         input_output_cosine([[1.0, 2.0]], [[1.0]])
+
+
+# --------------------------------------------------------------------------
+# What the row contract REFUSES.
+#
+# These are the tests that make the wiring real. Without them the three
+# families could be unplugged from the probe runner tomorrow and every other
+# test in this suite would still be green, because every other test asserts
+# that a record exists rather than that a measurement happened.
+# --------------------------------------------------------------------------
+
+
+def _measured_cost():
+    return as_cost_block(
+        analytic=build_cost_model(
+            attention_kind="softmax",
+            ffn_kind="swiglu",
+            dim=192,
+            n_heads=4,
+            head_dim=48,
+            ffn_hidden_mult=4.0,
+            depth=1,
+            seq_len=1_024,
+            trainable_params=250_000,
+        ),
+        measured={
+            "step_time_mean_seconds": 0.01,
+            "step_time_std_seconds": 0.001,
+            "throughput_tokens_per_second": 1_000.0,
+            "forward_only_latency_seconds": 0.004,
+        },
+        memory=decompose_memory(
+            peak_reserved_bytes=6_000_000_000,
+            parameter_bytes=400_000_000,
+            optimizer_state_bytes=800_000_000,
+        ),
+    )
+
+
+def _measured_capability(horizon):
+    names = [
+        name
+        for name in capability_sets_for_horizon(horizon)
+        if name != CAPABILITY_POOLED_SET
+    ]
+    return as_row_block(
+        [
+            SetScore(
+                name=name,
+                n_pairs=24,
+                n_scored=24,
+                accuracy=0.6,
+                chance_baseline=0.5,
+                standard_error=0.1,
+                delta_vs_base=0.02,
+                adequately_powered=False,
+            )
+            for name in names
+        ]
+    )
+
+
+def _contract_row(horizon=125, **overrides):
+    """A row that validates, so each test below can break exactly one thing."""
+    row = {
+        "dataset_schema_version": 7,
+        "row_contract_id": "scale1_line_row_v2",
+        "candidate_id": "cand_0",
+        "N": horizon,
+        "candidate_genome": {"architecture_hash": "h", "layers": [{}]},
+        "base_context": {},
+        "selection_context": {
+            "source": "top",
+            "selection_policy_id": "p",
+            "selection_reason": "top",
+            "lane": "top",
+            "selected_for_horizon": horizon,
+            "candidate_pool_size": 100,
+            "eligible_pool_size": 100,
+            "source_quota": 24,
+            "inclusion_probability": None,
+            "cumulative_inclusion_probability": None,
+            "probability_origin": "deterministic_rank_selection",
+            "stratum_shortfall": 0,
+            "diversity_signature": None,
+            "attempt_index": 0,
+            "predictor_eligible": False,
+            "decision_input_horizon": None,
+            "decision_id": None,
+        },
+        "observation_context": {"stage_value": horizon},
+        "anchor_observation": observe(
+            plan=_plan(),
+            base_losses=[2.0] * 8,
+            candidate_losses=[1.9] * 8,
+            horizon=horizon,
+            base_checkpoint_sha256="aaa",
+        ),
+        "probe": {
+            "probe_status": "completed",
+            "steps_requested": horizon,
+        },
+        "hard_broken": False,
+        "quarantined": False,
+        "objective_broken": False,
+        "broken": {"loss_spike": False},
+        "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
+        "cost": _measured_cost(),
+        "capability": _measured_capability(horizon),
+        "representation": measure_representation(
+            [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
+        ).as_row_block(),
+    }
+    row.update(overrides)
+    return row
+
+
+def test_the_baseline_contract_row_validates():
+    """The control. Every refusal below is only meaningful because this passes."""
+    ok, why = validate_row(_contract_row())
+    assert ok, why
+
+
+def test_a_row_that_skipped_a_scheduled_capability_suite_is_refused():
+    row = _contract_row(capability=unscheduled_capability_observation(125))
+    ok, why = validate_row(row)
+    assert not ok
+    assert "never leave it not_scheduled" in why
+
+
+def test_a_row_missing_one_scheduled_set_is_refused():
+    """Three of four is the shape this failure actually takes: a suite that
+    ran and quietly dropped a set reads as a complete measurement."""
+    row = _contract_row()
+    del row["capability"]["sets"]["winograd_tr"]
+    ok, why = validate_row(row)
+    assert not ok
+    assert "winograd_tr" in why
+
+
+def test_a_set_scored_over_no_pairs_is_refused():
+    row = _contract_row()
+    row["capability"]["sets"]["winograd_tr"]["n_pairs"] = 0
+    ok, why = validate_row(row)
+    assert not ok
+    assert "positive count" in why
+
+
+def test_a_completed_probe_may_not_claim_a_family_was_unmeasurable():
+    """The load-bearing rule. A candidate that trained for its full horizon
+    demonstrably had a network to look at, so an empty family there is a
+    SKIPPED measurement wearing the label of an impossible one."""
+    row = _contract_row(
+        capability=unmeasurable_capability_observation("no scorer was injected")
+    )
+    ok, why = validate_row(row)
+    assert not ok
+    assert "COMPLETED" in why
+
+
+def test_an_unmeasurable_family_must_carry_a_reason():
+    row = _contract_row(
+        probe={"probe_status": "construct_failed", "steps_requested": 125},
+        capability=unmeasurable_capability_observation(""),
+    )
+    ok, why = validate_row(row)
+    assert not ok
+    assert "requires a reason" in why
+
+
+def test_a_row_that_skipped_the_representation_family_is_refused():
+    row = _contract_row(representation=unscheduled_representation_observation(125))
+    ok, why = validate_row(row)
+    assert not ok
+    assert "never leave it not_scheduled" in why
+
+
+def test_a_representation_measured_over_an_empty_sample_is_refused():
+    """The third defect of 2026-08-25 in contract form: a field that is
+    structurally always empty while the row says it was measured."""
+    row = _contract_row()
+    row["representation"]["sample_size"] = 0
+    ok, why = validate_row(row)
+    assert not ok
+    assert "positive count" in why
+
+
+def test_a_row_without_the_analytic_cost_is_refused_at_every_horizon():
+    """It comes from the SPEC, so there is no horizon and no failure mode that
+    excuses its absence -- including a candidate that never constructed."""
+    for horizon in (50, 125, 400, 1_000):
+        row = _contract_row(horizon=horizon)
+        del row["cost"]["analytic"]["flops_per_token"]
+        ok, why = validate_row(row)
+        assert not ok, f"N={horizon} accepted a row with no analytic cost"
+        assert "flops_per_token" in why
+
+
+def test_analytic_cost_may_never_be_passed_off_as_a_measurement():
+    row = _contract_row()
+    row["cost"]["analytic"]["model_is_analytic"] = False
+    ok, why = validate_row(row)
+    assert not ok
+    assert "mistake them for measurements" in why
+
+
+def test_an_unbuildable_candidate_still_carries_its_analytic_cost():
+    """The one cost fact that survives a candidate the generator could not
+    build. A row that dropped it would lose the only thing measurable about
+    the block, and how often the generator produces such blocks is itself a
+    finding this line is here to record."""
+    row = _contract_row(
+        horizon=50,
+        probe={"probe_status": "construct_failed", "steps_requested": 50},
+        capability=unscheduled_capability_observation(50),
+        representation=unmeasurable_representation_observation(
+            "the candidate did not construct"
+        ),
+        cost=as_cost_block(
+            analytic=build_cost_model(
+                attention_kind="mamba3",
+                ffn_kind="swiglu",
+                dim=192,
+                n_heads=4,
+                head_dim=48,
+                ffn_hidden_mult=4.0,
+                depth=1,
+                seq_len=1_024,
+                trainable_params=250_000,
+            ),
+            reason="the candidate did not construct",
+        ),
+    )
+    ok, why = validate_row(row)
+    assert ok, why
+    assert row["cost"]["analytic"]["kv_growth_class"] == "constant"
+
+
+def test_the_capability_schedule_has_exactly_one_definition():
+    """The scorer reads the contract's schedule rather than restating it, so
+    the thing that measures and the thing that refuses cannot drift apart."""
+    for horizon in (50, 125, 400, 1_000, 3_000):
+        scored = set(sets_for_horizon(horizon))
+        required = set(capability_sets_for_horizon(horizon))
+        assert scored == required - {CAPABILITY_POOLED_SET}

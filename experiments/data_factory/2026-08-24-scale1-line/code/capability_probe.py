@@ -26,36 +26,40 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from .preregistration import PREREGISTRATION_ID  # noqa: F401  (provenance anchor)
-from .row_contract import Horizon
-
-#: Sets scored for EVERY candidate from N125 onward -- a couple of forward
-#: batches each.
-SMALL_SET_NAMES: tuple[str, ...] = (
-    "makulluk_tr",
-    "dunya_bilgisi_tr",
-    "tutarlilik_tr",
-    "winograd_tr",
+from .row_contract import (
+    CAPABILITY_LARGE_SETS,
+    CAPABILITY_POOLED_SET,
+    CAPABILITY_SMALL_SETS,
+    Horizon,
+    MeasurementStatus,
+    capability_sets_for_horizon,
 )
 
-#: Sets scored for the deep cohort only, from N400 onward.
-LARGE_SET_NAMES: tuple[str, ...] = ("blimp", "turblimp")
-
-#: The pooled Turkish score: the primary signal on that axis. The individual
-#: sets are diagnostics.
-POOLED_TURKISH_NAME = "pooled_tr"
+#: The set names and the schedule are the ROW CONTRACT's, read here rather
+#: than restated. The contract is what refuses a row that skipped a scheduled
+#: set, so a second copy of the schedule in the scorer could only ever drift
+#: away from the thing enforcing it -- and "realized gain" already taught this
+#: line what happens when one quantity lives in two modules.
+SMALL_SET_NAMES: tuple[str, ...] = CAPABILITY_SMALL_SETS
+LARGE_SET_NAMES: tuple[str, ...] = CAPABILITY_LARGE_SETS
+POOLED_TURKISH_NAME = CAPABILITY_POOLED_SET
 
 #: A forced binary choice between two sentences: chance is one half.
 CHANCE_BASELINE = 0.5
 
 
 def sets_for_horizon(horizon: Horizon | int) -> tuple[str, ...]:
-    """Which sets are scheduled at a horizon (protocol section 5.F)."""
-    n = int(horizon)
-    if n < int(Horizon.N125):
-        return ()
-    if n < int(Horizon.N400):
-        return SMALL_SET_NAMES
-    return SMALL_SET_NAMES + LARGE_SET_NAMES
+    """Which sets are SCORED at a horizon (protocol section 5.F).
+
+    The pooled score is derived from the four Turkish sets rather than scored,
+    so it is not in this list; the contract's `capability_sets_for_horizon`
+    includes it, because a row must carry it.
+    """
+    return tuple(
+        name
+        for name in capability_sets_for_horizon(horizon)
+        if name != POOLED_TURKISH_NAME
+    )
 
 
 @dataclass(frozen=True)
@@ -212,6 +216,8 @@ def as_row_block(scores: Sequence[SetScore]) -> dict[str, Any]:
     pooled = pool_turkish(scores)
     everything = list(scores) + ([pooled] if pooled.n_pairs else [])
     return {
+        "status": MeasurementStatus.MEASURED.value,
+        "reason": "",
         "sets": {score.name: score.as_dict() for score in everything},
         "primary_turkish_signal": POOLED_TURKISH_NAME,
         "diagnostic_only": list(SMALL_SET_NAMES),

@@ -25,6 +25,8 @@ import math
 from dataclasses import dataclass, asdict
 from typing import Sequence
 
+from .row_contract import MeasurementStatus
+
 Matrix = Sequence[Sequence[float]]
 
 #: Singular values below this fraction of the largest are treated as zero when
@@ -42,7 +44,17 @@ class RepresentationEffect:
     sample_size: int
 
     def as_row_block(self) -> dict[str, object]:
-        return asdict(self)
+        """The block one row carries, stamped as a real reading.
+
+        The status travels with the numbers rather than being added by the
+        caller: a caller that forgot it would produce a block the contract
+        reads as unscheduled, which is the difference between "this block
+        barely moved its input" and "nobody looked".
+        """
+        block: dict[str, object] = asdict(self)
+        block["status"] = MeasurementStatus.MEASURED.value
+        block["reason"] = ""
+        return block
 
 
 def _flatten(matrix: Matrix) -> list[float]:

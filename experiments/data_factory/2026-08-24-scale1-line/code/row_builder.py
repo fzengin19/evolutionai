@@ -20,6 +20,8 @@ from .row_contract import (
     Horizon,
     stage_for_horizon,
     unscheduled_anchor_observation,
+    unscheduled_capability_observation,
+    unscheduled_representation_observation,
     validate_row,
 )
 from .sampling import Draw, cumulative_probability
@@ -76,6 +78,7 @@ class RowBuilder:
         cost: Mapping[str, Any] | None = None,
         mechanism: Mapping[str, Any] | None = None,
         capability: Mapping[str, Any] | None = None,
+        representation: Mapping[str, Any] | None = None,
         serial_labels: Mapping[str, Any] | None = None,
         probability_chain: tuple[float | None, ...] = (),
         diversity_signature: str | None = None,
@@ -127,6 +130,17 @@ class RowBuilder:
             "anchor_observation": dict(
                 anchor_observation or unscheduled_anchor_observation(int(stage))
             ),
+            # The same rule as the anchor suite, for the same reason: the
+            # default a caller falls back to says NOT SCHEDULED, and the
+            # contract rejects that wherever the horizon does schedule the
+            # family. A caller cannot skip one of these quietly -- it either
+            # passes a real reading or the row does not validate.
+            "capability": dict(
+                capability or unscheduled_capability_observation(int(stage))
+            ),
+            "representation": dict(
+                representation or unscheduled_representation_observation(int(stage))
+            ),
             "seeds": dict(context.seeds),
             "hard_broken": hard_broken,
             "quarantined": quarantined,
@@ -143,7 +157,6 @@ class RowBuilder:
             ("features", features),
             ("cost", cost),
             ("mechanism", mechanism),
-            ("capability", capability),
             ("serial_labels", serial_labels),
         ):
             if block is not None:

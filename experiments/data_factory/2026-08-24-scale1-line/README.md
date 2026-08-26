@@ -54,30 +54,43 @@ the growth engine at exactly one seam.
 ## Status
 
 Phase A frozen. Phase B-0 green on the real GPU. Most of Phase B written;
-306 tests green.
+334 tests green.
+
+Wired into rows as of 2026-08-26: the analytic cost family (5.D), the block's
+effect on the representation (5.E) and the capability minimal pairs (5.F).
+The row contract is `scale1_line_row_v2` and it REFUSES a row that skipped a
+scheduled one of them -- the run halts rather than writing a hollow row.
 
 Not yet written: `round_loop`, `admission`, `checkpoints`, `launcher`,
-`analysis_adapter`, and a live capability scorer. The cost, representation,
-capability and serial-label families exist but are not yet wired into rows.
-**No real tour has run.**
+`analysis_adapter`, and the live capability scorer and activation sampler
+that the composition root must inject. `late_labels` (5.G) is written and
+unwired ON PURPOSE: it is a backfill onto already-committed rows and needs
+the round loop that does not exist yet. **No real tour has run.**
 
-A row today carries 11 per-step series and 92 scalar fields; wiring the
-remaining families lands it around 125-140 scalars.
+A row today carries 11 per-step series and 92 scalar fields plus the three
+families above; the serial labels land it around 125-140 scalars.
 
 ### The failure mode this line keeps producing
 
-Three defects found on 2026-08-25 had one shape: **bookkeeping written,
-measurement skipped.** The extreme-horizon stage chose its cohort and never
-probed. The rescue lane drew its members and never probed -- and once fixed,
-probed only its second tier, which left the recovery criterion deciding
-nothing. The screen filled a field that was structurally always empty.
+Four defects now, and they have one shape: **the record and the measurement
+came apart.** The extreme-horizon stage chose its cohort and never probed.
+The rescue lane drew its members and never probed -- and once fixed, probed
+only its second tier, which left the recovery criterion deciding nothing. The
+screen filled a field that was structurally always empty. Three measurement
+families were written, tested, and reached no row at all.
 
-Each leaves a run that LOOKS complete: every event closed, every record in
-place, the suite green, and the data missing. When the product is the data,
-that is the most dangerous kind of bug, because it does not announce itself.
+The bottom-stratum defect of 2026-08-26 is the sharpest example so far: every
+candidate that failed to construct was promoted to N125, N400 and N1000,
+filling the bottom quota at every deep horizon with rows that carry no series.
+Nothing about the run looked wrong -- the quota was met, the rows were
+written, the event closed, the suite was green -- and the stratum that exists
+to teach a predictor what a bad but REAL block looks like held nothing
+measurable.
 
 Before calling a module done, the question is not "does the code run" but
-**"does this produce a measurement, or only a record?"**
+**"does this produce a measurement, or only a record?"** And the answer is
+worth checking in both directions: a family that measures and never reaches a
+row fails exactly as completely as a row that records and never measures.
 
 Run the suite from the REPO ROOT (`code/` shadows the stdlib `code` module):
 

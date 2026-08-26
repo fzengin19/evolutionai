@@ -28,7 +28,11 @@ from .lanes import Lane, ProbabilityOrigin, probability_is_wellformed
 DATASET_SCHEMA_VERSION = 7
 
 #: This line's own row identity. Bump on any field addition; never back-fill.
-ROW_CONTRACT_ID = "scale1_line_row_v1"
+#: v2 adds the three measurement families of sections 5.D, 5.E and 5.F that v1
+#: had modules for but no row slot: analytic cost, the block's effect on the
+#: representation, and capability. No row was ever written under v1 -- the
+#: bump costs nothing here and would have cost a back-fill a week later.
+ROW_CONTRACT_ID = "scale1_line_row_v2"
 
 
 class Horizon(IntEnum):
@@ -62,6 +66,101 @@ class AnchorStatus(str, Enum):
     NOT_SCHEDULED = "not_scheduled"
 
 
+class MeasurementStatus(str, Enum):
+    """Why a measurement family carries the values it carries.
+
+    Three states, not two, because "we did not run it here" and "it could not
+    be run" are different facts about the run and a reader must be able to
+    tell them apart. `NOT_MEASURABLE` always carries a reason and is only
+    accepted where the row itself shows why -- see `_validate_family`.
+    """
+
+    MEASURED = "measured"
+    NOT_SCHEDULED = "not_scheduled"
+    NOT_MEASURABLE = "not_measurable"
+
+
+#: The first horizon at which the capability minimal-pair suite runs, and the
+#: first at which the two large sets join it (protocol section 5.F). Declared
+#: HERE, in the contract, because the contract is what refuses a row that
+#: skipped a scheduled set; `capability_probe.sets_for_horizon` reads these
+#: rather than restating them, so the schedule cannot become two numbers.
+CAPABILITY_FIRST_HORIZON: Horizon = Horizon.N125
+CAPABILITY_LARGE_SET_FIRST_HORIZON: Horizon = Horizon.N400
+
+#: The minimal-pair sets, by tier. The names are the set files this line
+#: scores -- citations, not names this line chose (protocol H11). They live in
+#: the contract for the same reason the horizons do: the contract is what
+#: refuses a row that scored three of four scheduled sets.
+CAPABILITY_SMALL_SETS: tuple[str, ...] = (
+    "makulluk_tr",
+    "dunya_bilgisi_tr",
+    "tutarlilik_tr",
+    "winograd_tr",
+)
+CAPABILITY_LARGE_SETS: tuple[str, ...] = ("blimp", "turblimp")
+
+#: The pooled Turkish score: the primary signal on that axis, and the only one
+#: adequately powered. Required alongside the four diagnostics it pools, so a
+#: row can never carry the diagnostics without the signal.
+CAPABILITY_POOLED_SET = "pooled_tr"
+
+#: Fields every scored set reports. `n_pairs` and `standard_error` are not
+#: decoration: at 20-28 pairs an individual Turkish set has a two-sigma band of
+#: about twenty accuracy points, and a row that dropped its own n would let a
+#: later analysis forget that.
+CAPABILITY_SET_FIELDS: tuple[str, ...] = (
+    "name",
+    "n_pairs",
+    "n_scored",
+    "accuracy",
+    "chance_baseline",
+    "standard_error",
+    "delta_vs_base",
+    "adequately_powered",
+)
+
+#: The analytic cost family (protocol section 5.D). Every one of these comes
+#: from the SPEC, so it exists for every candidate at every horizon -- including
+#: one that could not be constructed. There is no not-measurable case here and
+#: the contract does not offer one.
+ANALYTIC_COST_FIELDS: tuple[str, ...] = (
+    "flops_per_token",
+    "attention_flops_per_token",
+    "ffn_flops_per_token",
+    "state_bytes_per_token",
+    "kv_growth_class",
+    "parameter_bytes",
+    "model_is_analytic",
+)
+
+#: The measured half of section 5.D, from the probe's own clock.
+MEASURED_COST_FIELDS: tuple[str, ...] = (
+    "step_time_mean_seconds",
+    "step_time_std_seconds",
+    "throughput_tokens_per_second",
+    "forward_only_latency_seconds",
+)
+
+#: The memory decomposition of section 5.D: one opaque peak, split.
+MEMORY_COST_FIELDS: tuple[str, ...] = (
+    "peak_reserved_bytes",
+    "parameter_bytes",
+    "optimizer_state_bytes",
+    "activation_bytes",
+    "decomposition_inconsistent",
+)
+
+#: The block's effect on the representation (protocol section 5.E).
+REPRESENTATION_FIELDS: tuple[str, ...] = (
+    "input_output_cosine",
+    "relative_residual_norm",
+    "effective_rank",
+    "output_dimension",
+    "sample_size",
+)
+
+
 class CommitOutcome(str, Enum):
     """What the commit gate did with a winner (protocol section 4.10)."""
 
@@ -78,7 +177,15 @@ REQUIRED_BLOCKS: tuple[str, ...] = (
     "selection_context",
     "observation_context",
     "anchor_observation",
+    "cost",
+    "capability",
+    "representation",
 )
+
+#: The probe status that means the candidate ran to completion. A family may
+#: only claim `not_measurable` when the probe did NOT reach this, which is what
+#: stops "not measurable" from becoming a way to skip a measurement quietly.
+COMPLETED_PROBE_STATUS = "completed"
 
 #: Every field the selection context must carry. `inclusion_probability` and
 #: `probability_origin` are the pair that makes section 4.11 enforceable.
@@ -171,6 +278,83 @@ def unscheduled_anchor_observation(horizon: int) -> dict[str, Any]:
     return block
 
 
+def capability_sets_for_horizon(horizon: Horizon | int) -> tuple[str, ...]:
+    """Every set name a row at this horizon must carry, pooled score included.
+
+    Empty below `CAPABILITY_FIRST_HORIZON`: the suite is not scheduled at the
+    screen, where a hundred candidates would pay for it.
+    """
+    n = int(horizon)
+    if n < int(CAPABILITY_FIRST_HORIZON):
+        return ()
+    scheduled = CAPABILITY_SMALL_SETS
+    if n >= int(CAPABILITY_LARGE_SET_FIRST_HORIZON):
+        scheduled = scheduled + CAPABILITY_LARGE_SETS
+    return scheduled + (CAPABILITY_POOLED_SET,)
+
+
+def representation_is_scheduled(horizon: Horizon | int) -> bool:
+    """Whether the representation family runs at this horizon.
+
+    Everywhere a candidate is actually docked, which is every horizon but
+    PROPOSAL: reading a block's input and output costs a forward pass on a
+    small activation sample and answers a question no loss-derived number can.
+    """
+    return int(horizon) >= int(Horizon.N50)
+
+
+def _family_block(
+    fields: tuple[str, ...], status: MeasurementStatus, reason: str
+) -> dict[str, Any]:
+    block: dict[str, Any] = {key: None for key in fields}
+    block["status"] = status.value
+    block["reason"] = reason
+    return block
+
+
+def unscheduled_capability_observation(horizon: int) -> dict[str, Any]:
+    """The typed capability block for a horizon where the suite does not run."""
+    return {
+        "status": MeasurementStatus.NOT_SCHEDULED.value,
+        "reason": f"the capability suite is not scheduled at N={int(horizon)}",
+        "sets": {},
+        "primary_turkish_signal": CAPABILITY_POOLED_SET,
+        "diagnostic_only": list(CAPABILITY_SMALL_SETS),
+        "absolute_accuracy_may_be_contaminated": True,
+    }
+
+
+def unmeasurable_capability_observation(reason: str) -> dict[str, Any]:
+    """The typed capability block for a candidate that could not be scored.
+
+    A candidate that never constructed has no network to score, which is a
+    fact about the candidate rather than a gap in the collection. The reason
+    is required and the contract checks the row agrees with it.
+    """
+    return {
+        "status": MeasurementStatus.NOT_MEASURABLE.value,
+        "reason": str(reason),
+        "sets": {},
+        "primary_turkish_signal": CAPABILITY_POOLED_SET,
+        "diagnostic_only": list(CAPABILITY_SMALL_SETS),
+        "absolute_accuracy_may_be_contaminated": True,
+    }
+
+
+def unscheduled_representation_observation(horizon: int) -> dict[str, Any]:
+    return _family_block(
+        REPRESENTATION_FIELDS,
+        MeasurementStatus.NOT_SCHEDULED,
+        f"the representation family is not scheduled at N={int(horizon)}",
+    )
+
+
+def unmeasurable_representation_observation(reason: str) -> dict[str, Any]:
+    return _family_block(
+        REPRESENTATION_FIELDS, MeasurementStatus.NOT_MEASURABLE, str(reason)
+    )
+
+
 def validate_row(row: dict[str, Any]) -> tuple[bool, str]:
     """Check one row against the contract. Returns `(ok, reason)`.
 
@@ -222,6 +406,26 @@ def validate_row(row: dict[str, Any]) -> tuple[bool, str]:
         row["anchor_observation"],
         int(horizon),
         diverged=bool((row.get("broken") or {}).get("diverge")),
+    )
+    if not ok:
+        return False, why
+
+    probe_completed = (
+        (row.get("probe") or {}).get("probe_status") == COMPLETED_PROBE_STATUS
+    )
+
+    ok, why = _validate_cost(row["cost"], probe_completed=probe_completed)
+    if not ok:
+        return False, why
+
+    ok, why = _validate_capability(
+        row["capability"], int(horizon), probe_completed=probe_completed
+    )
+    if not ok:
+        return False, why
+
+    ok, why = _validate_representation(
+        row["representation"], int(horizon), probe_completed=probe_completed
     )
     if not ok:
         return False, why
@@ -344,6 +548,195 @@ def _validate_probe(probe: Any) -> tuple[bool, str]:
             "probe.island_layer_grad_rms_series must be step-aligned with "
             f"crn_grown_loss_series ({len(layer_series)} vs {len(loss_series)})"
         )
+    return True, ""
+
+
+def _family_status(
+    block: Any, family: str
+) -> tuple[MeasurementStatus | None, str]:
+    """The typed status of a measurement family, or why it has none."""
+    if not isinstance(block, dict):
+        return None, f"{family} must be a dict"
+    try:
+        return MeasurementStatus(block.get("status")), ""
+    except ValueError:
+        return None, f"{family}.status {block.get('status')!r} is not typed"
+
+
+def _validate_not_measurable(
+    block: dict[str, Any], family: str, *, probe_completed: bool
+) -> tuple[bool, str]:
+    """What a family must show before it may say it could not be measured.
+
+    Two things, and they are the whole point of the state existing. A reason,
+    because "not measurable" without one is indistinguishable from a shrug.
+    And a PROBE that did not complete, because a candidate that trained for
+    its full horizon demonstrably had a network to measure -- if the family is
+    empty there, the collection skipped it, and a skipped measurement is
+    exactly the failure this line keeps producing.
+    """
+    if not str(block.get("reason") or "").strip():
+        return False, f"{family} not_measurable requires a reason"
+    if probe_completed:
+        return False, (
+            f"{family} claims not_measurable while the probe COMPLETED; a "
+            "candidate that ran its full horizon had a network to measure, so "
+            "this is a skipped measurement, not an impossible one"
+        )
+    return True, ""
+
+
+def _validate_cost(cost: dict[str, Any], *, probe_completed: bool) -> tuple[bool, str]:
+    """Section 5.D. The analytic half is required unconditionally.
+
+    Every analytic quantity comes from the SPEC, so it exists before a single
+    step is spent and it exists even for a candidate that could not be built.
+    A row that omits it is not a degraded measurement, it is a row that threw
+    away the only cost signal available at proposal stage.
+    """
+    status, why = _family_status(cost, "cost")
+    if status is None:
+        return False, why
+    if status is MeasurementStatus.NOT_SCHEDULED:
+        return False, (
+            "cost is never unscheduled: the analytic family is computed from "
+            "the spec and costs nothing to record"
+        )
+
+    analytic = cost.get("analytic")
+    if not isinstance(analytic, dict):
+        return False, "cost.analytic must be a dict on every row"
+    for key in ANALYTIC_COST_FIELDS:
+        if analytic.get(key) is None:
+            return False, f"cost.analytic.{key} is required on every row"
+    if analytic.get("model_is_analytic") is not True:
+        return False, (
+            "cost.analytic.model_is_analytic must be True: these numbers are a "
+            "model, and a reader must never mistake them for measurements"
+        )
+    if not isinstance(analytic.get("kv_growth_class"), str):
+        return False, "cost.analytic.kv_growth_class must be a string"
+
+    if status is MeasurementStatus.NOT_MEASURABLE:
+        return _validate_not_measurable(cost, "cost", probe_completed=probe_completed)
+
+    for name, fields in (
+        ("measured", MEASURED_COST_FIELDS),
+        ("memory", MEMORY_COST_FIELDS),
+    ):
+        block = cost.get(name)
+        if not isinstance(block, dict):
+            return False, f"cost.{name} must be a dict when cost is measured"
+        for key in fields:
+            if key not in block:
+                return False, f"cost.{name}.{key} is required when cost is measured"
+    if not isinstance(cost["measured"].get("step_time_mean_seconds"), (int, float)):
+        return False, (
+            "cost.measured.step_time_mean_seconds must be numeric when measured; "
+            "a null there means the clock recorded nothing"
+        )
+    return True, ""
+
+
+def _validate_capability(
+    capability: dict[str, Any], horizon: int, *, probe_completed: bool
+) -> tuple[bool, str]:
+    """Section 5.F. Every set the horizon schedules must be on the row.
+
+    Not "a capability block is present" -- the sets themselves. A row carrying
+    three of four scheduled sets has lost a quarter of the only family that
+    looks at the model's OUTPUT rather than its training objective, and it
+    would otherwise look complete.
+    """
+    status, why = _family_status(capability, "capability")
+    if status is None:
+        return False, why
+    scheduled = capability_sets_for_horizon(horizon)
+
+    if not scheduled:
+        if status is not MeasurementStatus.NOT_SCHEDULED:
+            return False, f"the capability suite must be not_scheduled at N={horizon}"
+        return True, ""
+    if status is MeasurementStatus.NOT_SCHEDULED:
+        return False, (
+            f"a real collection must score the capability suite at scheduled "
+            f"N={horizon}, never leave it not_scheduled"
+        )
+    if status is MeasurementStatus.NOT_MEASURABLE:
+        return _validate_not_measurable(
+            capability, "capability", probe_completed=probe_completed
+        )
+
+    sets = capability.get("sets")
+    if not isinstance(sets, dict):
+        return False, "capability.sets must be a dict when measured"
+    for name in scheduled:
+        score = sets.get(name)
+        if not isinstance(score, dict):
+            return False, (
+                f"capability.sets.{name} is scheduled at N={horizon} and is "
+                "missing from a measured row"
+            )
+        for key in CAPABILITY_SET_FIELDS:
+            if key not in score:
+                return False, f"capability.sets.{name}.{key} is required"
+        n_pairs = score.get("n_pairs")
+        if not isinstance(n_pairs, int) or n_pairs <= 0:
+            return False, (
+                f"capability.sets.{name}.n_pairs must be a positive count; a "
+                "set scored over nothing is an empty field wearing a number"
+            )
+    if capability.get("primary_turkish_signal") != CAPABILITY_POOLED_SET:
+        return False, (
+            f"capability.primary_turkish_signal must name {CAPABILITY_POOLED_SET}: "
+            "the individual Turkish sets are diagnostics, not labels"
+        )
+    return True, ""
+
+
+def _validate_representation(
+    representation: dict[str, Any], horizon: int, *, probe_completed: bool
+) -> tuple[bool, str]:
+    """Section 5.E. Measured means a real activation sample was read.
+
+    `sample_size` and `output_dimension` are checked rather than the three
+    quantities themselves, deliberately: a block whose output is all zeros
+    yields a null cosine and a null effective rank, and that is a FINDING about
+    a dead block, not a failed measurement. An empty sample is the failure.
+    """
+    status, why = _family_status(representation, "representation")
+    if status is None:
+        return False, why
+    scheduled = representation_is_scheduled(horizon)
+
+    if not scheduled:
+        if status is not MeasurementStatus.NOT_SCHEDULED:
+            return False, (
+                f"the representation family must be not_scheduled at N={horizon}"
+            )
+        return True, ""
+    if status is MeasurementStatus.NOT_SCHEDULED:
+        return False, (
+            f"a real collection must read the block's effect on the "
+            f"representation at scheduled N={horizon}, never leave it "
+            "not_scheduled"
+        )
+    if status is MeasurementStatus.NOT_MEASURABLE:
+        return _validate_not_measurable(
+            representation, "representation", probe_completed=probe_completed
+        )
+
+    for key in REPRESENTATION_FIELDS:
+        if key not in representation:
+            return False, f"representation.{key} is required"
+    for key in ("sample_size", "output_dimension"):
+        value = representation.get(key)
+        if not isinstance(value, int) or value <= 0:
+            return False, (
+                f"representation.{key} must be a positive count when measured; "
+                "a zero there means the activation sample was empty and the "
+                "three quantities describe nothing"
+            )
     return True, ""
 
 

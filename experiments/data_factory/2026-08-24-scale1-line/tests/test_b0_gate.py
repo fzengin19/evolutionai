@@ -52,6 +52,10 @@ from scale1_line.chain_context import (  # noqa: E402
 )
 from scale1_line.lanes import Lane  # noqa: E402
 from scale1_line.ledger import Ledger  # noqa: E402
+from scale1_line.cost_model import (  # noqa: E402
+    as_cost_block,
+    build as build_cost_model,
+)
 from scale1_line.row_builder import RowBuilder  # noqa: E402
 from scale1_line.row_contract import Horizon, validate_row  # noqa: E402
 from scale1_line.sampling import seeded_uniform_draw  # noqa: E402
@@ -64,6 +68,8 @@ DEV_TOKENS = REPO_ROOT / "data" / "dev.bin"
 # over in seconds on the real device.
 VOCAB_SIZE = 26_112
 SEQ_LEN = 128
+DIM = 64
+N_HEADS = 2
 BATCH_SIZE = 4
 STEPS_PER_ROUND = 2
 ROUNDS = 2
@@ -106,7 +112,7 @@ def _build_session(on_round_end):
 
     torch.manual_seed(0)
     net = MindNetwork(
-        dim=64,
+        dim=DIM,
         vocab_size=VOCAB_SIZE,
         max_seq_len=SEQ_LEN,
         n_blocks=2,
@@ -115,8 +121,8 @@ def _build_session(on_round_end):
         ffn_kind="swiglu",
         norm_kind="pre_rms",
         cross_kind="none",
-        n_heads=2,
-        head_dim=32,
+        n_heads=N_HEADS,
+        head_dim=DIM // N_HEADS,
     ).cuda()
 
     corpus = MemmapCorpus(DEV_TOKENS, vocab_size=VOCAB_SIZE)
@@ -179,6 +185,30 @@ def _genome() -> dict:
         "layers": [{"attention": "softmax", "ffn": "swiglu", "norm": "pre_rms"}],
         "parameter_count": 0,
     }
+
+
+def _analytic_cost_block() -> dict:
+    """Section 5.D at the PROPOSAL horizon, where it is the only cost there is.
+
+    A proposal row has no probe behind it, so there is nothing measured to
+    record -- and that is exactly the case the analytic model exists for. The
+    gate builds one here so the contract's "analytic on every row" rule is
+    exercised where it is hardest to satisfy rather than where it is easiest.
+    """
+    return as_cost_block(
+        analytic=build_cost_model(
+            attention_kind=_genome()["layers"][0]["attention"],
+            ffn_kind=_genome()["layers"][0]["ffn"],
+            dim=DIM,
+            n_heads=N_HEADS,
+            head_dim=DIM // N_HEADS,
+            ffn_hidden_mult=4.0,
+            depth=1,
+            seq_len=SEQ_LEN,
+            trainable_params=1,
+        ),
+        reason="a proposal row has no probe behind it",
+    )
 
 
 @pytest.fixture(scope="module")
@@ -256,6 +286,7 @@ def gate_rows(tmp_path_factory) -> list[dict]:
             horizon=Horizon.PROPOSAL,
             draw=draw,
             candidate_pool_size=len(pool),
+            cost=_analytic_cost_block(),
         )
         ledger.append(row)
         rows.append(row)
