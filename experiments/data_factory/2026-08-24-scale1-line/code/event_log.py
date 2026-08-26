@@ -64,7 +64,7 @@ class EventLog:
         self,
         *,
         key: EventKey,
-        trigger: Mapping[str, Any],
+        growth_moment: Mapping[str, Any],
         chain_context: Mapping[str, Any],
         candidate_pool_size: int,
         seeds: Mapping[str, int],
@@ -82,7 +82,11 @@ class EventLog:
                    {"tour_index", "chain_index", "event_index"}},
             },
             "selection_context": {"attempt_index": key.attempt_index},
-            "trigger": dict(trigger),
+            # Named for what it holds. Two of its three sections are not
+            # the trigger at all, and a field whose name describes a third of
+            # its contents is a small lie that gets expensive after the first
+            # tour has written rows under it.
+            "growth_moment": dict(growth_moment),
             "candidate_pool_size": int(candidate_pool_size),
             "seeds": dict(seeds),
         }

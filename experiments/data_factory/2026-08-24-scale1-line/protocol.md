@@ -877,6 +877,18 @@ live scale-0.5 run (300 candidate rows): of 112 predictor-eligible fields,
 §5.E and §5.F therefore has to be built BEFORE collection starts —
 deferring it would gut the plan.
 
+**The `today` column is a snapshot taken 2026-08-26, not a live status.**
+It is kept as written because it is the evidence for why each row is
+required; a column edited as work lands stops being evidence and becomes a
+progress bar. What has landed since, and where each is now governed:
+per-layer gradient, optimizer distance and LR series, step outcome truth,
+pre-clip norm and clip flags, pre-projection gate, weight and update
+dynamics, observer-free step time (§6, §2.5); per-pair capability records
+(§6.2); activation samples (§6.3); probe window identity (§6.1, §9.7);
+identity deviation (§5.C); memory decomposition and the four-point trace
+(§6.4); the growth moment (§6.5). Still open at the time of writing: the
+post-commit round stream (§5.G).
+
 | item | today | required | cost |
 |---|---|---|---|
 | per-layer island gradient series | one aggregate RMS | per-layer series per step | NOT free: needs a patched per-step callback in our probe copy. One reduction plus one host sync per layer per step |
@@ -1219,10 +1231,26 @@ it against.
 
 **Where they live.** All three are per-EVENT, not per-candidate: the hundred
 candidates of one event share one chain history, one trigger window and one
-optimizer state. So they are stored ONCE per event in the §6.2 store and
-every row references the same hash — the same economy the base gets from
-being referenced by checkpoint hash rather than copied. No geometry
-compromise is needed here and none is made.
+optimizer state. So they are stored ONCE per event in the §6.2 store, and
+every CANDIDATE row of that event carries the same references — the same
+economy the base gets from being referenced by checkpoint hash rather than
+copied. No geometry compromise is needed here and none is made.
+
+The references are on the candidate rows and not only on the event's opening
+row, deliberately. A row that can only reach its own growth context by
+joining an event log is a row whose context an offline reader has to
+reconstruct, and a reconstruction is a step where it can go missing. It is
+also predictor-eligible, which the lane and stratum fields of §5.H are not:
+the growth moment is fixed before any candidate is probed, so it cannot carry
+the outcome back into the features. It is identical across the candidates of
+one event, so it discriminates nothing WITHIN an event — it is event-level
+context, and that is exactly what "what regime was this tried in" means.
+
+**Cadence travels with every series here.** Validation is not evaluated every
+step and rounds are not steps, so each trajectory carries its own index list.
+A series whose cadence is left to the writer is a series that has to be
+paired by guess later, which is the same defect as an unpairable validation
+curve — named once, then allowed back in through the other series.
 
 
 ## 7. The chain context (what makes this line different from the old one)

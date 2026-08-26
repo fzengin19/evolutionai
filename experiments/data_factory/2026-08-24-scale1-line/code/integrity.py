@@ -313,7 +313,7 @@ def _check_growth_moment(
     if opening_row is None:
         report.problem("the event has no opening row, so no growth moment was recorded")
         return
-    block = opening_row.get("trigger")
+    block = opening_row.get("growth_moment")
     if not isinstance(block, dict):
         report.problem("the opening row carries no growth-moment block")
         return

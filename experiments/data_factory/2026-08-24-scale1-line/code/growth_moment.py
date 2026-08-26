@@ -137,6 +137,7 @@ class SegmentHistory:
     """
 
     train_loss: tuple[float, ...]
+    train_steps: tuple[int, ...]
     validation_loss: tuple[float, ...]
     validation_steps: tuple[int, ...]
     segment_index: int
@@ -146,19 +147,28 @@ class SegmentHistory:
             "segment_index": int(self.segment_index),
             "train_loss": [float(v) for v in self.train_loss],
             "validation_loss": [float(v) for v in self.validation_loss],
-            # Validation is not evaluated every step, so a bare list of losses
-            # cannot be aligned to the train series afterwards. The step index
-            # of each evaluation travels with it or the pairing is guesswork.
+            # EVERY series here carries its own step indices. Validation is
+            # not evaluated every step and rounds are not steps, so a bare
+            # list of losses cannot be aligned to anything afterwards -- and a
+            # cadence left to the writer is a cadence that has to be paired by
+            # guess later. Naming that for the validation curve and leaving it
+            # open for the train curve would be the same defect readmitted
+            # through the other series.
+            "train_steps": [int(v) for v in self.train_steps],
             "validation_steps": [int(v) for v in self.validation_steps],
         }
 
     def __post_init__(self) -> None:
-        if len(self.validation_loss) != len(self.validation_steps):
-            raise ValueError(
-                f"{len(self.validation_loss)} validation losses against "
-                f"{len(self.validation_steps)} step indices: an unpairable "
-                "validation series cannot be aligned to anything later"
-            )
+        for name, values, steps in (
+            ("train", self.train_loss, self.train_steps),
+            ("validation", self.validation_loss, self.validation_steps),
+        ):
+            if len(values) != len(steps):
+                raise ValueError(
+                    f"{len(values)} {name} losses against {len(steps)} step "
+                    "indices: an unpairable series cannot be aligned to "
+                    "anything later"
+                )
 
 
 def growth_moment_block(
@@ -225,6 +235,21 @@ def _optional_float(value: float | None) -> float | None:
     return None if value is None else float(value)
 
 
+def unobserved_growth_moment(reason: str) -> dict[str, Any]:
+    """A whole block that was never read, all three sections saying why.
+
+    Distinct from a block whose sections happen to be empty: this one names
+    the wiring that did not happen, which is the difference between a fact
+    about the run and a fact about the code.
+    """
+    return growth_moment_block(
+        trigger=None,
+        history=None,
+        optimizer_moments=None,
+        trigger_reason=reason,
+    )
+
+
 __all__ = [
     "TriggerObservation",
     "SegmentHistory",
@@ -233,4 +258,5 @@ __all__ = [
     "OPTIMIZER_SCHEMA_ID",
     "growth_moment_block",
     "unobserved_trigger",
+    "unobserved_growth_moment",
 ]

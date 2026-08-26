@@ -339,6 +339,7 @@ def test_an_anchor_block_passes_the_row_contract():
         # wherever a candidate is docked, which includes the screen.
         "capability": unscheduled_capability_observation(50),
         "representation": _measured_representation(50),
+        "growth_moment": _growth_moment(),
     }
     ok, why = validate_row(row)
     assert ok, why
@@ -635,6 +636,7 @@ def _contract_row(horizon=125, **overrides):
         "broken": {"loss_spike": False},
         "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
         "cost": _measured_cost(),
+        "growth_moment": _growth_moment(),
         "capability": _measured_capability(horizon),
         "representation": _measured_representation(horizon),
     }
@@ -1096,3 +1098,13 @@ def _memory_trace(*, leak=0, docked=True):
             memory_trace_point("after_restore", {"allocated_bytes": base + leak}),
         ]
     )
+
+
+def _growth_moment():
+    """Section 6.5 on the candidate row. Unobserved-with-reasons, which is the
+    honest state of the line while `admission` is unwritten -- and the state
+    the contract must accept, since refusing it would block work rather than
+    catch a defect."""
+    from scale1_line.growth_moment import unobserved_growth_moment
+
+    return unobserved_growth_moment("this fixture records no admission rule")

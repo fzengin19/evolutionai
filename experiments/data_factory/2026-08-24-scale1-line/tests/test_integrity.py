@@ -87,6 +87,7 @@ def _row(*, candidate_id="cand_0", lane="top", probability=None, horizon=50, **e
         "broken": {"loss_spike": False},
         "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
         "cost": _cost_block(),
+        "growth_moment": _opening_row()["growth_moment"],
         "capability": _capability_block(horizon),
         "representation": _representation_block(horizon),
     }
@@ -467,6 +468,7 @@ def _opening_row(**overrides):
         ),
         history=SegmentHistory(
             train_loss=(3.1, 3.0, 2.99),
+            train_steps=(100, 200, 300),
             validation_loss=(3.2, 3.19),
             validation_steps=(100, 200),
             segment_index=2,
@@ -474,6 +476,6 @@ def _opening_row(**overrides):
         optimizer_moments=[{"layer": 0, "exp_avg_rms": 1e-4, "exp_avg_sq_rms": 1e-8}],
         store=store,
     )
-    row = {"trigger": block}
+    row = {"growth_moment": block}
     row.update(overrides)
     return row

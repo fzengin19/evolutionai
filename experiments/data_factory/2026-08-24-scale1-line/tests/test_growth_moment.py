@@ -49,6 +49,7 @@ def _trigger(**overrides) -> TriggerObservation:
 def _history() -> SegmentHistory:
     return SegmentHistory(
         train_loss=(3.10, 3.04, 3.01, 3.00, 2.999),
+        train_steps=(100, 200, 300, 400, 500),
         validation_loss=(3.20, 3.19, 3.19),
         validation_steps=(100, 200, 300),
         segment_index=4,
@@ -137,6 +138,7 @@ def test_a_validation_series_that_cannot_be_aligned_is_refused():
     with pytest.raises(ValueError, match="unpairable"):
         SegmentHistory(
             train_loss=(3.0,),
+            train_steps=(100,),
             validation_loss=(3.2, 3.1),
             validation_steps=(100,),
             segment_index=0,
@@ -203,7 +205,7 @@ def test_an_unobserved_growth_moment_is_flagged_and_does_not_stop_the_event():
         optimizer_moments=None,
         trigger_reason="no admission rule was wired",
     )
-    _check_growth_moment({"trigger": block}, report)
+    _check_growth_moment({"growth_moment": block}, report)
 
     assert report.ok, report.problems
     assert report.flags["growth_moment_trigger_unobserved"] == "no admission rule was wired"
@@ -218,7 +220,7 @@ def test_an_unmeasured_section_with_no_reason_is_a_problem():
         trigger=None, history=None, optimizer_moments=None, trigger_reason="x"
     )
     block["segment_history"] = {"status": MeasurementStatus.NOT_MEASURABLE.value}
-    _check_growth_moment({"trigger": block}, report)
+    _check_growth_moment({"growth_moment": block}, report)
     assert not report.ok
     assert any("gives no reason" in problem for problem in report.problems)
 
@@ -231,6 +233,98 @@ def test_a_measured_growth_moment_raises_no_flag():
         optimizer_moments=[{"layer": 0}],
         store=_store(),
     )
-    _check_growth_moment({"trigger": block}, report)
+    _check_growth_moment({"growth_moment": block}, report)
     assert report.ok
     assert report.flags == {}
+
+
+# --- the block reaches the CANDIDATE rows, not only the event ---------------
+
+
+def test_the_row_contract_requires_the_block_on_every_row():
+    """A row whose growth context lives only in an event log is a row whose
+    context an offline reader has to reconstruct, and a reconstruction is a
+    step where it can go missing."""
+    from test_measurement_families import _contract_row
+    from scale1_line.row_contract import validate_row
+
+    row = _contract_row()
+    del row["growth_moment"]
+    ok, why = validate_row(row)
+    assert not ok
+    assert "growth_moment" in why
+
+
+def test_a_section_that_reports_nothing_and_gives_no_reason_is_refused():
+    """An absent measurement that does not say why cannot be told from one
+    nobody attempted, and those are different findings."""
+    from test_measurement_families import _contract_row
+    from scale1_line.row_contract import validate_row
+
+    row = _contract_row()
+    row["growth_moment"]["segment_history"] = {
+        "status": MeasurementStatus.NOT_MEASURABLE.value,
+        "reason": "  ",
+    }
+    ok, why = validate_row(row)
+    assert not ok
+    assert "does not say why" in why
+
+
+def test_an_honest_unobserved_block_is_accepted_by_the_contract():
+    """While `admission` is unwritten this is the true state of the line.
+    Refusing it here would make the contract block work rather than catch a
+    defect -- section 12's B-1 gate is where it becomes a bar to a tour."""
+    from test_measurement_families import _contract_row
+    from scale1_line.row_contract import validate_row
+
+    ok, why = validate_row(_contract_row())
+    assert ok, why
+
+
+def test_every_candidate_row_of_one_event_shares_one_stored_history(tmp_path):
+    """Per-EVENT is the whole economy. A hundred candidates referencing one
+    entry is the same arrangement the base gets from its checkpoint hash."""
+    from test_campaign import _campaign
+    from scale1_line.ledger import Ledger
+
+    store = _store()
+    calls = {"n": 0}
+
+    def read_growth_moment():
+        # A DRIFTING reader. The chain does not stand still while an event
+        # runs, so a reader called once per row would hand each candidate a
+        # different history and the rows of one event would disagree about
+        # the moment they all share. A stable stub cannot tell "read once"
+        # from "read repeatedly and got lucky", so this one moves.
+        calls["n"] += 1
+        return growth_moment_block(
+            trigger=_trigger(),
+            history=SegmentHistory(
+                train_loss=(3.10 - 0.001 * calls["n"],),
+                train_steps=(100,),
+                validation_loss=(3.20,),
+                validation_steps=(100,),
+                segment_index=4,
+            ),
+            optimizer_moments=[{"layer": 0, "exp_avg_rms": 1e-4}],
+            store=store,
+        )
+
+    campaign = _campaign(tmp_path, pool_size=60, growth_moment=read_growth_moment)
+    campaign.run_event()
+
+    rows = list(Ledger(tmp_path / "candidates.jsonl").read_all())
+    assert rows, "the event wrote no rows"
+    digests = {
+        row["growth_moment"]["segment_history"]["digest"] for row in rows
+    }
+    assert len(digests) == 1, "the rows of one event disagree about their history"
+    assert calls["n"] == 1, (
+        f"the growth moment was read {calls['n']} times for one event; it must "
+        "be read once, or the trajectories move underneath the candidates that "
+        "are supposed to share them"
+    )
+    # One entry per distinct payload -- the history and the moments -- not one
+    # per candidate.
+    assert len(list(store.root.rglob("*.json.z"))) == 2

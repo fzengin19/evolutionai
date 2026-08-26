@@ -6,6 +6,8 @@ test here; everything else supports it.
 """
 from __future__ import annotations
 
+from scale1_line.growth_moment import growth_moment_block
+
 import pytest
 
 from scale1_line.event_log import EventKey, EventLog, EventPhase
@@ -31,7 +33,12 @@ def _key(event: int, attempt: int = 0) -> EventKey:
 def _open(log: EventLog, event: int, attempt: int = 0) -> None:
     log.open_event(
         key=_key(event, attempt),
-        trigger={"rule": "stall_and_grow", "windows": 3},
+        growth_moment=growth_moment_block(
+            trigger=None,
+            history=None,
+            optimizer_moments=None,
+            trigger_reason="this fixture is about resume, not about admission",
+        ),
         chain_context={"round_index": 100 + event, "global_step": 5_000 * event},
         candidate_pool_size=POOL_SIZE,
         seeds={"candidate_generator": 1, "crn": 2},

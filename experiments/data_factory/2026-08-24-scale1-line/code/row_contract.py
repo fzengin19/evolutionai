@@ -181,6 +181,7 @@ REQUIRED_BLOCKS: tuple[str, ...] = (
     "cost",
     "capability",
     "representation",
+    "growth_moment",
 )
 
 #: The probe status that means the candidate ran to completion. A family may
@@ -414,6 +415,10 @@ def validate_row(row: dict[str, Any]) -> tuple[bool, str]:
     probe_completed = (
         (row.get("probe") or {}).get("probe_status") == COMPLETED_PROBE_STATUS
     )
+
+    ok, why = _validate_growth_moment(row["growth_moment"])
+    if not ok:
+        return False, why
 
     ok, why = _validate_cost(
         row["cost"], horizon=int(horizon), probe_completed=probe_completed
@@ -655,6 +660,58 @@ MEMORY_TRACE_POINTS: tuple[str, ...] = (
     "peak",
     "after_restore",
 )
+
+
+#: The three sections of the section 6.5 growth-moment block.
+GROWTH_MOMENT_SECTIONS: tuple[str, ...] = (
+    "trigger",
+    "segment_history",
+    "optimizer_moments",
+)
+
+
+def _validate_growth_moment(block: Any) -> tuple[bool, str]:
+    """Section 6.5, on the CANDIDATE row.
+
+    Structure only. Whether the sections were actually MEASURED is the
+    integrity report's business, because while `admission` is unwritten an
+    honest `not_measurable` is the true state of the line and refusing it here
+    would make the contract block work rather than catch a defect.
+
+    What is refused is a section that reports nothing and does not say why. An
+    absent measurement with no reason is indistinguishable from one nobody
+    attempted, and those are different findings.
+    """
+    if not isinstance(block, dict):
+        return False, (
+            "growth_moment is required on every row; the growth context is "
+            "fixed before any candidate is probed, so there is no horizon at "
+            "which it does not exist"
+        )
+    for name in GROWTH_MOMENT_SECTIONS:
+        section = block.get(name)
+        if not isinstance(section, dict):
+            return False, f"growth_moment.{name} is required"
+        try:
+            status = MeasurementStatus(section.get("status"))
+        except ValueError:
+            return False, (
+                f"growth_moment.{name}.status {section.get('status')!r} is not typed"
+            )
+        if status is MeasurementStatus.NOT_SCHEDULED:
+            return False, (
+                f"growth_moment.{name} is never unscheduled: the growth moment "
+                "happens once per event whether or not anything recorded it"
+            )
+        if status is MeasurementStatus.NOT_MEASURABLE and not str(
+            section.get("reason", "")
+        ).strip():
+            return False, (
+                f"growth_moment.{name} is not_measurable with no reason; an "
+                "absent measurement that does not say why cannot be told from "
+                "one nobody attempted"
+            )
+    return True, ""
 
 
 def _validate_memory_trace(trace: Any, *, horizon: int) -> tuple[bool, str]:

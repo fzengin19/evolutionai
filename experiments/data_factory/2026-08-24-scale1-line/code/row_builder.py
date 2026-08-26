@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from .chain_context import ChainContextResolver
+from .growth_moment import unobserved_growth_moment
 from .lanes import Lane
 from .row_contract import (
     DATASET_SCHEMA_VERSION,
@@ -84,6 +85,7 @@ class RowBuilder:
         diversity_signature: str | None = None,
         decision_id: str | None = None,
         commit_outcome: str | None = None,
+        growth_moment: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Build and validate one row. Raises `RowContractError` on failure."""
         stage = stage_for_horizon(int(horizon))
@@ -118,6 +120,22 @@ class RowBuilder:
                 probability_chain=chain,
                 diversity_signature=diversity_signature,
                 decision_id=decision_id,
+            ),
+            # Section 6.5, on the CANDIDATE row and not only on the event's
+            # opening row. A row that can reach its own growth context only by
+            # joining an event log is a row whose context an offline reader
+            # has to reconstruct, and a reconstruction is a step where it can
+            # go missing. It is predictor-eligible unlike the lane and stratum
+            # fields of section 5.H: the growth moment is fixed before any
+            # candidate is probed, so it cannot carry an outcome back into the
+            # features, and it is identical across the candidates of one event
+            # so it discriminates nothing within one.
+            "growth_moment": dict(
+                growth_moment
+                if growth_moment is not None
+                else unobserved_growth_moment(
+                    "the row builder was given no growth moment for this event"
+                )
             ),
             "observation_context": {
                 "stage_value": int(stage),

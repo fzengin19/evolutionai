@@ -180,6 +180,10 @@ class StratifiedCampaign:
         self._analytic_cost = analytic_cost
         self._chain_index = chain_index
         self._growth_moment = growth_moment
+        #: The section 6.5 block of the event currently running. Set when the
+        #: event opens and read by every row it writes, so all of them carry
+        #: the same references to the same stored trajectories.
+        self._event_growth_moment: Mapping[str, Any] | None = None
         self._tour_index = int(tour_index)
         self._run_directory = run_directory
         self._spike_bound = float(spike_bound)
@@ -244,12 +248,18 @@ class StratifiedCampaign:
                 event_index=event_index,
             ),
         )
+        growth_moment = self._growth_moment_block()
+        # Read ONCE and reused for every row of this event. Reading it per row
+        # would let the trajectories move underneath the candidates that are
+        # supposed to share them -- the same class of staleness `chain_context`
+        # was built to make impossible, inverted.
+        self._event_growth_moment = growth_moment
         opening_row = self._event_log.open_event(
             key=key,
             # What the rule CONSUMED and COMPUTED, not its name and a
             # constant. The old value was identical on every event of every
             # tour and carried no measurement at all.
-            trigger=self._growth_moment_block(),
+            growth_moment=growth_moment,
             chain_context={"parameter_band": list(band)},
             candidate_pool_size=len(pool),
             seeds={"candidate_generator": seed},
@@ -575,6 +585,11 @@ class StratifiedCampaign:
         the same broken builder.
         """
         try:
+            # Stamped here rather than at every call site. Thirty call
+            # sites is thirty chances to forget one, and a row that forgot
+            # would validate -- it would simply carry an unobserved block and
+            # look like an event whose admission rule was not wired.
+            fields.setdefault("growth_moment", self._event_growth_moment)
             return self._row_builder.build(**fields)
         except RowContractError as exc:
             halt(

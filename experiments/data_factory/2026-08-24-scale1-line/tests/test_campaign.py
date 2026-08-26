@@ -1014,6 +1014,7 @@ def test_the_growth_moment_reaches_the_event_log(tmp_path):
             ),
             history=SegmentHistory(
                 train_loss=(3.1, 3.0),
+                train_steps=(100, 200),
                 validation_loss=(3.2,),
                 validation_steps=(100,),
                 segment_index=1,
@@ -1027,7 +1028,7 @@ def test_the_growth_moment_reaches_the_event_log(tmp_path):
 
     opened = _opened_events(tmp_path)
     assert opened, "the event never opened"
-    block = opened[0]["trigger"]
+    block = opened[0]["growth_moment"]
     assert block["trigger"]["window_drops"] == [0.04, 0.002, 0.001]
     assert block["trigger"]["rule_id"] == "stall_and_grow"
     assert store.get(block["segment_history"])["train_loss"] == [3.1, 3.0]
@@ -1039,7 +1040,7 @@ def test_an_event_with_no_admission_reader_records_that_and_does_not_pretend(tmp
     campaign = _campaign(tmp_path, pool_size=60)
     campaign.run_event()
 
-    block = _opened_events(tmp_path)[0]["trigger"]["trigger"]
+    block = _opened_events(tmp_path)[0]["growth_moment"]["trigger"]
     assert block["status"] == "not_measurable"
     assert "no growth-moment reader" in block["reason"]
     assert block["window_drops"] == []
