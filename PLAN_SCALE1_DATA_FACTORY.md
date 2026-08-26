@@ -120,6 +120,63 @@ directory under `runs/`. The ONLY tree this line imports at runtime is
 sense — a human or an agent may open a file in it to learn what it does,
 and nothing in it is imported, copied, moved or edited (H10, H10a).
 
+**One named exception, granted by the user on 2026-08-26 (§18).** Four
+quantities are destroyed inside `TrainLoop._effective_step` before any
+callback can observe them, so no amount of work in this line can recover
+them: the true outcome of a step (four abort paths all return a bare
+`0.0`), the pre-clip gradient norm, whether the step was clipped or
+non-finite, and the gate value before projection. `evolutionai/` may
+therefore be amended in exactly three files —
+`evolutionai/training/loop.py`, `evolutionai/training/grad_guard.py`,
+`evolutionai/core/types/progress.py` — under four standing conditions:
+
+1. **Observation only.** No control flow changes, no schedule changes, no
+   optimizer changes. The transport is `ProgressSnapshot.extras`, which
+   already exists and which the loop currently fills with `{}`.
+2. **Additive.** No existing consumer may change behaviour. Today every
+   consumer receives an empty dict.
+3. **The dependency edge is unchanged.** `evolutionai/` still imports
+   nothing from `experiments/`; §3.9's ban on monkey-patching and on
+   copying the step loop stands unweakened.
+4. **Bit-identical proof.** A fixed-seed segment must produce a
+   byte-identical loss curve before and after, on the real device. Not
+   close — identical. A curve that moves means the change is reverted, not
+   explained.
+
+Everything else in the do-not-touch list stays exactly as strict as it was.
+The exception is this list of four quantities in these three files, and it
+does not generalize.
+
+**How the gate value is read, and why it does not need a fourth file.** The
+pre-projection gate lives on the model's block wrappers, not on the loop:
+`project_learnable_gates_` is defined on `MindNetwork` and iterates
+`self.blocks`. Two ways to reach it were considered and one is chosen:
+
+- REJECTED: the loop duck-types into `net.blocks` and reads wrapper gates
+  itself. It would pass the layer check (`training` sits above `model`), but
+  it puts model internals into the step loop permanently, for one
+  observation, and it makes the loop's correctness depend on a wrapper's
+  private shape.
+- CHOSEN: the loop invokes an INJECTED observer callable at the
+  pre-projection point. The reader knows how to find gates; the loop knows
+  only when to ask. The reader lives in this line, so `evolutionai/` gains
+  no knowledge of gates it did not already have, no fourth file is touched,
+  and the cost is naturally conditional — no observer attached, nothing
+  read, and the loop's single-sync-per-window budget is untouched for every
+  production run.
+
+If implementation shows the chosen route cannot work without editing a
+fourth file, the work STOPS and the user is asked to widen the exception by
+that one named file. It is not widened silently; "does not generalize" is
+meant literally.
+
+**Where the tests for this live.** In THIS LINE's `tests/`, not in the
+repository's `tests/**`, which remains do-not-touch. There is precedent:
+this line already asserts library behaviour from its own suite —
+`test_step_series` is written to fail on the real device if the loop's hook
+ordering ever changes. The library's own suite is not edited; it is RUN, and
+it must be green, which the §12 A-2 gate now requires.
+
 Naming: the project's lint does not scan `experiments/`, and the tree-wide
 lint is already red from pre-existing violations, so enforcement here is
 manual — the Phase-B gate lints ONLY the files this line adds.
@@ -796,6 +853,20 @@ selection reason, predicted rank, audit membership) are recorded but are
 predictor-INELIGIBLE. Raw per-step series are stored for offline rebuilds
 and are never flattened index-by-index into a feature matrix.
 
+Ineligibility covers OUTCOME as well as identity. A field that reveals what
+happened to a candidate after the horizon being predicted teaches the
+predictor to read the answer instead of measuring the candidate, and the
+resulting model scores well offline and is worthless at the growth moment.
+The ineligible set therefore also contains: whether the candidate was
+committed, whether it won its event, its membership in any stratum or
+cohort, every §5.G serial label, and every late label backfilled onto an
+already-written row.
+
+Ineligibility is MECHANICAL, not a convention: the set lives in one
+declared tuple, the row carries it, and the feature matrix drops those
+paths by construction. A reviewer must be able to check the rule by reading
+one list, not by auditing every consumer.
+
 ---
 
 ## 6. Measurement work that is a PRECONDITION
@@ -810,7 +881,19 @@ deferring it would gut the plan.
 |---|---|---|---|
 | per-layer island gradient series | one aggregate RMS | per-layer series per step | NOT free: needs a patched per-step callback in our probe copy. One reduction plus one host sync per layer per step |
 | optimizer relative-distance series | absent during probes | per-step series | the optimizer exposes a `state_metrics()` accessor whose docstring warns against per-step use; measured cost is ~10 microseconds per call, roughly 6 seconds across a whole tour. Bounded, not free |
-| optimizer LR series | absent | per-step series | genuinely free: the train loop's per-step progress hook already carries the learning rate |
+| optimizer LR series | absent, and the obvious source is WRONG | per-step series read from the optimizer, not from the hook | the progress hook's `lr` is `0.0` for the whole segment on the schedule-free path (the loop skips the LR clobber when `schedule is None`), so recording it would store a confident zero while a non-zero eta is applied. The correct source is the optimizer's own `state_metrics()["current_lr"]`, documented as the eta ACTUALLY applied this step. Bounded, not free: one host sync per call, folded into the relative-distance call already made |
+| step outcome truth | a bare `0.0` on four abort paths | per-step outcome: stepped or not, token count, finite flag, abort reason | §2.5 exception E1. Free: the values already exist inside the step; only the reporting is missing |
+| pre-clip gradient norm and clip event | computed, then discarded | per-step norm, clipped flag, finite flag | §2.5 exception E2/E3. Free: the guard already computes the norm. Note the guard currently RETURNS `max_norm` when it clips, so the true value must be recorded inside the guard, not inferred from its return value |
+| gate value before projection | only the post-projection value is observable | both values, per step | §2.5 exception E4. One scalar read, taken only when an observer is attached, so production segments keep the loop's single-sync-per-window budget |
+| island weight norm, update norm, update-to-weight | promised in §5.E, measured nowhere | per-step series | the callback holds the live island parameters; the update norm needs it to keep its own copy of the previous step's weights. The island is small by construction |
+| step time free of observer cost | wall clock between callbacks, so it CHARGES the candidate for the previous callback's own reductions and syncs | pure step time plus a separate observer-cost series | free, and it removes a bias correlated with depth — the very structure being ranked |
+| per-pair capability records | computed, then collapsed into a correct/scored counter | both sentence log-probs, margin, token counts, drop reason, per pair | free: every number already exists at the moment it is discarded |
+| representation activation samples | two matrices reduced to five scalars, matrices dropped | the small sample kept verbatim in the side-file store | the sample is already materialized; storing it is what makes every future spectral, sparsity, moment and outlier feature derivable offline |
+| probe window identity | starts drawn, used, and dropped; a seed is the only record | window starts, batch and micro-batch geometry, corpus and tokenizer hashes | free. A seed alone stops being sufficient the moment the RNG path or the region arithmetic changes, and nothing stored would detect it |
+| identity preservation | a boolean | max and mean output deviation, relative deviation, tolerance | free: the deviation is computed to produce the boolean, then thrown away. A candidate at the tolerance edge and one at exactly zero currently look identical |
+| chain context history | scalars and counters only | the pre-growth train and validation trajectories, the trigger's own input window, optimizer saturation at the growth moment | free: read from live objects the resolver already holds references to |
+| post-commit round stream | two derived outcome scalars, unwired | the raw per-round train/val/trigger/gate stream after the commit | without the raw stream no alternative future horizon can ever be defined; the label set would freeze at collection time instead of at analysis time |
+| memory decomposition | one opaque peak | parameter, optimizer-state and activation bytes; allocator snapshots before dock, after dock, at peak, after restore | free reads, and recoverable only at collection time |
 | gate value series | one scalar at dock time | per-step series | one scalar read per step from the wrapper's mask |
 | step time, throughput, step-time std | `None` by design | derived from the probe's own clock | free |
 | optimizer-state bytes | never measured | read from optimizer state | free |
@@ -823,13 +906,95 @@ deferring it would gut the plan.
 | anchor retention suite | absent in the serial engine | 8 fixed batches per candidate per horizon | seconds per candidate |
 | capability minimal pairs | absent in the serial engine | small sets at N125+, large sets at N400+ | ~1 s and ~10 s per candidate |
 
-All of this lives in this line's own probe runner and row builder, never
-upstream. The per-step series are the one item that is real work rather
-than a read: the library's train loop exposes a per-step progress hook but
+All of this lives in this line's own probe runner and row builder. The one
+exception is §2.5's four engine-side quantities, which cannot be observed
+from here at all and which the named exception covers; everything else is
+built in this line and nothing else reaches upstream. The per-step series
+are the one item that is real work rather than a read: the library's train loop exposes a per-step progress hook but
 does not capture these quantities, so this line's probe runner installs its
 own callback on that hook. Measured against a
 four-hour event, the entire added measurement load is on the order of ten
 to fifteen minutes of compute — which is why H6 says collect everything.
+
+### 6.1 The raw-record contract
+
+H6 says collect the maximum. This section says what "maximum" means, because
+the word has a failure mode: maximum FILE SIZE is not maximum information,
+and a probe slowed down by its own instruments is a different experiment
+from the one the row claims to describe.
+
+> **Maximum means: the maximum of information that cannot be reproduced
+> later, stored without perturbing the measurement.**
+
+Five rules follow, and they bind every measurement family in §5.
+
+**R1 — Field roles.** Every field declares exactly one role: `raw`,
+`derived`, `label`, or `audit`. Only `raw` is a collection obligation.
+`derived` is regenerated offline from `raw` and is therefore never a reason
+to re-run a probe — which is what lets the feature set stay an open question
+until the data is in hand, as §1 requires.
+
+**R2 — Presence semantics, extended down to the field.** The line already
+has the right vocabulary: `MeasurementStatus` with `MEASURED`,
+`NOT_SCHEDULED` and `NOT_MEASURABLE`, and §9.4 of the pre-registration
+already pins which one wins. Today it applies per measurement FAMILY. It now
+applies per FIELD and per STEP. No bare `NaN` and no substituted `0.0`
+anywhere: a value that was not measured says so and says why. This is the
+rule that makes a discarded training step legible instead of laundering it
+into a loss of zero — the single most dangerous defect this section closes,
+because a candidate that poisons every window would otherwise present as the
+best candidate in the pool.
+
+**R3 — Alignment.** Every step-aligned series carries one entry per step,
+every series in a row shares one length, and that length reconciles with
+`steps_requested` and `probe_status`. A reader joining step 40 of one series
+to step 39 of another produces plausible, wrong features, which is worse
+than a missing series.
+
+**R4 — Stage discipline.** Every field carries `measured_at_stage` and
+`eligible_from_stage`, validated against the `Horizon` rungs. A quantity
+measured at N1000 can never enter an N50 feature. Without this the short
+probe appears to predict the deep outcome because it was quietly handed it.
+
+**R5 — Sparse capture is scheduled, never opportunistic.** Cheap summaries
+and sketches are taken on EVERY step of EVERY probe at EVERY horizon — that
+is what the per-step series are, and nothing here reduces them. Expensive
+full pictures (activation samples, weight and gradient direction sketches,
+token-level diagnostics) are taken on a PRE-REGISTERED step schedule inside
+the probe, identical for every candidate at every horizon, regardless of how
+that candidate is performing. Telemetry that opens up only for promising
+candidates manufactures outcome-dependent missingness, which is
+indistinguishable in the data from a real effect.
+
+**Out of scope, recorded so it is not reintroduced:** full vocabulary logits
+per step; full gradient, activation, attention or SSM state per step; a
+synchronizing profiler or a full-model `state_metrics()` sweep every step;
+anything that reads optimizer privates or patches the step loop; and any
+intermediate evaluation that does not restore model mode, RNG and sampler
+state. Each of these buys a marginal signal at the cost of changing the
+measurement, and H6 does not ask for that trade.
+
+### 6.2 The side-file store
+
+Small scalars and short series stay in the JSONL row. Everything large is
+content-addressed in a companion store under `runs/scale1_line_store/`, and
+the row references it by hash. Every entry carries its hash, shape, dtype and
+schema id, so a stored tensor stays readable without the code that wrote it.
+
+| entry | cadence | note |
+|---|---|---|
+| initial and final island weights | per candidate per horizon | island only |
+| final optimizer `state_dict` | per candidate per horizon | the probe optimizer holds island parameters only, so this is bounded |
+| initial and final RNG states | per candidate per horizon | tiny, and it is the evidence that a replay is a replay |
+| representation activation input/output samples | R5 schedule | with sample ids, shape and dtype |
+| weight and gradient direction sketches | R5 schedule | sketches, not full tensors |
+| token-level diagnostics on a fixed batch — target NLL, rank, entropy, top-k margin | R5 schedule | the batch is fixed and pre-registered, identical for every candidate |
+| sparse weight and gate snapshots of committed blocks | per round after a commit | needs the round loop |
+
+The base model is NEVER copied per candidate: it is referenced by a shared
+checkpoint hash. This is what separates the store from the whole-model
+candidate checkpoints §11 rejected — those were 75–90 MB each and duplicated
+a base that never changed.
 
 ---
 
@@ -1173,6 +1338,41 @@ Two consistency rules the adapter must honour:
   and promotion membership is always RECOMPUTED from the logged rows rather
   than trusted from a cached plan, which is what makes resume drift-free.
 
+The validator ENFORCES §6.1, and it refuses rather than repairs. Its
+obligations, stated so that a green test suite cannot mean an empty row:
+
+- a row whose probe completed must carry every `raw` field the schedule
+  planned for its horizon — a completed probe missing a scheduled raw field
+  is a failed run, not a degraded row;
+- absence is typed and reasoned (R2). A field may not be silently null, and
+  a `0.0` standing in for an unmeasured quantity is a contract violation;
+- every step-aligned series is checked for length against every other and
+  against `steps_requested` (R3) — not just the one series that happens to
+  be checked today;
+- `measured_at_stage` and `eligible_from_stage` are validated (R4);
+- no ineligible path (§5.H) reaches the feature matrix.
+
+This list exists because the line's recurring defect is a row that validates
+while carrying nothing. On 2026-08-26 every candidate that failed to
+construct was promoted to N125, N400 and N1000, filling the bottom quota at
+every deep horizon with rows that carried no series at all — and nothing in
+the run looked wrong, because the quota was met and the rows were present.
+A contract that accepts a hollow row is not a contract.
+
+### 9.6 Writing is incremental, not end-of-probe
+
+A row is sealed when the probe completes, but its measurements become
+durable BEFORE that. Each probe appends to a hashed, append-only chunk
+journal as it runs; on completion the row seals those chunks by hash.
+
+The reason is arithmetic: an N3000 probe that dies at step 2900 currently
+loses 2900 steps of measurement that cost real GPU time and can never be
+re-measured — the candidate, the optimizer state and the corpus window are
+all gone. An incomplete probe still never enters ranking, and
+`probe_status` still says what happened. But its raw data survives, because
+under H3 the data is the product and under H4 a failure is a record rather
+than an error.
+
 ---
 
 ## 10. Data model
@@ -1190,6 +1390,11 @@ multi-attempt cell.
 | `segments` | segment | rounds, validation trajectory, and the segment-persistence label for the block committed at its start. The LAST committed block of a tour has no following segment, so its label is right-CENSORED: the row carries `persistence_censored = true` and the partial observed length, and any later analysis must treat it as censored rather than as a short segment |
 | `tours` | tour | committed growths, stop reason, tokens, rollbacks, base identity, archive path and hash |
 | `extreme_horizon` | N3000 cohort member | stratum, inclusion probability, terminal metrics |
+
+Large artifacts do not live in these streams. They live in the §6.2
+content-addressed side-file store and are referenced from a row by hash, so
+a JSONL line stays small enough to read and stream while an activation
+sample or an optimizer state stays recoverable.
 
 Effective sample size is stamped on every shard and is computed with
 within-event candidate correlation accounted for — never as a raw row
@@ -1255,8 +1460,10 @@ neither deleted nor moved while a tour can still resume. Sealed tour ~1 GB.
 | phase | content | accepted when |
 |---|---|---|
 | A | Freeze this plan as the line's protocol; create the skeleton; **pre-register the fixed reference block** (§4.9a) by recorded seed and spec hash; **pre-register the probe region** (§8.7) and the statistics of §16 | user approves |
+| A-1 | **Raw-capture hardening, documents (§18).** Freeze §6.1's raw-record contract, §6.2's side-file store, §9.5's validator obligations, §9.6's chunk journal, and the pre-registration's §9.5/§9.6 field-role and sparse-capture rules. Documents only; no code, no engine | user approves |
+| A-2 | **The engine window (§2.5 exception).** The four quantities that die inside `TrainLoop`: step outcome truth, pre-clip gradient norm, clip and finite flags, gate value before projection — carried out on `ProgressSnapshot.extras`. Test-first, three files, observation only. The phase is NOT complete when the engine emits them; it is complete when this line's collector STORES them, because an engine that reports truth into a recorder that drops it is this line's own defect wearing a new costume | **bit-identical loss curve** on the real device, before versus after, across a MATRIX and not a single case: observer attached AND detached (the conditional gate read makes these different code paths), schedule-free AND scheduled optimizer, and with an island docked so the guard's clip path actually executes. Plus: **the library's own test suite green**, import-linter, `check_naming.py`, `test_layering.py` and `test_line_isolation.py` green |
 | B-0 | **The first gate.** A small fixture on the REAL device with the REAL components (H13): a two-block network, two rounds of the real growth controller with a stub campaign, the live context read between rounds, then one row built through the line's own builder and round-tripped through this line's own row validator. Accept when the row validates AND the two rounds' rows differ in exactly the chain-context fields they should. Small does not mean simulated — it is the real network, the real loop, the real device, just short. This one fixture de-risks the row contract, the registry extension and the context-freshness trap together. Two sampling checks ride along: a frequency test that runs every seeded draw thousands of times over a small universe and asserts the empirical inclusion frequency matches the recorded probability for each lane of §4.11, checked against an independently written oracle so the test cannot pass by agreeing with itself; and an `attempt_index` collision test that replays an interrupted event and asserts the ledger keys do not collide and the reader takes the last attempt | fixture green |
-| B | Implement §6 measurements + the §9.3 logic + the §9.4 modules, all written fresh, with tests: **an equivalence test against the existing analyzer's row expectations** (§9.3 parity oracle); an adapted row passes the existing schema-7 validator unchanged and carries `probe.probe_status` / `probe.steps_requested` / top-level `N`; strata quotas match the pre-registered table; lane attrition is ledgered; rescue continuation obeys the four-part criterion; inclusion probabilities recorded; the registry extension admits every new field; ROW-level context freshness (two consecutive events differ); anchor fingerprint round-trips; capability scoring reproduces the existing harness's numbers on a known checkpoint; analytic cost model matches a hand-computed FLOP count for two known block types; base variant yields distinct corpus positions with byte-identical weights; the governor stops exactly at 15 commits and never mid-round; promotion membership recomputed from logged rows reproduces the original plan after a simulated crash; **the null canary reads zero** on a synthetic fixture; **the shortfall rule never reallocates** across strata; **the effective-sample-size estimator of §16 reproduces a hand-computed value** on a synthetic clustered fixture | scoped suite green |
+| B | Implement §6 measurements + the §9.3 logic + the §9.4 modules, all written fresh, with tests: **an equivalence test against the existing analyzer's row expectations** (§9.3 parity oracle); an adapted row passes the existing schema-7 validator unchanged and carries `probe.probe_status` / `probe.steps_requested` / top-level `N`; strata quotas match the pre-registered table; lane attrition is ledgered; rescue continuation obeys the four-part criterion; inclusion probabilities recorded; the registry extension admits every new field; ROW-level context freshness (two consecutive events differ); anchor fingerprint round-trips; capability scoring reproduces the existing harness's numbers on a known checkpoint; analytic cost model matches a hand-computed FLOP count for two known block types; base variant yields distinct corpus positions with byte-identical weights; the governor stops exactly at 15 commits and never mid-round; promotion membership recomputed from logged rows reproduces the original plan after a simulated crash; **the null canary reads zero** on a synthetic fixture; **the shortfall rule never reallocates** across strata; **the effective-sample-size estimator of §16 reproduces a hand-computed value** on a synthetic clustered fixture; **every measurement family proves it MEASURES, not merely that it records** — for each family, values must MOVE across candidates and across steps, and the check must itself be proved by disconnecting a family on purpose and watching the gate fail. This last one is not one more test among many: §17 records four defects of exactly this shape, every one of which passed a green suite, so a gate that only asks "is the field populated" has already been shown not to work here. And it tests BEHAVIOUR, not text — a guard that greps source for a forbidden token does not enforce a rule: the clock guard missed `perf_counter` and the language guard knew only Turkish letters | scoped suite green |
 | C | Dry run at tiny horizons: one full event lands all five stream kinds; every horizon executes — under H1 the only legitimate reason a rung does not run is an empty eligible pool, and that must appear as an explicit shortfall (§4.11); every §5.D/§5.E/§5.F field is populated and non-degenerate; features re-derive offline byte-identically; **pinned batch validated at the deepest expected chain point** (§8.6). The deep artifact is CONSTRUCTED, not waited for: fifteen generator-drawn blocks at the upper end of the parameter budget are docked onto the base WITHOUT training, purely to occupy memory, and the largest candidate probe plus the extreme-horizon and rescue probe shapes are then run against it. This is a memory measurement, not a training run, so it costs minutes and needs no tour to have happened; kill/resume drill on a copy of the existing half-cohort directory | checklist signed |
 | D | Soak: at least 2 natural growth fires at scale 1; per-candidate-step cost measured AT TWO OR MORE CHAIN DEPTHS so the depth correction of §11 is quantified; unbiased-cohort census matches the pre-registered quotas; segment-persistence label produced for at least one committed block; partial-tour path exercised; reference-block invariance checked; effective sample size computed with within-event correlation; raw versus depth-normalized cross-depth calibration compared | soak report |
 | E-1 | Up to FOUR tours on base A accumulate (§8.4 pass cap); weekly report includes cohort census, effective-n, capability trajectory and pass-boundary tracking | running |
@@ -1555,6 +1762,108 @@ were right; six defects are now fixed:
 Both reviews independently re-verified the anchor numbers, the corpus
 manifest, the minimal-pair counts, the schema's required blocks and
 selection fields, and the pass-cap arithmetic, and found no drift.
+
+### 17.4 Wiring round (2026-08-26)
+
+The three measurement families of §5.D, §5.E and §5.F had modules, had
+tests, and had no path into a row. `cost_model`, `capability_probe` and
+`representation_probe` were called by nothing outside `tests/`; the row
+builder accepted a `cost` block and a `capability` block and the campaign
+passed only the probe's own step-time summary; `representation` was not a
+parameter of the row builder at all.
+
+This is the line's recurring defect in its mirror image — **the measurement
+was written and the bookkeeping was not** — and it fails the same way: a
+tour would have run to completion, closed every event, passed every test,
+and produced rows with a third of the recorded catalog missing.
+
+**What changed.**
+
+1. The three families are read inside the probe's dock window, in
+   `probe_runner`, because after the restore there is no block left to look
+   at. Their collaborators are REQUIRED constructor arguments, not optional
+   ones: a default of `None` would not degrade a row, it would delete a
+   third of what the probe exists to collect.
+2. The analytic cost is assembled in `campaign` from an injected
+   `analytic_cost(spec)`, so it lands on every row including the row of a
+   candidate that never constructed — the only cost fact such a candidate
+   has.
+3. The row contract gained the three blocks as REQUIRED, each with a typed
+   status of `measured` / `not_scheduled` / `not_measurable`, and it now
+   refuses: a scheduled suite left unscheduled, a scheduled set missing from
+   a measured suite, a set scored over zero pairs, a representation measured
+   over an empty sample, a row without the analytic cost at any horizon, and
+   — the load-bearing rule — **any family claiming `not_measurable` while
+   its probe COMPLETED**. The row contract id is `scale1_line_row_v2`; no
+   row was ever written under v1.
+4. The capability schedule and set names moved INTO the row contract, which
+   is what refuses a row that skipped a set, and `capability_probe` reads
+   them rather than restating them. `cohort` likewise now reads the
+   contract's `completed` status string instead of keeping its own copy.
+5. The schedules are pre-registered (`preregistration.md` §9). A threshold
+   outside the pre-registration can be relaxed after the data is seen, and
+   relaxing one of these would look like a run that completed.
+
+**A defect found while testing the above.** `campaign._run_rung` handed
+`plan_promotion` the raw ranking, `previous.ranked`, where the callee's own
+docstring says it receives the health-PASSED candidates. `rank_by_raw_drop`
+sorts unmeasurable candidates last and the bottom stratum takes the tail of
+that ordering — so every candidate that failed to construct was promoted to
+N125, N400 and N1000, occupying bottom-stratum slots at every deep horizon.
+
+The wasted probe is not the cost; an unbuildable block fails to dock in
+microseconds. The cost is that the bottom stratum exists to teach a
+predictor what a bad but REAL block looks like, and those rows carry no
+series at all. With twelve unbuildable candidates in a pool of sixty — well
+inside what the generator can produce — the entire eight-slot bottom quota
+at N125 would have contained nothing measurable, while the event closed
+clean and the suite stayed green. Fixed by passing `previous.healthy()`; a
+construct failure is already fully recorded by its N50 row.
+
+---
+
+## 18. Raw-capture hardening (2026-08-26)
+
+An external audit claimed that a large amount of collectable raw signal was
+being destroyed before it reached a row. Every claim was re-verified against
+source before it was allowed into this protocol; four did not survive and are
+recorded as rejected rather than dropped in silence. The working document is
+`PLAN_RAW_CAPTURE_HARDENING.md`, which carries the full evidence table and the
+phase plan.
+
+**Why this happens before the first tour, not after.** No tour has run, so the
+schema is still free. After the first tour every gap becomes permanent: a
+probe that was not recorded cannot be re-derived, because the candidate, the
+optimizer state and the corpus window are all gone. Under H6 that makes this
+the last cheap moment.
+
+**What was found.** Fourteen places where a measurement was reduced or
+discarded upstream of the recorder. Every one has the shape this line keeps
+producing and which §17 already names: **the record was kept and the
+measurement was skipped.** The field exists, the row validates, the suite is
+green, and the number that carried the information is gone. Four of the
+fourteen die inside the library and are covered by §2.5's named exception; the
+other ten are this line's own and are covered by §6.1, §6.2, §9.5 and §9.6.
+
+**What was rejected.** That the true learning rate needs an engine change — it
+does not, `state_metrics()["current_lr"]` is a public accessor and the fix is
+line-side. That weight and update dynamics need an engine change — they do
+not, the callback already holds the island parameters. That `clip()`'s return
+contract should be widened — it should not, the return value feeds a
+control-flow decision, so the guard records its observation on itself instead.
+And the claim that a row carries eleven raw per-step series, which is an
+assertion rather than a count and is replaced by a number generated from the
+schema.
+
+**Decisions taken by the user on 2026-08-26.**
+
+| # | Decision |
+|---|---|
+| D1 | The §2.5 engine exception is GRANTED, under its four standing conditions. |
+| D2 | The §6.2 side-file store is adopted. |
+| D3 | Per-candidate island weight and optimizer-state capture at horizon boundaries is adopted; the base is referenced by shared hash and never copied. |
+| D4 | The §6.1 R5 sparse-capture schedule runs at EVERY horizon. Per-step series were never in question: they are recorded at every step of every probe, and the schedule governs only the expensive full pictures. |
+| D5 | No tour runs until the §12 gate for this work passes. The whole argument for doing it now is that the schema is still free to change. |
 
 ---
 

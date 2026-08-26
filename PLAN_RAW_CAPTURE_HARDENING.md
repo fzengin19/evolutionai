@@ -1,0 +1,476 @@
+# PLAN — Raw-Capture Hardening for the Scale-1 Data Factory
+
+> Status: 2026-08-27. **Phase 0 frozen into the protocol (A-1). Phase 1 —
+> the engine window (A-2) — implemented, bit-identity gate green. Phase 2
+> under way: item 0, L1, L3 and L7 are done.** Two items remain before A-2
+> can be SIGNED OFF; they are named in §6.1 rather than left implied.
+> Written after an external audit of the line claimed that a large amount of
+> collectable raw signal is being destroyed before it reaches a row. Every
+> claim in that audit was re-verified against the source before it was
+> allowed into this document; the claims that did not survive verification
+> are listed in §2 so nobody re-litigates them later.
+>
+> **Scope:** the line at `experiments/data_factory/2026-08-24-scale1-line/`.
+> This plan does not open a new campaign, does not add an A/B arm, and does
+> not touch the selection rule. It only changes WHAT IS RECORDED.
+>
+> **Why now:** no tour has run. The schema can still be fixed for free.
+> After the first real tour, every gap here becomes a permanent hole in the
+> dataset, because a probe that was not recorded cannot be re-derived — the
+> candidate, the optimizer state and the corpus window are all gone.
+
+---
+
+## 0. The principle this plan applies
+
+> **Maximum data is not maximum file size. It is the maximum of information
+> that cannot be reproduced later, stored without perturbing the experiment.**
+
+Two consequences, and both cut:
+
+- A high-dimensional measurement crushed to a scalar at collection time is
+  gone forever. A small activation sample kept verbatim lets every future
+  spectral, sparsity, moment and outlier feature be derived offline.
+- A full snapshot at every step is not "more data", it is a slower probe and
+  a different experiment. Full pictures go on a sparse, PRE-REGISTERED
+  schedule; cheap summaries and sketches go on every step.
+
+This plan is a direct application of H6 (*collect the maximum*) and of the
+recurring defect the line keeps producing, named in `CLAUDE.md`:
+
+> **The record was kept; the measurement was skipped.**
+
+Every gap in §1 has exactly that shape. The field exists, the row validates,
+the test is green — and the number that would have carried the information
+was reduced or discarded upstream of the recorder.
+
+---
+
+## 1. Verified gaps
+
+Each row was confirmed by reading the cited source on 2026-08-26. Nothing
+here is inherited from the audit on trust.
+
+### 1.1 Engine-side losses (information dies before any callback runs)
+
+| # | Gap | Evidence | Why it matters |
+|---|---|---|---|
+| E1 | `TrainLoop._effective_step` returns bare `0.0` on **four distinct** abort paths — no batch, zero tokens, non-finite window loss, non-finite gradient — and `run_segment` maps any non-finite step loss to `0.0` as well. The progress hook receives only that float. | abort paths `evolutionai/training/loop.py:447,459,466,504`; substitution `loop.py:677-678`; hook `loop.py:701-710` | A discarded step is indistinguishable from a genuine zero loss. A candidate that poisons every window can therefore present as the best candidate in the pool. This is the single most dangerous item in this plan. |
+| E2 | The pre-clip gradient norm is computed, returned into `clip_return`, and used **only** for the `< 0.0` sentinel test, then dropped. | `evolutionai/training/loop.py:483,499` | Step violence — how hard the optimizer was pulling before the leash — is a first-order mechanism signal and is currently unobservable. |
+| E3 | Worse than E2: `NaNGuardImpl.clip` returns `max_norm_f` (**not** the true norm) whenever it actually clips. | `evolutionai/training/grad_guard.py:110-116` | Forwarding the return value is not sufficient. On every clipped step the true magnitude has already been destroyed inside the guard. The guard, not just the plumbing, has to record it. |
+| E4 | `project_learnable_gates_` runs after `optimizer.step()` and **before** the progress hook fires. | `evolutionai/training/loop.py:511` | The line can only ever observe the post-projection gate. Boundary pressure — the optimizer pushing a gate past `[0,1]` and being pulled back every step — is invisible, and it is exactly the signature of a block fighting its own admission. |
+
+### 1.2 Line-side losses (the signal reaches the line and the line discards it)
+
+| # | Gap | Evidence | What is lost |
+|---|---|---|---|
+| L1 | Applied learning rate is read from `snapshot.lr`, which is `0.0` for the whole segment when `schedule is None` (the schedule-free path). | `loop.py:648-655,688,708`; `step_series.py:144` | The `lr_series` is not merely missing on the sf path — it is **wrong**, recording 0.0 while a non-zero eta is applied. See §2.1: this is fixable without the engine. |
+| L2 | Island weight norm, distance from init, realized update norm, update/weight and grad/weight ratios are promised by the protocol and exist nowhere in the code. | promised at `protocol.md:722` §5.E; absent from `features.py:187-209` and from `StepSeries` | No series carries weight state, so these cannot be derived offline either. Pure bookkeeping-without-measurement. |
+| L3 | `step_seconds` is measured from the START of callback *N-1* to the START of callback *N*, so it includes the previous callback's own reduction and host-sync cost. | `step_series.py:139-141` | Observer cost is charged to the candidate. A deeper candidate emits more per-layer reductions and therefore looks slower than it is — a systematic bias correlated with the very structure being ranked. |
+| L4 | Per-pair capability results (both sentence log-probs, margin, token counts, drop reason) are computed and collapsed into a correct/scored counter. | `capability_probe.py:139-146` | The cheapest high-value addition on this list. Margin distribution, per-pair movement and calibration are all derivable from what is already computed. |
+| L5 | The representation probe reduces two activation matrices to five scalars and discards the matrices. | `representation_probe.py:143-152` | Spectrum, token-level effect, sparsity, moments, outliers and every future representation metric are unrecoverable. |
+| L6 | `ProbeRegion.batch` draws window starts and passes them straight into `batch_from_starts`; the starts themselves are never returned or recorded. | `probe_region.py:126-131` | Data identity rests on a seed alone. Any change to the RNG path or the region arithmetic silently re-defines what "the same batch" means, with no stored evidence to detect it. |
+| L7 | `identity_preserved` is a boolean. | `probe_runner.py:72` | A candidate at the tolerance edge and a candidate at exactly zero deviation are recorded identically. The magnitude is the measurement; the boolean is the verdict. |
+| L8 | `ChainContext` carries scalars only — last validation loss and counters. | `chain_context.py:26-44` | "What learning regime was this candidate tried in?" has no answer in the row. The pre-growth train/validation history, the trigger's own input window, and optimizer saturation at the growth moment are all absent. |
+| L9 | `late_labels` derives two outcome scalars and is not wired. | `late_labels.py:20-33` | Without the raw per-round stream after the commit, no alternative future horizon can be defined later. The label set is frozen at the moment of collection instead of at the moment of analysis. |
+| L10 | Cost is analytic plus a wall clock; memory is not decomposed. | `cost_model.py:79-85`; `step_series.py:190-218` | Parameter bytes / optimizer-state bytes / activation bytes and before-dock / after-dock / peak / after-restore allocator snapshots are all recoverable at collection time and only at collection time. |
+| L11 | `_validate_probe` accepts `probe is None`, and returns valid early when `crn_grown_loss_series` is `None`. Only the layer-gradient series is length-checked. | `row_contract.py:521,536-548` | The contract cannot currently refuse a hollow row in a context where it should. Given the line's own failure history (a bottom-stratum defect on 2026-08-26 promoted every construction failure to all four horizons), this is the guard that should have caught it. |
+| L12 | A row is written once, at the end of the probe. | `probe_runner.py` (`ProbeResult.as_probe_block`) | A process death during an N1000 or N3000 probe destroys every measurement taken up to that point. |
+
+---
+
+## 2. Claims that did NOT survive verification
+
+Recorded so they are not re-raised.
+
+### 2.1 The true learning rate does not need an engine change
+
+`sf_normuon.state_metrics()` already returns `current_lr`, documented as *"the
+effective eta ACTUALLY applied this step (`eta * min(1, t/warmup)`)"*
+(`evolutionai/training/optimizer/sf_normuon.py:230-235`). It is a public API,
+explicitly the sanctioned read (*"Callers read ONLY this API — no hand-digging
+into `optimizer.state`"*).
+
+Precisely how far the line has gone, since the distinction matters: the
+collector is **designed** to call it once per step — `StepSeriesCollector`
+takes an injected `optimizer_distance` callable, and `probe_runner.py:303`
+reads it off the probe handle as `getattr(handle, "optimizer_distance", None)`.
+Whether that handle actually exposes `state_metrics()` is decided by the
+composition root, which is on the README's *"Not yet written"* list. So the
+per-step call is a designed path, not a demonstrated one. The substance is
+unaffected: it is a public API and the fix is line-side (L1). The wiring must
+be confirmed, not assumed, when the root is written.
+
+One caveat to carry into implementation: the same docstring warns that
+`state_metrics()` costs a host sync and is intended for a ~100-step telemetry
+cadence. The line intends to call it per step. That is defensible here — the
+probe optimizer holds island parameters only — but the cost must be
+**measured** on the real device during Phase 2 and recorded, not assumed. The
+protocol already carries this as a known bounded cost (`protocol.md:812`).
+
+### 2.2 Weight and update dynamics do not need an engine change
+
+The step callback already receives the live island parameters. Weight norm is a
+direct read; update norm needs the callback to hold its own copy of the
+previous step's island weights. The island is small by construction. Line-side
+(L2).
+
+### 2.3 Changing `clip()`'s return contract is the wrong fix
+
+The audit proposed returning a richer value from `NaNGuardImpl.clip`. Rejected:
+the return value feeds a control-flow decision in `_effective_step`, and other
+callers may read it. The correct shape is a pure observation — see §3.2.
+
+### 2.4 "11 raw per-step series" is unverified, in both directions
+
+`StepSeries` holds seven step-aligned lists (`step_series.py:39-46`), plus the
+base-loss series assembled in `ProbeResult`. The README claims 11
+(`README.md:70`). The discrepancy is not itself a defect, but the number is
+currently an assertion rather than a measurement. Phase 0 replaces it with a
+count generated from the frozen schema.
+
+---
+
+## 3. Engine decision
+
+**Verdict: the engine must be touched, in three places, additively, for
+observation only.** E1, E2/E3 and E4 cannot be recovered from outside
+`TrainLoop` — the information is destroyed inside `_effective_step` before any
+callback can see it. Every other gap in this plan is line-side.
+
+Protocol `§2` currently declares `evolutionai/**` do-not-touch
+(`protocol.md:116`). This plan requests a **narrow, named exception**, which
+Phase 0 writes into the protocol explicitly rather than leaving as an informal
+allowance.
+
+### 3.1 The transport already exists and is empty
+
+`ProgressSnapshot` carries `extras: dict[str, float]`
+(`evolutionai/core/types/progress.py:27`). `TrainLoop` currently constructs it
+as `extras={}` (`loop.py:709`). The only existing consumer forwards it
+unchanged (`periodic_checkpoint.py:208`).
+
+Populating it therefore requires:
+
+- no new interface and no new type,
+- no subclassing and no monkey-patching (§3.9 of the master plan holds),
+- no copy of the step loop (H10 holds),
+- no import of `experiments/` from `evolutionai/` (the dependency edge is
+  unchanged and still one-way),
+
+and it breaks no existing consumer, because today every consumer receives an
+empty dict.
+
+If a non-float value proves necessary (an abort reason as a string), the
+annotation on `extras` widens; the alternative — encoding a reason as a float
+code — is rejected, because a magic number in a dataset is exactly the kind of
+undocumented constant this project has already been burned by.
+
+### 3.2 The three changes
+
+**E1 — step outcome.** `_effective_step` reports, per step: whether the
+optimizer actually stepped, the window's token count, the finite flag, and the
+abort reason when it aborted. The returned float is unchanged; the loop stops
+laundering a discarded step into `0.0` at the recorder's boundary. `run_segment`
+likewise records the pre-substitution value alongside its `0.0` fallback.
+
+**E2/E3 — clip observation.** `NaNGuardImpl` records its own last measurement
+on itself: true pre-clip norm, whether it clipped, whether the gradient was
+finite. `clip()`'s signature, return contract and control flow are untouched.
+`TrainLoop` reads those attributes into `extras`.
+
+*Staleness is the trap here, and it is the recurring defect in miniature.*
+Three paths would otherwise leave the previous step's numbers standing and
+have them read as this step's measurement:
+
+- `NaNGuardImpl.clip` early-returns `0.0` when no parameter carries a
+  gradient (`grad_guard.py:72-73`) without measuring anything;
+- `_effective_step` falls back to `torch.nn.utils.clip_grad_norm_` when
+  `grad_guard.clip` is absent (`loop.py:482,490`);
+- the same fallback runs when `clip` raises a guard-contract error
+  (`loop.py:485-489`).
+
+Therefore: the guard **clears** its observation attributes at the top of every
+`clip()` call, so a path that measures nothing leaves nothing behind; and the
+loop writes `null` plus a reason into `extras` on both fallback paths. A stale
+number presented as a fresh measurement is worse than a missing one, and the
+Phase-0 presence semantics forbid it.
+
+**E4 — pre-projection gate.** The gate scalar is read immediately before
+`project_learnable_gates_` and carried in `extras` next to the post-projection
+value the callback already observes.
+
+*This is the only change that adds a host sync,* and the loop declares a sync
+budget it must not break: `_effective_step` documents *"THE single host sync
+of the window"* and *"no per-micro `.item()`"* (`loop.py:405-406,455-457`).
+Materializing a gate scalar every step would violate that invariant for every
+training run, not just for probes. Therefore the read is **conditional on an
+attached observer**: probes always attach one and pay the cost knowingly;
+production segments attach none and pay nothing. The §3.3 acceptance gate
+measures the cost on the real device rather than accepting the argument.
+
+### 3.3 Acceptance gate for the engine window
+
+Non-negotiable, and it runs on real hardware with real components:
+
+- A fixed-seed segment produces a **bit-identical loss curve** before and
+  after the change. Not "close" — identical. If it is not, the change is
+  reverted, not explained.
+- Step-time overhead on the real device is measured and recorded. All three
+  reads are host-side scalars or already-materialized values; a measurable
+  regression means the implementation is wrong.
+- `import-linter`, `scripts/check_naming.py` and
+  `tests/architecture/test_layering.py` stay green.
+- The line still imports nothing but `evolutionai/**`, and
+  `tests/test_line_isolation.py` stays green.
+
+---
+
+## 4. Phases
+
+Each phase ends at a user-approved gate (H12). No phase begins before the
+previous one is approved.
+
+### Phase 0 — Freeze the raw-record contract (no code, no engine)
+
+Amend `protocol.md` and `preregistration.md` — and `PLAN_SCALE1_DATA_FACTORY.md`
+byte-identically with the protocol — to pin the items below.
+
+The byte-identity requirement is live, not aspirational: both files hash to
+`b12186ce55093a7b5a47dac528e8c323` as of 2026-08-26, so every amendment is
+applied to both and the hashes are re-compared before the phase closes.
+
+1. **Field roles.** Every field in the row declares one of `raw`, `derived`,
+   `label`, `audit`. Only `raw` is a collection obligation; `derived` is
+   regenerable offline and therefore never a reason to re-run a probe.
+2. **Presence semantics — extend what exists, do not invent a parallel.**
+   `MeasurementStatus` is already defined (`row_contract.py:69-81`) with
+   exactly the three states this needs — `MEASURED`, `NOT_SCHEDULED`,
+   `NOT_MEASURABLE` — and `preregistration.md:295` §9.4 already pins which
+   one wins. Today it applies at **measurement-family** granularity. Phase 0
+   extends the same enum down to **field and step** granularity: every
+   measurement is `MEASURED`, or one of the two absent states carrying a
+   reason. No bare `NaN`, no substituted `0.0`, anywhere. This is what makes
+   E1 a schema rule rather than an implementation detail — and it is an
+   extension of the line's existing vocabulary, not a second one beside it.
+3. **Alignment.** Every step-aligned series has one entry per step, all series
+   share one length, and that length reconciles with `steps_requested` and
+   `probe_status`.
+4. **Leakage.** `PREDICTOR_INELIGIBLE_PATHS` exists with twelve entries
+   (`row_contract.py:234-247`) and covers identity, lane and seeds — but
+   **not** commit outcome, winner status or any late label. Phase 0 extends
+   it to cover those, and the exclusion becomes mechanically enforced rather
+   than a convention. Lands in protocol §5.H, which already exists.
+5. **Stage discipline — new fields, on existing machinery.**
+   `measured_at_stage` and `eligible_from_stage` do **not** exist today; this
+   plan introduces them. They build on what does exist: the `Horizon` enum and
+   `stage_for_horizon` (`row_contract.py:250-264`), which is already
+   deliberately strict about non-rung step counts. Once introduced they are
+   validated, so a field measured at N1000 can never enter an N50 feature.
+6. **Side-file store.** Content-addressed, compressed, each entry carrying
+   hash, shape, dtype and schema id; the row references entries by hash. The
+   base model is referenced by a shared checkpoint hash and is never copied
+   per candidate. This is the mechanism that makes L5 and the weight/optimizer
+   captures affordable.
+
+   The store's contents are enumerated here in full, so that nothing gets a
+   home by accident and nothing is dropped without a stated reason:
+
+   | Entry | Cadence | Note |
+   |---|---|---|
+   | Initial and final island weights | per candidate per horizon | island only; base by shared hash |
+   | Final optimizer `state_dict` | per candidate per horizon | island-only optimizer, so bounded |
+   | Initial and final RNG states | per candidate per horizon | tiny, and it is the evidence that a replay is a replay |
+   | Activation input/output samples (L5) | sparse schedule | with sample ids, shape and dtype |
+   | Weight and gradient direction sketches | sparse schedule (`0,1,2,4,8,…,final`) | sketches, not full tensors |
+   | Token-level diagnostics on a fixed diagnostic batch — target NLL, rank, entropy, top-k margin | sparse schedule | the batch is fixed and pre-registered, identical for every candidate |
+   | Post-commit sparse weight/gate snapshots of committed blocks | per round after a commit | depends on the round loop; lands with Phase 2 item 6 |
+
+   The last four were proposed in the audit and would otherwise have been
+   dropped in silence — which is the same shape as the defect this plan
+   exists to close.
+7. **Sparse-capture schedule.** The steps at which full pictures are taken —
+   `0, 1, 2, 4, 8, …, final` — are pre-registered, not chosen in code, and
+   are identical for every candidate regardless of how it is performing.
+   Telemetry that opens up only for winners manufactures outcome-dependent
+   missingness. This lands as a new subsection of `preregistration.md` §9,
+   *Measurement family schedules*, which already carries per-family
+   per-horizon schedules (`preregistration.md:244`) — the same document, the
+   same shape, one more family of captures.
+8. **Named engine exception.** The `evolutionai/**` do-not-touch rule gains
+   its §3.2 exception in writing, with the acceptance gate of §3.3.
+9. **The series count** becomes a number generated from the schema (§2.4).
+
+**Explicitly out of scope for the main line** (recorded so it is not
+reintroduced): full vocabulary logits per step; full gradient, activation,
+attention or SSM state per step; a synchronizing profiler or
+`state_metrics()` sweep on every step of the full model; anything that reads
+optimizer privates or patches the step loop; any intermediate evaluation that
+does not restore model mode, RNG and sampler state.
+
+**Gate:** user approves the frozen contract.
+
+### Phase 1 — The engine window (requires the §3.2 permission)
+
+E1, E2/E3, E4, test-first, plus the §3.3 acceptance gate. Nothing else in the
+engine is touched in this phase, and the phase does not proceed to line code.
+
+**Gate:** bit-identical loss curve demonstrated on the real device.
+
+### Phase 2 — Line-side collectors (no engine)
+
+**Item 0 comes first and is not optional: consume what Phase 1 emits.**
+Phase 1 makes the engine tell the truth; on its own that changes no row. The
+`StepSeriesCollector` must read the E1–E4 fields out of `ProgressSnapshot.extras`
+and record them:
+
+- the discarded-step outcome becomes `null` plus a reason in the loss series,
+  replacing the laundered `0.0` — this is the whole point of E1;
+- token count, finite flag and `optimizer_step_applied` become step-aligned
+  series;
+- pre-clip norm, clipped flag and gradient-finite flag become step-aligned
+  series, honouring the §3.2 null-on-fallback rule;
+- the gate series splits into pre-projection and post-projection values.
+
+Stated explicitly because omitting it would invert the project's recurring
+defect into a new form: the measurement taken and the record skipped. Phase 1
+is not complete until Phase 2 item 0 stores its output.
+
+Four implementation constraints, each of which would otherwise be discovered
+by writing the wrong thing first:
+
+- **L1 — one call, two readings.** `state_metrics()` costs a host sync, and
+  the collector already calls it once per step for the relative distance. The
+  learning rate must come out of that SAME call, not a second one, or the
+  probe pays double for a number it was already fetching. And the row records
+  `lr_source`: on the scheduled path `snapshot.lr` is correct, on the
+  schedule-free path only the optimizer's reading is, and a reader must not
+  mistake two different instruments for one series.
+- **L2 — name the iterate.** On the schedule-free path the callback fires
+  AFTER `train_point` restores `p.data`, so the weights being observed are the
+  averaged iterate X, not the fast iterate Z. The update-norm series therefore
+  measures X's motion. That is a fine thing to measure and a terrible thing to
+  leave unlabelled, so the field documentation names the iterate.
+- **L3 — do not overclaim the separation.** E4's gate read happens INSIDE the
+  effective step, where the callback's own clock cannot see it. The
+  observer-cost series can account for the callback and nothing else. Say so
+  in the field documentation rather than implying a clean split.
+- **L4 — decide where the pairs live BEFORE writing them.** The four small
+  Turkish sets are small enough to sit in the row. `blimp` and `turblimp`
+  (N400+) are thousands of pairs and belong in the section 6.2 store, which
+  has no line for them yet. Add it when the decision is made; a family with no
+  declared home is a family that quietly does not get collected.
+
+Then L1 through L10, ordered by value-per-risk:
+
+1. L1 true LR, L3 observer-cost separation, L7 identity magnitude — small,
+   independent, each closes a wrong-or-missing number in an existing series.
+2. L2 weight and update dynamics — closes the protocol's §5.E promise.
+3. L4 per-pair capability records — highest value for the least work.
+4. L6 window starts, plus batch/micro-batch geometry and corpus/tokenizer
+   hashes.
+5. L5 activation samples and L10 cost/memory decomposition — the first
+   consumers of the Phase-0 side-file store.
+6. L8 chain-context history and L9 the raw post-commit round stream.
+
+**Gate:** each family demonstrates a real measurement on the real device, not
+a populated field.
+
+### Phase 3 — Contract hardening and the chunk journal
+
+L11 and L12. `_validate_probe` gains the Phase-0 rules and starts refusing a
+hollow row where today it accepts one. The chunk journal makes a probe's
+measurements durable before the probe completes: append-only, hashed, sealed
+into the row on completion. An incomplete probe still never enters ranking —
+but its raw data survives.
+
+**Gate:** a deliberately killed N1000 probe leaves recoverable, verifiable raw
+data on disk, and a hollow row is refused with a specific reason.
+
+### Phase 4 — A measurement gate, not a bookkeeping gate
+
+Extend the B-0 gate with, per measurement family, a check that the family's
+values actually **move** across candidates and across steps — not merely that
+the field is populated. This is the mechanical guard against the line's
+recurring defect, and it follows the rule the project already learned the hard
+way: **a guard must test behaviour, not text.** A test that greps source for a
+forbidden token does not enforce the rule; the clock guard missed
+`perf_counter` and the language guard knew only Turkish letters.
+
+**Gate:** the gate provably fails when a family is silently disconnected —
+demonstrated by disconnecting one on purpose.
+
+---
+
+## 5. Decisions — answered 2026-08-26
+
+| # | Decision | Answer |
+|---|---|---|
+| D1 | Grant the §3.2 engine exception? | **GRANTED**, under the four standing conditions, written into `protocol.md` §2.5 as a named exception that does not generalize. |
+| D2 | Side-file store on or off? | **On.** `protocol.md` §6.2. |
+| D3 | Per-candidate island weight and optimizer-state capture at horizon boundaries? | **On**, island only. The base is referenced by shared checkpoint hash and never copied. |
+| D4 | Which horizons does the sparse-capture schedule cover? | **Every horizon.** The question as first posed was badly framed and caused a real misunderstanding worth recording: per-step series were never in scope for it. They are recorded at EVERY step of EVERY probe at EVERY horizon. The schedule governs only the expensive full pictures, whose per-step capture would slow the probe and charge the candidate for its own instruments. Pinned in `preregistration.md` §9.6. |
+| D5 | Does this plan block the first tour? | **Yes, by construction**, and this is now in `protocol.md` §18 rather than in a working document. |
+
+### 5.1 Where these phases live in the protocol
+
+This document's phases are mapped onto the protocol's own §12 ladder, so the
+line has one gate list and not two:
+
+| here | protocol §12 | state |
+|---|---|---|
+| Phase 0 | extends phase A, recorded as **A-1** | **done** |
+| Phase 1 | **A-2**, the engine window | **implemented; two items open (§6)** |
+| Phase 2 | phase B — §6 now contains the new items, so B covers them | pending |
+| Phase 3 | phase B — §9.5 validator obligations and §9.6 chunk journal | pending |
+| Phase 4 | phase B's acceptance, the measure-don't-just-record gate | pending |
+
+---
+
+## 6. Verification record
+
+| Round | Date | What it changed |
+|---|---|---|
+| Source verification of the external audit | 2026-08-26 | Every claim re-read against source. Four claims did not survive and are recorded in §2 rather than silently dropped. |
+| Advisor review | 2026-08-26 | Five amendments: Phase 2 gained item 0 (nothing consumed the engine's new output — the recurring defect, inverted); E2 gained staleness semantics for the three paths that measure nothing; E4 gained the conditional-read rule against the loop's stated single-sync budget; four side-file families that had been dropped in silence were given a home in §Phase 0.6; §2.1 was softened from "already calls" to "is designed to call". |
+| Phase 0 execution | 2026-08-26 | Amendments landed: `protocol.md` §2.5 (named engine exception), §5.H (outcome leakage), §6 table (the LR row was CORRECTED — it claimed the progress hook carries the learning rate, which is false on the schedule-free path), §6.1 (raw-record contract), §6.2 (side-file store), §9.5 (validator obligations), §9.6 (chunk journal), §12 (phases A-1/A-2 and the measurement gate), §18 (decision record); `preregistration.md` §9.5-§9.6. `PLAN_SCALE1_DATA_FACTORY.md` re-mirrored and hash-verified. Line suite: 334 passed. |
+| Phase 2, first tranche | 2026-08-27 | Item 0 (collector consumes the engine's observations, probe runner forwards the pre-projection hook), L1 (applied learning rate from the optimizer's own reading, with `lr_source` naming the instrument, and the accessor asked exactly ONCE per step — asserted by counting, since the cheap wrong version costs a second host sync and breaks nothing visibly), L3 (the step clock now runs from the END of the previous callback, so the observer's cost stops landing on the candidate; the split is documented as partial because E4's read happens inside the step where this clock cannot reach), L7 (identity deviation as a magnitude, with a measured zero kept distinct from nobody having looked). Line suite 350 passed. One self-inflicted defect fixed first: `test_the_observer_is_not_called_when_none_is_attached` asserted a default by grepping `inspect.getsource` for `"= None"` — the project's own named anti-pattern, a guard reading text instead of behaviour — replaced by running a segment and observing that nothing fires. |
+| Phase 1 execution (A-2) | 2026-08-27 | Engine changed in exactly the three permitted files. Determinism was MEASURED before anything was written — all four configurations reproduced their curves exactly, which is what makes an equality gate legitimate rather than flaky — and the pre-change baseline was frozen to `tests/frozen_expectations/engine_loss_curves.json` from a tree that predated the change. After the change: every curve bit-identical, library failure set byte-identical to the pre-change set (proved by stashing, not asserted), `test_concrete_only_in_wiring` green, line suite 344 passed. One violation was introduced and fixed en route: constructing `ClipObservation` inside `grad_guard` broke the concrete-instantiation rule, so the type moved to `core/types/progress.py` and construction moved behind value-object factories. Phase 2 item 0 landed with it: the collector consumes the new observations and the probe runner forwards the pre-projection hook. |
+| Pre-implementation existence check | 2026-08-26 | Three plan-text errors, all from assuming a mechanism was new or existing when the opposite was true: `MeasurementStatus` already exists and is extended rather than introduced; `measured_at_stage`/`eligible_from_stage` do **not** exist and are introduced, on the existing `Horizon`/`stage_for_horizon` machinery; `PREDICTOR_INELIGIBLE_PATHS` exists with twelve entries and genuinely lacks the outcome paths. Protocol/plan byte-identity confirmed by hash. |
+
+---
+
+## 6.1 Open before A-2 is signed off
+
+Named rather than left to be discovered, because a phase that is "basically
+done" is how an unmeasured field reaches a row.
+
+These two are SCHEDULED, not deferred: item 1 is the first deliverable of
+whichever Phase 2 task first builds a dock fixture (in the order above, L2's
+real-device test), and item 2 joins the composition root's definition of done
+today, so neither has to be rediscovered later.
+
+1. **The docked-island configuration of the bit-identity matrix.** The
+   protocol's A-2 gate names three axes; two are covered (observer attached
+   and detached, schedule-free and scheduled). The third — a segment with an
+   island actually docked — is not, because a plain two-block network carries
+   no learnable gate, so the pre-projection read currently observes a network
+   that has nothing to observe. The E4 HOOK is proved to fire; what is not yet
+   proved is that a real gate's pre-projection value is read and differs from
+   the clamped one. This needs the line's dock path, which is Phase 2 work.
+2. **The composition root actually attaches the observer.** The probe runner
+   forwards `pre_projection_observer` to the injected `run_steps`, and a test
+   asserts that forwarding. Nothing yet proves the root binds it to the train
+   loop's attribute, because the root is not written. Until it is, E4's series
+   would be silently empty in a real run. `probe_runner`'s docstring states
+   the obligation; only the root's own test can discharge it.
+
+---
+
+## 7. What this plan does not change
+
+- The selection rule, the cohort structure, the horizons and the quotas.
+- The hard rules H1–H13, all of which this plan operates under.
+- The one-way dependency `experiments/` → `evolutionai/`.
+- The clean-line rule: this line still imports nothing from any other
+  experiment and copies nothing from one.

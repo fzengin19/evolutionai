@@ -240,3 +240,148 @@ The raw `max_loss_spike` is recorded on every row regardless (H6), so this
 threshold can be re-examined in analysis without re-collecting anything.
 
 No time budget exists anywhere in this line.
+
+## 9. Measurement family schedules — which family runs at which horizon
+
+Frozen 2026-08-26, when the three families of sections 5.D, 5.E and 5.F were
+wired into the row. They are here for the same reason the health gate's four
+numbers are: a schedule that lives only in code is a schedule that can be
+relaxed after the data is seen, and relaxing one of these does not look like
+tampering — it looks like a run that completed.
+
+This is an ADDITION made before the first probe, not a revision in the light
+of data: no row has been collected under `scale1_line_prereg_a`, so the id
+stays as it is and there is nothing to back-fill.
+
+    row contract id:               scale1_line_row_v2
+
+### 9.1 Analytic cost (section 5.D)
+
+    scheduled at:                  EVERY horizon, including PROPOSAL
+    required even when:            the candidate never constructed
+
+It is computed from the SPEC, so no probe outcome can excuse its absence. On
+an unbuildable candidate's row it is the only cost fact that exists, and how
+often the generator produces unbuildable blocks is itself a finding.
+
+The measured half (step time, throughput, forward-only latency) and the
+memory decomposition are recorded in sub-blocks named `measured` and `memory`,
+kept apart from `analytic`, so no reader can mistake a model for a reading.
+
+### 9.2 Representation effect (section 5.E)
+
+    scheduled at:                  N50 and every horizon below it in the
+                                   ladder -- i.e. wherever a candidate is
+                                   actually docked
+    not scheduled at:              PROPOSAL
+
+Read on a small activation sample while the candidate is STILL DOCKED. A
+reading taken after the restore would describe the base.
+
+### 9.3 Capability minimal pairs (section 5.F)
+
+    four small Turkish sets:       from N125 onward
+      makulluk_tr, dunya_bilgisi_tr, tutarlilik_tr, winograd_tr
+    two large sets:                from N400 onward
+      blimp, turblimp
+    pooled Turkish score:          required wherever the four are, and named
+                                   on the row as the primary signal
+    not scheduled at:              PROPOSAL and N50
+
+N50 is excluded deliberately: a hundred candidates are screened there and the
+suite would be paid for a hundred times to produce a reading no deeper rung
+would lack.
+
+### 9.4 Three states, and which one wins
+
+Every family reports `measured`, `not_scheduled` or `not_measurable`, and
+`not_measurable` always carries a reason.
+
+**Not scheduled beats not measurable.** At N50 no candidate is scored, so an
+unbuildable candidate's capability block reads `not_scheduled` like every
+other N50 row rather than claiming a gap where nothing was ever planned.
+
+**A completed probe may never claim a family was not measurable.** A
+candidate that trained for its full horizon demonstrably had a network to
+look at, so an empty family there is a SKIPPED measurement wearing the label
+of an impossible one. The row contract refuses it and the run halts.
+
+### 9.5 Field roles and presence, at field granularity
+
+Frozen 2026-08-26 with the raw-capture hardening (protocol section 18).
+
+Section 9.4's three states apply per measurement FAMILY. They now also apply
+per FIELD and per STEP:
+
+    every field declares a role:   raw | derived | label | audit
+    every measurement declares:    measured | not_scheduled | not_measurable
+    not_measurable always carries: a reason
+
+    forbidden everywhere:          a bare NaN standing for "unmeasured"
+    forbidden everywhere:          a 0.0 standing for "unmeasured"
+
+Only `raw` is a collection obligation. `derived` is regenerated offline and is
+never a reason to re-run a probe — which is what keeps the choice of predictor
+target an open question until the data exists.
+
+The forbidden-substitution rule is not stylistic. A training step that was
+DISCARDED by the loop currently reports a loss of exactly `0.0`, which is
+indistinguishable from a genuine zero and ranks as the best possible result. A
+candidate that poisons every window would therefore top the pool. This is the
+defect the rule exists to make impossible.
+
+### 9.6 Sparse-capture schedule for expensive pictures
+
+Frozen 2026-08-26. Pinned here rather than in code for the reason section 9
+already gives: a schedule that lives only in code can be relaxed after the
+data is seen, and relaxing it does not look like tampering — it looks like a
+run that completed.
+
+**What is NOT governed by this schedule.** The per-step series — loss,
+gradient RMS per island and per layer, gate values, learning rate, optimizer
+distance, step time, and everything else section 6 of the protocol lists — are
+recorded at EVERY step of EVERY probe at EVERY horizon. Nothing here reduces
+them. This section governs only the expensive full pictures, whose per-step
+capture would slow the probe and charge the candidate for its own instruments.
+
+    captured at steps:             0, 1, 2, 4, 8, 16, 32, 64, ...
+                                   (powers of two) AND the final step
+    scheduled at:                  EVERY horizon
+    identical for:                 every candidate, every lane, every stratum
+
+    captured on that schedule:     representation activation input/output
+                                     samples
+                                   weight and gradient direction sketches
+                                   token-level diagnostics on the fixed
+                                     diagnostic batch
+
+    fixed diagnostic batch:        drawn ONCE per tour from the probe region
+                                   diagnostic_batch_seed =
+                                       base_seed + 900000000 + chain_index
+                                   identical for every candidate in the tour
+                                   token-level metrics: target NLL, rank,
+                                     entropy, top-k margin
+
+The offset is 900000000 and not something small for a reason worth stating,
+because the small version was written first and was wrong. Section 5 derives
+`candidate_generator_seed = base_seed + 10000 * chain_index + event_index` and
+`crn_seed = candidate_generator_seed + rung_index`, so the occupied band is
+`base_seed + 10000*chain + event + rung`. A diagnostic seed of `base_seed + 77`
+therefore COLLIDES with chain 0 / event 77, and again with chain 0 / event 73 /
+rung 4, and with every other pair that sums to 77 — which would silently make
+the diagnostic batch identical to a probe's own training batch and turn a
+held-out diagnostic into a memorised one. Section 5 already says *never one
+shared seed*; the 900000000 band is unreachable by `10000 * chain_index` for
+any chain count this line will ever run, so the rule holds by arithmetic
+rather than by care.
+
+**The schedule may not depend on the candidate.** It does not open up for
+promising candidates, it does not close for candidates that look broken, and
+it does not vary by lane. Telemetry that appears only where the outcome is
+good manufactures outcome-dependent missingness, and missingness correlated
+with the outcome is indistinguishable in the data from a real effect — which
+is the same error, in a new place, that H5 exists to prevent.
+
+Powers of two rather than a fixed interval because the interesting motion is
+at the start: a docked block does most of its adapting in the first tens of
+steps, and a uniform grid would either miss it or pay for it everywhere.
