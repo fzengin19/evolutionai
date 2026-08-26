@@ -86,6 +86,7 @@ def _row(*, candidate_id="cand_0", lane="top", probability=None, horizon=50, **e
         "objective_broken": False,
         "broken": {"loss_spike": False},
         "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
+        "probe": _probe_block(horizon),
         "cost": _cost_block(),
         "growth_moment": _opening_row()["growth_moment"],
         "capability": _capability_block(horizon),
@@ -160,7 +161,7 @@ def _representation_block(horizon):
         "relative_residual_norm": 0.14,
         "effective_rank": 1.9,
         "output_dimension": 2,
-        "sample_size": 2,
+        "sample_size": 256,
         "captures": _captures(horizon),
     }
 
@@ -174,14 +175,14 @@ def _captures(horizon):
             "input": {
                 "digest": f"in{step:029d}",
                 "schema_id": "representation/activation_input",
-                "shape": [2, 2],
+                "shape": [256, 2],
                 "dtype": "float32_base64",
                 "byte_length": 32,
             },
             "output": {
                 "digest": f"out{step:028d}",
                 "schema_id": "representation/activation_output",
-                "shape": [2, 2],
+                "shape": [256, 2],
                 "dtype": "float32_base64",
                 "byte_length": 32,
             },
@@ -479,3 +480,26 @@ def _opening_row(**overrides):
     row = {"growth_moment": block}
     row.update(overrides)
     return row
+
+
+def _probe_block(horizon, steps=12):
+    """Every step-aligned series, at one length. The contract checks all of
+    them against each other now, so a fixture with two would be asserting the
+    other twenty-one may be missing on a completed probe."""
+    from scale1_line.row_contract import STEP_ALIGNED_SERIES
+
+    block = {"probe_status": "completed", "steps_requested": steps}
+    for name in STEP_ALIGNED_SERIES:
+        if name == "island_layer_grad_rms_series":
+            block[name] = [[0.1]] * steps
+        elif name in (
+            "loss_status_series",
+            "step_abort_reason_series",
+            "grad_observation_reason_series",
+            "lr_source_series",
+        ):
+            block[name] = [""] * steps
+        else:
+            block[name] = [0.1] * steps
+    block["loss_status_series"] = ["measured"] * steps
+    return block

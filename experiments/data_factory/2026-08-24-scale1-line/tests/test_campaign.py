@@ -70,7 +70,12 @@ class _StubRunner:
     def probe(self, *, candidate_id, spec, horizon, crn_seed, tokens_per_step):
         self.calls.append((candidate_id, int(horizon)))
         index = int(candidate_id.split("_")[-1])
-        steps = 12  # short series; the ladder is what is under test
+        # Short series; the ladder is what is under test. `steps_requested`
+        # follows it rather than the horizon: the contract refuses a probe
+        # that reports COMPLETED with fewer steps than it was asked for, and
+        # a stub claiming 1000 requested against 12 recorded would be exactly
+        # that -- a truncated run wearing a completed label.
+        steps = 12
         base = [3.0] * steps
 
         if candidate_id in self.broken:
@@ -91,19 +96,14 @@ class _StubRunner:
         drop = 0.5 - 0.01 * index
         grown = [3.0 - drop] * steps
         spike = 5.0 if candidate_id in self.quarantined else 0.0
-        series = StepSeries(
+        series = _aligned_series(
             loss=[value + spike if i == 1 else value for i, value in enumerate(grown)],
-            learning_rate=[1e-4] * steps,
-            island_grad_rms=[0.1] * steps,
-            island_layer_grad_rms=[[0.1]] * steps,
-            gate_value=[1e-4] * steps,
-            optimizer_relative_distance=[0.01] * steps,
-            step_seconds=[0.01] * steps,
+            steps=steps,
         )
         return ProbeResult(
             candidate_id=candidate_id,
             horizon=int(horizon),
-            steps_requested=int(horizon),
+            steps_requested=steps,
             probe_status=ProbeStatus.COMPLETED,
             base_loss_series=base,
             series=series,
@@ -178,9 +178,7 @@ def _capability_reading(horizon):
 
 
 def _representation_reading(horizon):
-    block = measure_representation(
-        [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
-    ).as_row_block()
+    block = measure_representation(*_activation_sample()).as_row_block()
     block["captures"] = _captures(horizon)
     return block
 
@@ -199,14 +197,14 @@ def _captures(horizon):
             "input": {
                 "digest": f"in{step:029d}",
                 "schema_id": "representation/activation_input",
-                "shape": [4, 2],
+                "shape": [256, 2],
                 "dtype": "float32_base64",
                 "byte_length": 64,
             },
             "output": {
                 "digest": f"out{step:028d}",
                 "schema_id": "representation/activation_output",
-                "shape": [4, 2],
+                "shape": [256, 2],
                 "dtype": "float32_base64",
                 "byte_length": 64,
             },
@@ -601,7 +599,12 @@ def test_the_extreme_horizon_stage_writes_rows_at_three_thousand_steps(tmp_path)
         assert selection["probability_origin"] == "frozen_stratum_design"
         # A frozen stratum IS a draw, so it carries a number.
         assert selection["inclusion_probability"] is not None
-        assert row["probe"]["steps_requested"] == 3000
+        # `N` is the horizon the stage ran at. `steps_requested` is what the
+        # STUB asked for and follows its own short series -- the contract now
+        # refuses a probe reporting COMPLETED with fewer steps than requested,
+        # so a stub claiming 3000 against 12 recorded would be the truncated
+        # run this test is not about.
+        assert row["N"] == 3000
 
 
 def test_no_extreme_horizon_rows_outside_the_designated_event(tmp_path):
@@ -1058,3 +1061,52 @@ def _opened_events(tmp_path):
         for row in Ledger(tmp_path / "event_log.jsonl").read_all()
         if row.get("phase") == "opened"
     ]
+
+
+def _activation_sample():
+    """A sample at the PRE-REGISTERED geometry.
+
+    256 rows and not two: the contract checks the geometry now, because
+    effective rank over a dim-wide output is capped at the row count and a
+    short sample reports a bound as though it were a measurement. A fixture
+    that claimed `measured` at 2 rows would be asserting the sample may
+    shrink.
+    """
+    block_input = [[float(i % 7), float(i % 5)] for i in range(256)]
+    block_output = [[v * 0.9 + 0.1 for v in row] for row in block_input]
+    return block_input, block_output
+
+
+def _aligned_series(*, loss, steps):
+    """A stub series with EVERY series populated, not seven of twenty-three.
+
+    The row contract checks all of them against each other now. A stub that
+    filled only the series a test happens to read would be a stub asserting
+    that the rest may be empty on a completed probe -- which is exactly the
+    hollow row the contract exists to refuse.
+    """
+    return StepSeries(
+        loss=list(loss),
+        learning_rate=[1e-4] * steps,
+        island_grad_rms=[0.1] * steps,
+        island_layer_grad_rms=[[0.1]] * steps,
+        gate_value=[1e-4] * steps,
+        optimizer_relative_distance=[0.01] * steps,
+        step_seconds=[0.01] * steps,
+        loss_status=["measured"] * steps,
+        step_abort_reason=[""] * steps,
+        window_tokens=[32_768.0] * steps,
+        grad_pre_clip_norm=[0.4] * steps,
+        grad_clipped=[0.0] * steps,
+        grad_finite=[1.0] * steps,
+        grad_observation_reason=[""] * steps,
+        gate_pre_projection=[1e-4] * steps,
+        observer_seconds=[0.001] * steps,
+        lr_source=["optimizer"] * steps,
+        island_weight_norm=[1.0] * steps,
+        island_distance_from_init=[0.01] * steps,
+        island_update_norm=[0.001] * steps,
+        update_to_weight_ratio=[0.001] * steps,
+        grad_to_weight_ratio=[0.4] * steps,
+        allocated_bytes=[1.0e9] * steps,
+    )

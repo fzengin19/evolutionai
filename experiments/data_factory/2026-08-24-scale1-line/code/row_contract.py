@@ -22,7 +22,7 @@ from __future__ import annotations
 from enum import Enum, IntEnum
 from typing import Any
 
-from .capture_schedule import capture_steps
+from .capture_schedule import ACTIVATION_SAMPLE_ROWS, capture_steps
 from .lanes import Lane, ProbabilityOrigin, probability_is_wellformed
 
 #: The shared wire format the offline analysis tooling reads.
@@ -400,7 +400,7 @@ def validate_row(row: dict[str, Any]) -> tuple[bool, str]:
     if not ok:
         return False, why
 
-    ok, why = _validate_probe(row.get("probe"))
+    ok, why = _validate_probe(row.get("probe"), horizon=int(horizon))
     if not ok:
         return False, why
 
@@ -526,35 +526,110 @@ def _validate_health(row: dict[str, Any]) -> tuple[bool, str]:
     return True, ""
 
 
-def _validate_probe(probe: Any) -> tuple[bool, str]:
-    """A probed row must carry its per-step series, step-aligned.
+#: Every step-aligned series a probed row carries. The contract owns this
+#: list, and `test_step_series` asserts it matches what `StepSeries` actually
+#: emits -- two independent statements of one fact, so a series added to the
+#: collector and forgotten here fails a test instead of quietly escaping the
+#: alignment check.
+STEP_ALIGNED_SERIES: tuple[str, ...] = (
+    "crn_grown_loss_series",
+    "island_layer_grad_rms_series",
+    "island_grad_rms_series",
+    "gate_value_series",
+    "xz_rel_dist_series",
+    "lr_series",
+    "step_time_series",
+    "loss_status_series",
+    "step_abort_reason_series",
+    "window_tokens_series",
+    "grad_pre_clip_norm_series",
+    "grad_clipped_series",
+    "grad_finite_series",
+    "grad_observation_reason_series",
+    "gate_pre_projection_series",
+    "observer_seconds_series",
+    "lr_source_series",
+    "island_weight_norm_series",
+    "island_distance_from_init_series",
+    "island_update_norm_series",
+    "update_to_weight_ratio_series",
+    "grad_to_weight_ratio_series",
+    "allocated_bytes_series",
+)
+
+
+def _validate_probe(probe: Any, *, horizon: int) -> tuple[bool, str]:
+    """A probed row must carry its per-step series, all of them, step-aligned.
+
+    Three things this used to let through, and section 9.5 names all three:
+
+    * `probe is None` returned valid. A row at a real horizon with no probe
+      block at all is not a degraded measurement, it is a row about a probe
+      that left no trace. Only a PROPOSAL row legitimately has none.
+    * a null `crn_grown_loss_series` returned valid EARLY, before any other
+      series was looked at -- so the one row shape most likely to be hollow
+      was the one shape that skipped every check.
+    * only the layer-gradient series was length-checked. Twenty-two others
+      could be any length, or missing, and the row still validated. Section
+      9.5 says every step-aligned series is checked against every other AND
+      against `steps_requested`.
 
     `probe_status` and `steps_requested` are both required because they answer
     different questions: what the probe was ASKED to do, and what it did. A
     reader that has only one of them cannot tell a completed short probe from
     a truncated long one.
     """
-    if probe is None:
+    if int(horizon) == Horizon.PROPOSAL:
         return True, ""
     if not isinstance(probe, dict):
-        return False, "probe must be a dict when present"
+        return False, (
+            "probe is required on every row at a real horizon; a row whose "
+            "probe left no block is a row about a probe that left no trace"
+        )
     for key in ("probe_status", "steps_requested"):
         if key not in probe:
             return False, f"probe.{key} is required"
-    loss_series = probe.get("crn_grown_loss_series")
-    if loss_series is None:
-        return True, ""
-    if not isinstance(loss_series, list):
-        return False, "probe.crn_grown_loss_series must be a list when present"
-    layer_series = probe.get("island_layer_grad_rms_series")
-    if not isinstance(layer_series, list):
+
+    lengths: dict[str, int] = {}
+    for name in STEP_ALIGNED_SERIES:
+        series = probe.get(name)
+        if not isinstance(series, list):
+            return False, (
+                f"probe.{name} is required on a probed row and must be a list; "
+                "a missing series cannot be told from an unmeasured one"
+            )
+        lengths[name] = len(series)
+
+    distinct = set(lengths.values())
+    if len(distinct) != 1:
+        ragged = {name: n for name, n in lengths.items() if n != lengths[STEP_ALIGNED_SERIES[0]]}
         return False, (
-            "probe.island_layer_grad_rms_series is required for a probed row"
+            "probe series are not step-aligned: "
+            f"{STEP_ALIGNED_SERIES[0]} has {lengths[STEP_ALIGNED_SERIES[0]]} "
+            f"entries and {ragged} disagree. An offline reader joining step 40 "
+            "of one series to step 39 of another produces features that are "
+            "plausible and wrong"
         )
-    if len(layer_series) != len(loss_series):
+
+    steps = distinct.pop()
+    if probe.get("probe_status") != COMPLETED_PROBE_STATUS:
+        return True, ""
+    try:
+        requested = int(probe["steps_requested"])
+    except (TypeError, ValueError):
+        return False, "probe.steps_requested must be an integer"
+    if steps != requested:
         return False, (
-            "probe.island_layer_grad_rms_series must be step-aligned with "
-            f"crn_grown_loss_series ({len(layer_series)} vs {len(loss_series)})"
+            f"the probe reports completed with {steps} recorded steps against "
+            f"{requested} requested; a completed probe carries every step it "
+            "was asked for, and a shorter one is a truncated run wearing a "
+            "completed label"
+        )
+    if steps == 0:
+        return False, (
+            "the probe reports completed with no steps at all; that is a "
+            "hollow row with a green status, which is this line's own "
+            "recurring defect"
         )
     return True, ""
 
@@ -710,6 +785,21 @@ def _validate_growth_moment(block: Any) -> tuple[bool, str]:
                 f"growth_moment.{name} is not_measurable with no reason; an "
                 "absent measurement that does not say why cannot be told from "
                 "one nobody attempted"
+            )
+        # The two stored sections must reference bytes when they claim to be
+        # measured. This is the capture-point rule of section 6.3, which was
+        # closed there and reopened one section over: `measured` with no
+        # digest is a section claiming a payload that is not in the store,
+        # invisible until someone tries to read it.
+        if (
+            status is MeasurementStatus.MEASURED
+            and name in ("segment_history", "optimizer_moments")
+            and not section.get("digest")
+        ):
+            return False, (
+                f"growth_moment.{name} is measured but references no stored "
+                "bytes; a section that claims a payload the store does not "
+                "hold fails only when someone finally reads it"
             )
     return True, ""
 
@@ -867,6 +957,16 @@ def _validate_representation(
             "not_scheduled"
         )
     if status is MeasurementStatus.NOT_MEASURABLE:
+        # The captures list is checked HERE too, not only on the measured
+        # branch. A writer that omitted the key entirely would otherwise sail
+        # through the branch that carries no reading -- which is the branch a
+        # broken capture path actually takes.
+        if not isinstance(representation.get("captures"), list):
+            return False, (
+                "representation.captures must be a list even when the family "
+                "is not measurable; an absent key and an empty schedule are "
+                "different findings"
+            )
         return _validate_not_measurable(
             representation, "representation", probe_completed=probe_completed
         )
@@ -887,6 +987,13 @@ def _validate_representation(
                 "a zero there means the activation sample was empty and the "
                 "three quantities describe nothing"
             )
+    if representation["sample_size"] != ACTIVATION_SAMPLE_ROWS:
+        return False, (
+            f"representation.sample_size is {representation['sample_size']}, "
+            f"not the pre-registered {ACTIVATION_SAMPLE_ROWS}; effective rank "
+            "over a dim-wide output is capped at the row count, so a shorter "
+            "sample reports a bound as though it were a measurement"
+        )
     return True, ""
 
 
@@ -931,6 +1038,18 @@ def _validate_captures(
                     return False, (
                         f"representation.captures[{index}].{side} must reference "
                         "stored bytes when the point is measured"
+                    )
+                shape = point[side].get("shape")
+                if (
+                    not isinstance(shape, list)
+                    or not shape
+                    or int(shape[0]) != ACTIVATION_SAMPLE_ROWS
+                ):
+                    return False, (
+                        f"representation.captures[{index}].{side} has shape "
+                        f"{shape!r}; the pre-registered geometry is "
+                        f"{ACTIVATION_SAMPLE_ROWS} rows, and a schedule that "
+                        "may not shrink is worth nothing if the SAMPLE may"
                     )
         elif status is MeasurementStatus.NOT_MEASURABLE:
             if not str(point.get("reason", "")).strip():

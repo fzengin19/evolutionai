@@ -21,6 +21,22 @@ could be passed that would let it behave differently for one candidate.
 from __future__ import annotations
 
 
+#: How many token positions one activation sample carries (protocol section
+#: 6.3, pre-registration section 9.6).
+#:
+#: 256 and not a smaller number, for a reason the row contract can check: the
+#: effective rank of a `dim`-wide output is capped at the number of rows in
+#: the sample. At scale_1 `dim` is 192, so a 128-row sample would report a
+#: BOUND as though it were a measurement -- a number that looks like a
+#: reading, is produced by a working sampler, and is wrong.
+#:
+#: It lives beside the schedule rather than in the sampler because a geometry
+#: that lives only where the sample is taken can shrink after the data is
+#: seen, and a shrunk sample does not look like tampering. `preregistration`
+#: re-exports it; the definition is here and there is only one.
+ACTIVATION_SAMPLE_ROWS = 256
+
+
 def capture_steps(horizon: int) -> tuple[int, ...]:
     """The capture points for a probe of `horizon` steps, ascending, unique.
 
@@ -45,4 +61,4 @@ def capture_steps(horizon: int) -> tuple[int, ...]:
     return tuple(sorted(points))
 
 
-__all__ = ["capture_steps"]
+__all__ = ["capture_steps", "ACTIVATION_SAMPLE_ROWS"]

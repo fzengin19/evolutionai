@@ -337,6 +337,7 @@ def test_an_anchor_block_passes_the_row_contract():
         ),
         # N50 schedules no capability sets; the representation family runs
         # wherever a candidate is docked, which includes the screen.
+        "probe": _probe_block(50),
         "capability": unscheduled_capability_observation(50),
         "representation": _measured_representation(50),
         "growth_moment": _growth_moment(),
@@ -626,10 +627,7 @@ def _contract_row(horizon=125, **overrides):
             horizon=horizon,
             base_checkpoint_sha256="aaa",
         ),
-        "probe": {
-            "probe_status": "completed",
-            "steps_requested": horizon,
-        },
+        "probe": _probe_block(horizon),
         "hard_broken": False,
         "quarantined": False,
         "objective_broken": False,
@@ -654,14 +652,14 @@ def _captures(horizon):
             "input": {
                 "digest": f"in{step:029d}",
                 "schema_id": "representation/activation_input",
-                "shape": [2, 2],
+                "shape": [256, 2],
                 "dtype": "float32_base64",
                 "byte_length": 32,
             },
             "output": {
                 "digest": f"out{step:028d}",
                 "schema_id": "representation/activation_output",
-                "shape": [2, 2],
+                "shape": [256, 2],
                 "dtype": "float32_base64",
                 "byte_length": 32,
             },
@@ -671,9 +669,7 @@ def _captures(horizon):
 
 
 def _measured_representation(horizon):
-    block = measure_representation(
-        [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
-    ).as_row_block()
+    block = measure_representation(*_activation_sample()).as_row_block()
     block["captures"] = _captures(horizon)
     return block
 
@@ -723,7 +719,7 @@ def test_a_completed_probe_may_not_claim_a_family_was_unmeasurable():
 
 def test_an_unmeasurable_family_must_carry_a_reason():
     row = _contract_row(
-        probe={"probe_status": "construct_failed", "steps_requested": 125},
+        probe=_unbuilt_probe_block(125),
         capability=unmeasurable_capability_observation(""),
     )
     ok, why = validate_row(row)
@@ -774,11 +770,17 @@ def test_an_unbuildable_candidate_still_carries_its_analytic_cost():
     finding this line is here to record."""
     row = _contract_row(
         horizon=50,
-        probe={"probe_status": "construct_failed", "steps_requested": 50},
         capability=unscheduled_capability_observation(50),
-        representation=unmeasurable_representation_observation(
-            "the candidate did not construct"
-        ),
+        representation={
+            **unmeasurable_representation_observation(
+                "the candidate did not construct"
+            ),
+            # Present and empty. No dock, so no pictures -- but the key exists,
+            # because an absent key and an empty schedule are different
+            # findings and only one of them means the capture path is broken.
+            "captures": [],
+        },
+        probe=_unbuilt_probe_block(),
         cost=as_cost_block(
             memory_trace=_memory_trace(docked=False),
             analytic=build_cost_model(
@@ -1108,3 +1110,58 @@ def _growth_moment():
     from scale1_line.growth_moment import unobserved_growth_moment
 
     return unobserved_growth_moment("this fixture records no admission rule")
+
+
+def _activation_sample():
+    """A sample at the PRE-REGISTERED geometry.
+
+    256 rows and not two: the contract checks the geometry now, because
+    effective rank over a dim-wide output is capped at the row count and a
+    short sample reports a bound as though it were a measurement. A fixture
+    that claimed `measured` at 2 rows would be asserting the sample may
+    shrink.
+    """
+    block_input = [[float(i % 7), float(i % 5)] for i in range(256)]
+    block_output = [[v * 0.9 + 0.1 for v in row] for row in block_input]
+    return block_input, block_output
+
+
+def _probe_block(horizon, steps=None):
+    """A probed row's series, ALL of them, step-aligned.
+
+    The contract checks every step-aligned series against every other and
+    against `steps_requested`. A fixture carrying two of them would be a
+    fixture asserting the other twenty-one may be absent on a completed
+    probe, which is the hollow row the contract exists to refuse.
+    """
+    from scale1_line.row_contract import STEP_ALIGNED_SERIES
+
+    n = int(horizon) if steps is None else int(steps)
+    block = {"probe_status": "completed", "steps_requested": n}
+    for name in STEP_ALIGNED_SERIES:
+        if name == "island_layer_grad_rms_series":
+            block[name] = [[0.1]] * n
+        elif name in ("loss_status_series", "step_abort_reason_series",
+                      "grad_observation_reason_series", "lr_source_series"):
+            block[name] = [""] * n
+        else:
+            block[name] = [0.1] * n
+    block["loss_status_series"] = ["measured"] * n
+    return block
+
+
+def _unbuilt_probe_block(horizon=50):
+    """What a candidate that never constructed leaves behind.
+
+    Present, with every series EMPTY and a status that is not `completed`.
+    The block is required at a real horizon -- a row whose probe left no block
+    is a row about a probe that left no trace -- but its series are empty
+    because there was nothing to record, and the contract's length rule only
+    binds a probe that claims to have completed.
+    """
+    from scale1_line.row_contract import STEP_ALIGNED_SERIES
+
+    block = {"probe_status": "construct_failed", "steps_requested": int(horizon)}
+    for name in STEP_ALIGNED_SERIES:
+        block[name] = []
+    return block

@@ -16,6 +16,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .lanes import Lane
+from .capture_schedule import ACTIVATION_SAMPLE_ROWS as _ACTIVATION_SAMPLE_ROWS
 from .row_contract import Horizon
 
 PREREGISTRATION_ID = "scale1_line_prereg_a"
@@ -264,3 +265,11 @@ EXCESS_MULTIPLE = 3.0
 #: The raw `max_loss_spike` is recorded on every row regardless (H6), so this
 #: threshold can be re-examined in analysis without re-collecting anything.
 SPIKE_BOUND = 0.50
+
+
+#: Re-exported from `capture_schedule`, which owns the section 9.6 schedule
+#: and therefore its geometry. Named here too because this module is the
+#: pre-registration's surface: a constant that governs what is collected must
+#: be findable where the constants are read, and it must have exactly ONE
+#: definition -- two would be two numbers that can drift.
+ACTIVATION_SAMPLE_ROWS = _ACTIVATION_SAMPLE_ROWS
