@@ -245,6 +245,16 @@ class TrainLoopImpl(TrainLoop):
                 self.grad_guard.attach(self.net)
             except _GUARD_CONTRACT_ERRORS as exc:
                 _warn(f"grad_guard.attach failed ({exc!r}); continuing without guard hook")
+        #: What the last effective step actually did. Rebuilt from scratch on
+        #: every step, so a path that measures nothing leaves nothing behind.
+        #: Observation only -- nothing in this loop reads it to decide.
+        self._last_step_observation: dict[str, float | str] = {}
+        #: Optional callable invoked immediately BEFORE learnable gates are
+        #: projected back into range, so an observer can see what the
+        #: optimizer wanted before the projection hid it. Left unset in
+        #: production: no observer, no call, no host sync, and the window's
+        #: single-sync budget is untouched.
+        self.pre_projection_observer: Callable[[int], None] | None = None
         self._rng = np.random.default_rng(0)
         # Global-step offset for schedule queries (plan F0-3): the
         # periodic-checkpoint driver splits one logical run into
@@ -405,6 +415,12 @@ class TrainLoopImpl(TrainLoop):
         ``finite_flag.item()`` to decide whether to commit or discard
         the window.
         """
+        # Cleared FIRST. Every exit below records what happened, so a reader
+        # can tell a discarded step from a genuine zero loss -- which is the
+        # whole reason this dict exists. Before it, all four abort paths
+        # returned a bare ``0.0`` and a poisoned candidate was indistinguishable
+        # from a perfect one.
+        self._last_step_observation = {}
         self.optimizer.zero_grad(set_to_none=True)
         # Schedule-free swap: call optimizer hooks if present. Non-sf
         # optimizers (AdamW, Normuon) lack these methods -- the duck-typed
@@ -445,6 +461,10 @@ class TrainLoopImpl(TrainLoop):
             )
             finite_flags.append(finite_flag)
         if not finite_flags or weighted_loss_sum_t is None or total_tokens_t is None:
+            self._last_step_observation = {
+                "step_committed": 0.0,
+                "step_abort_reason": "no micro-batch was produced",
+            }
             self.optimizer.zero_grad(set_to_none=True)
             _restore_train_point()
             return 0.0
@@ -457,10 +477,21 @@ class TrainLoopImpl(TrainLoop):
             [window_finite, weighted_loss_sum_t, total_tokens_t]
         ).tolist()
         if total_tokens <= 0:
+            self._last_step_observation = {
+                "step_committed": 0.0,
+                "window_tokens": float(total_tokens),
+                "step_abort_reason": "the window carried no target tokens",
+            }
             self.optimizer.zero_grad(set_to_none=True)
             _restore_train_point()
             return 0.0
         if window_flag == 0.0:
+            self._last_step_observation = {
+                "step_committed": 0.0,
+                "window_tokens": float(total_tokens),
+                "window_loss_finite": 0.0,
+                "step_abort_reason": "the window loss was non-finite",
+            }
             self.optimizer.zero_grad(set_to_none=True)
             _warn(
                 f"non-finite loss detected at step {step_idx}; discarding effective step"
@@ -481,15 +512,26 @@ class TrainLoopImpl(TrainLoop):
                     g.div_(total_tokens)
         clip_method = getattr(self.grad_guard, "clip", None)
         clip_return: float = 0.0
+        # Two of the three branches below never reach the guard at all, so the
+        # guard's observation would be from an EARLIER step. Each records its
+        # own absence instead: a missing measurement is a fact, a stale one is
+        # a lie that reads like a fact.
         if callable(clip_method):
             try:
                 clip_return = float(clip_method(params, self.max_norm))
+                self._record_clip_observation()
             except _GUARD_CONTRACT_ERRORS as exc:
                 _warn(f"grad_guard.clip failed ({exc!r}); falling back to torch utility")
                 torch.nn.utils.clip_grad_norm_(params, self.max_norm)
                 clip_return = 0.0
+                self._last_step_observation["grad_observation_reason"] = (
+                    "the guard raised; the fallback clip does not measure"
+                )
         else:
             torch.nn.utils.clip_grad_norm_(params, self.max_norm)
+            self._last_step_observation["grad_observation_reason"] = (
+                "no guard exposes clip; the fallback clip does not measure"
+            )
         # Plan §A poisoned-window hard gate: ``NaNGuardImpl.clip`` returns
         # a negative sentinel (``-1.0``) when the accumulated grad is
         # non-finite. We must NOT call ``optimizer.step()`` in that case --
@@ -497,6 +539,14 @@ class TrainLoopImpl(TrainLoop):
         # which silently drifted the param schedule and broke the
         # "optimizer.step count == effective steps" invariant.
         if clip_return < 0.0:
+            self._last_step_observation.update(
+                {
+                    "step_committed": 0.0,
+                    "window_tokens": float(total_tokens),
+                    "window_loss_finite": 1.0,
+                    "step_abort_reason": "the accumulated gradient was non-finite",
+                }
+            )
             self.optimizer.zero_grad(set_to_none=True)
             _warn(
                 f"non-finite gradient detected at step {step_idx}; "
@@ -504,15 +554,66 @@ class TrainLoopImpl(TrainLoop):
             )
             _restore_train_point()
             return 0.0
+        self._last_step_observation.update(
+            {
+                "step_committed": 1.0,
+                "window_tokens": float(total_tokens),
+                "window_loss_finite": 1.0,
+            }
+        )
         self.optimizer.step()
         # Schedule-free swap: restore p.data from Y back to X after
         # ``step()`` (same helper the discard paths use -- symmetric with the
         # ``eval_point`` hook above; a no-op for non-sf optimizers).
         _restore_train_point()
+        # E4: the last moment the gate still holds what the optimizer pushed it
+        # to. ``project_learnable_gates_`` clamps it back into range on the very
+        # next line, and every later reader -- the progress hook included --
+        # sees only the clamped value, so a block straining against its own
+        # admission boundary is invisible after this point. The observer knows
+        # how to find gates; this loop only knows when to ask, which keeps
+        # model internals out of the step loop.
+        if self.pre_projection_observer is not None:
+            try:
+                self.pre_projection_observer(step_idx)
+            except _CALLBACK_ERRORS as exc:
+                _warn(f"pre_projection_observer raised ({exc!r}); ignoring")
         project_gates = getattr(self.net, "project_learnable_gates_", None)
         if callable(project_gates):
             project_gates(self.optimizer)
         return weighted_loss_sum / float(total_tokens)
+
+    def _record_clip_observation(self) -> None:
+        """Copy the guard's last measurement into this step's observation.
+
+        Duck-typed rather than isinstance-checked: a guard that exposes no
+        observation is not an error, it is a guard that does not measure, and
+        that is recorded as such.
+        """
+        observation = getattr(self.grad_guard, "last_clip_observation", None)
+        if observation is None:
+            self._last_step_observation["grad_observation_reason"] = (
+                "the guard exposes no observation"
+            )
+            return
+        if not getattr(observation, "measured", False):
+            self._last_step_observation["grad_observation_reason"] = str(
+                getattr(observation, "reason", "") or "the guard measured nothing"
+            )
+            return
+        norm = getattr(observation, "pre_clip_norm", None)
+        if norm is not None:
+            self._last_step_observation["grad_pre_clip_norm"] = float(norm)
+        else:
+            self._last_step_observation["grad_observation_reason"] = (
+                "the accumulated norm was itself non-finite"
+            )
+        clipped = getattr(observation, "clipped", None)
+        if clipped is not None:
+            self._last_step_observation["grad_clipped"] = 1.0 if clipped else 0.0
+        finite = getattr(observation, "finite", None)
+        if finite is not None:
+            self._last_step_observation["grad_finite"] = 1.0 if finite else 0.0
 
     def _observe_step_telemetry(self, step_idx: int) -> None:
         """Feed the latest profiler sample into the watchdog and emit a warning.
@@ -674,7 +775,15 @@ class TrainLoopImpl(TrainLoop):
             # measured step (a non-measured step recorded no fresh sample).
             if measure:
                 self._observe_step_telemetry(actual_steps + 1)
+            step_observation: dict[str, float | str] = dict(
+                self._last_step_observation
+            )
             if not math.isfinite(loss_value):
+                # The substitution stays -- callers downstream depend on a
+                # finite curve -- but it stops being SILENT. Without this flag
+                # a substituted zero and a real zero are the same byte, and
+                # the whole point of the exception is that they must not be.
+                step_observation["reported_loss_nonfinite"] = 1.0
                 loss_value = 0.0
             loss_curve.append(loss_value)
             actual_steps += 1
@@ -706,7 +815,7 @@ class TrainLoopImpl(TrainLoop):
                             loss=loss_value,
                             val_loss=None,
                             lr=step_lr,
-                            extras={},
+                            extras=step_observation,
                         )
                     )
                 except _CALLBACK_ERRORS as exc:

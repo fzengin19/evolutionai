@@ -24,6 +24,7 @@ from torch import Tensor
 from torch.nn import Module
 
 from evolutionai.core.interfaces.grad_guard import GradGuard
+from evolutionai.core.types.progress import ClipObservation
 
 
 # Sentinel returned by ``NaNGuardImpl.clip`` when the accumulated
@@ -51,6 +52,10 @@ class NaNGuardImpl(GradGuard):
 
     def __init__(self) -> None:
         self._attached: set[int] = set()
+        #: What the most recent ``clip`` call saw. ``None`` before the first
+        #: call. Never read by this class; the train loop forwards it to
+        #: whoever is observing the run.
+        self.last_clip_observation: ClipObservation | None = None
 
     def attach(self, module: Module) -> None:
         """Mark a module as guarded (no-op; ``clip`` is the real shield).
@@ -65,11 +70,19 @@ class NaNGuardImpl(GradGuard):
         return not bool(torch.isfinite(x).all().item())
 
     def clip(self, params: Iterable[Tensor], max_norm: float) -> float:
+        # Cleared FIRST, on every call. A path that measures nothing must
+        # leave nothing behind: the alternative is that a caller reads the
+        # PREVIOUS step's norm and records it as this step's measurement,
+        # which is a stale number wearing the costume of a fresh one.
+        self.last_clip_observation = None
         params_list: list[Tensor] = []
         for p in params:
             if p.grad is not None:
                 params_list.append(p)
         if not params_list:
+            self.last_clip_observation = ClipObservation.unmeasured(
+                "no parameter carried a gradient"
+            )
             return 0.0
 
         # Accumulate everything on-device so a clean call performs a
@@ -101,6 +114,14 @@ class NaNGuardImpl(GradGuard):
         ok_val, total_norm = torch.stack([ok.to(torch.float32), total_norm_t]).tolist()
 
         if ok_val < 0.5 or not math.isfinite(total_norm):
+            self.last_clip_observation = ClipObservation.taken(
+                # The accumulated norm is itself non-finite here often enough
+                # that storing it would put a NaN in the dataset; the finite
+                # flag carries the finding instead.
+                pre_clip_norm=total_norm if math.isfinite(total_norm) else None,
+                clipped=False,
+                finite=False,
+            )
             for p in params_list:
                 if p.grad is not None:
                     p.grad.zero_()
@@ -108,7 +129,20 @@ class NaNGuardImpl(GradGuard):
 
         max_norm_f = float(max_norm)
         if total_norm <= max_norm_f:
+            self.last_clip_observation = ClipObservation.taken(
+                pre_clip_norm=total_norm,
+                clipped=False,
+                finite=True,
+            )
             return total_norm
+        # The TRUE norm, recorded before the scaling that destroys it. The
+        # return value below is ``max_norm_f`` and always was; that is the
+        # contract the loop depends on and it is not being changed.
+        self.last_clip_observation = ClipObservation.taken(
+            pre_clip_norm=total_norm,
+            clipped=True,
+            finite=True,
+        )
         scale = max_norm_f / (total_norm + 1e-6)
         for p in params_list:
             if p.grad is not None:
