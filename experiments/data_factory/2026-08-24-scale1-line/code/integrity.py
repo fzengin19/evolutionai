@@ -149,6 +149,16 @@ def _validate_candidate_row(row: Mapping[str, Any], report: IntegrityReport) -> 
         report.problem(f"row for {candidate_id}: {why}")
         return
 
+    # A probe that does not give the memory back corrupts every event after
+    # it, slowly: the next candidate starts higher and looks more expensive
+    # than it is. A flag rather than a halt -- halts are pre-registered, and a
+    # threshold invented here would be a constant living in code.
+    trace = (row.get("cost") or {}).get("memory_trace") or {}
+    if trace.get("leaked"):
+        leaks = dict(report.flags.get("memory_leaks", {}))
+        leaks[str(candidate_id)] = int(trace.get("leak_bytes") or 0)
+        report.flag("memory_leaks", leaks)
+
     selection = row["selection_context"]
     try:
         lane = Lane(selection["lane"])

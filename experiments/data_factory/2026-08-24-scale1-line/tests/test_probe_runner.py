@@ -123,6 +123,7 @@ class Harness:
         self.fingerprint = "base_aaa"
         self.sampled_batches: list[object] = []
         self.store = _fresh_store()
+        self.memory_reads = 0
 
     def capture(self):
         self.calls.append("capture")
@@ -182,7 +183,12 @@ class Harness:
 
     def read_memory(self):
         self.calls.append("read_memory")
+        # A distinct, increasing reading per call, so a test can tell the four
+        # section 6.4 moments apart by their VALUES. A constant would let a
+        # reordered trace pass.
+        self.memory_reads += 1
         return {
+            "allocated_bytes": 1_000_000 * self.memory_reads,
             "peak_reserved_bytes": 6_000_000_000,
             "parameter_bytes": 400_000_000,
             "optimizer_state_bytes": 800_000_000,
@@ -229,7 +235,12 @@ def test_a_completed_probe_carries_both_arms_and_its_series():
 def test_the_base_is_restored_after_every_probe():
     harness = Harness()
     _probe(harness.runner())
-    assert harness.calls[-1] == "restore"
+    # The last call that TOUCHES THE BASE. The section 6.4 trace reads memory
+    # after the restore -- deliberately, since only then does the difference
+    # from `before_dock` mean "what this probe failed to give back" -- and
+    # that read changes nothing.
+    touching = [call for call in harness.calls if call != "read_memory"]
+    assert touching[-1] == "restore"
     assert len(harness.restored) == 1
 
 
@@ -271,7 +282,12 @@ def test_an_unbuildable_candidate_is_data_not_an_error():
     assert result.probe_status == ProbeStatus.CONSTRUCT_FAILED
     assert result.constructed is False
     assert "cannot be built" in result.detail
-    assert harness.calls[-1] == "restore"
+    # The last call that TOUCHES THE BASE. The section 6.4 trace reads memory
+    # after the restore -- deliberately, since only then does the difference
+    # from `before_dock` mean "what this probe failed to give back" -- and
+    # that read changes nothing.
+    touching = [call for call in harness.calls if call != "read_memory"]
+    assert touching[-1] == "restore"
 
 
 def test_a_short_probe_is_marked_failed_rather_than_passed_off_as_complete():
@@ -747,3 +763,73 @@ def test_a_family_whose_every_capture_failed_still_takes_its_own_reading():
         point["status"] == MeasurementStatus.NOT_MEASURABLE.value
         for point in result.representation["captures"]
     )
+
+
+# --- L10: the memory trace -------------------------------------------------
+
+
+def test_the_trace_visits_the_four_moments_in_the_order_that_defines_them():
+    """`before_dock` after the dock would turn "the cost of holding this
+    candidate" into its negative, and every row would still validate."""
+    from scale1_line.cost_model import MEMORY_TRACE_POINTS
+
+    harness = Harness()
+    result = _probe(harness.runner(), horizon=50)
+    points = result.memory_trace["points"]
+
+    assert tuple(p["point"] for p in points) == MEMORY_TRACE_POINTS
+    readings = [p["allocated_bytes"] for p in points]
+    assert readings == sorted(readings), (
+        "the readings are out of order, so the trace was not taken at the "
+        "moments it names"
+    )
+
+
+def test_the_baseline_is_read_after_the_snapshot_so_the_candidate_is_not_billed_for_it():
+    """The snapshot's own copies belong to the instrument, not to the
+    candidate -- the same rule section 6.3 applies to step time."""
+    harness = Harness()
+    _probe(harness.runner(), horizon=50)
+    assert harness.calls.index("capture") < harness.calls.index("read_memory")
+
+
+def test_the_last_point_is_read_after_the_base_is_back():
+    """Only after the restore does the difference from `before_dock` mean
+    "what this probe failed to give back"."""
+    harness = Harness()
+    _probe(harness.runner(), horizon=50)
+    assert harness.calls[-1] == "read_memory"
+    assert harness.calls.index("restore") < len(harness.calls) - 1
+
+
+def test_an_unbuildable_candidate_still_carries_the_two_points_that_bracket_it():
+    """A dock that raised partway can still have left bytes behind, and that
+    leak would otherwise be filed under a candidate the row records as a
+    harmless failure."""
+    harness = Harness(dock_raises=True)
+    result = _probe(harness.runner(), horizon=50)
+    points = {p["point"]: p for p in result.memory_trace["points"]}
+
+    assert points["before_dock"]["status"] == MeasurementStatus.MEASURED.value
+    assert points["after_restore"]["status"] == MeasurementStatus.MEASURED.value
+    for name in ("after_dock", "peak"):
+        assert points[name]["status"] == MeasurementStatus.NOT_MEASURABLE.value
+        assert points[name]["reason"]
+
+
+def test_the_per_step_memory_series_is_absent_as_non_finite_not_as_zero():
+    """A zero there would read as a probe that used no memory, which is not a
+    thing that happens."""
+    import math
+
+    harness = Harness()
+    result = _probe(harness.runner(), horizon=50)
+    assert len(result.series.allocated_bytes) == 50
+    assert all(math.isnan(value) for value in result.series.allocated_bytes)
+
+    harness = Harness()
+    counter = iter(range(1, 1_000))
+    result = _probe(
+        harness.runner(read_allocated_bytes=lambda: float(next(counter))), horizon=50
+    )
+    assert result.series.allocated_bytes[:3] == [1.0, 2.0, 3.0]

@@ -106,6 +106,16 @@ class StepSeries:
     # `observer_seconds` accounts for the callback and nothing else.
     observer_seconds: list[float] = field(default_factory=list)
 
+    # --- where the memory went, step by step (L10) -----------------------
+    # The probe-level peak says how much was held at the worst moment; it
+    # cannot say WHEN, or whether the number was climbing all the way. This is
+    # a counter read -- no host synchronisation and no allocator state
+    # mutated. Per-step PEAK is deliberately absent: it would need a peak
+    # reset every step, and that mutates global allocator state inside the
+    # very segment being measured, which is the class of bug the library's own
+    # evaluator documents for the global RNG.
+    allocated_bytes: list[float] = field(default_factory=list)
+
     # --- weight and update dynamics (L2) ---------------------------------
     # Protocol section 5.E promises these and nothing measured them, so they
     # could not even be derived offline: no series carried weight state at all.
@@ -166,6 +176,7 @@ class StepSeries:
             "island_update_norm_series": list(self.island_update_norm),
             "update_to_weight_ratio_series": list(self.update_to_weight_ratio),
             "grad_to_weight_ratio_series": list(self.grad_to_weight_ratio),
+            "allocated_bytes_series": list(self.allocated_bytes),
         }
 
     def measured_steps(self) -> int:
@@ -206,6 +217,7 @@ class StepSeries:
             ("island_update_norm", self.island_update_norm),
             ("update_to_weight_ratio", self.update_to_weight_ratio),
             ("grad_to_weight_ratio", self.grad_to_weight_ratio),
+            ("allocated_bytes", self.allocated_bytes),
         ):
             if len(series) != length:
                 raise ValueError(
@@ -235,6 +247,9 @@ class StepSeriesCollector:
             twice per step for a single reading. Optional because not every
             optimizer exposes one, and a missing signal is recorded as absent
             rather than as zero.
+        allocated_bytes: currently allocated device bytes, read once per step.
+            Absent yields a non-finite value and never a zero -- a zero there
+            would read as a probe that used no memory.
         scheduled_capture: called with the completed step index on every step,
             inside the observer's own billing window. It decides for itself
             whether this step is on the section 9.6 schedule; the collector
@@ -251,6 +266,7 @@ class StepSeriesCollector:
         gate_value: Callable[[], float],
         optimizer_metrics: Callable[[], Any] | None = None,
         scheduled_capture: Callable[[int], None] | None = None,
+        allocated_bytes: Callable[[], float] | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self._island_parameters = island_parameters
@@ -258,6 +274,7 @@ class StepSeriesCollector:
         self._gate_value = gate_value
         self._optimizer_metrics = optimizer_metrics
         self._scheduled_capture = scheduled_capture
+        self._allocated_bytes = allocated_bytes
         self._clock = clock
         self.series = StepSeries()
         self._last_tick: float | None = None
@@ -311,6 +328,7 @@ class StepSeriesCollector:
         self.series.optimizer_relative_distance.append(
             _as_float(metrics.get(OPTIMIZER_DISTANCE_KEY)) if metrics else float("nan")
         )
+        self.series.allocated_bytes.append(_safe_float(self._allocated_bytes))
         self._record_weight_dynamics()
         self._record_engine_observation(getattr(snapshot, "extras", None))
         # The section 9.6 pictures are taken HERE, inside the window the

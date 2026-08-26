@@ -34,7 +34,7 @@ from typing import Any, Callable, Mapping, Sequence
 from . import representation_probe
 from .activation_capture import ActivationCapture
 from .capability_probe import SetScore, as_row_block as capability_row_block
-from .cost_model import decompose_memory
+from .cost_model import decompose_memory, memory_trace, memory_trace_point
 from .features import derive
 from .health import assess, assess_recovery
 from .row_contract import (
@@ -80,6 +80,10 @@ class ProbeResult:
     constructed: bool = True
     cost: dict[str, Any] = field(default_factory=dict)
     memory: dict[str, Any] | None = None
+    #: The section 6.4 four-point trace. Its reason for existing is the fourth
+    #: point: a probe that does not give the memory back corrupts every event
+    #: after it, and nothing else in the line would notice.
+    memory_trace: dict[str, Any] = field(default_factory=dict)
     capability: dict[str, Any] = field(default_factory=dict)
     representation: dict[str, Any] = field(default_factory=dict)
     detail: str = ""
@@ -277,7 +281,19 @@ class ProbeRunner:
         score_capability: given the docked handle and the set names scheduled
             at this horizon, returns one `SetScore` per set.
         read_memory: peak reserved, parameter and optimizer-state bytes for
-            this candidate's scope, so the one opaque peak can be split.
+            this candidate's scope, so the one opaque peak can be split. It is
+            called at each of the four section 6.4 moments, not once, and it
+            carries one obligation the runner cannot check: **the peak must be
+            reset by the reader at probe start, once per probe.** A
+            `max_memory_allocated` read with no reset is monotonic over the
+            whole PROCESS, so every candidate after the event's biggest one
+            reports that candidate's peak -- the field is filled, the number
+            is wrong, and the row validates.
+        read_allocated_bytes: currently allocated device bytes, read once per
+            step. Optional, unlike the three below it, and for a reason worth
+            stating: its absence is VISIBLE. A missing reader produces a series
+            of non-finite values that any reader of the row can see, rather
+            than a family that quietly reports nothing.
         side_store: the section 6.2 content-addressed store. Optional only so
             that unit tests can run without a filesystem; a real run MUST
             supply one, because without it the large capability sets' per-pair
@@ -318,6 +334,7 @@ class ProbeRunner:
         diagnostic_batch: Any,
         score_capability: Callable[..., Sequence[SetScore]],
         read_memory: Callable[[], Mapping[str, int]],
+        read_allocated_bytes: Callable[[], float] | None = None,
         base_arm: BaseArm | None = None,
         side_store: Any = None,
         clock: Callable[[], float] = time.perf_counter,
@@ -332,6 +349,7 @@ class ProbeRunner:
         self._diagnostic_batch = diagnostic_batch
         self._score_capability = score_capability
         self._read_memory = read_memory
+        self._read_allocated_bytes = read_allocated_bytes
         self._base_arm = base_arm if base_arm is not None else BaseArm()
         self._side_store = side_store
         self._clock = clock
@@ -361,6 +379,10 @@ class ProbeRunner:
         )
 
         snapshot = self._capture()
+        # AFTER the snapshot, so the snapshot's own copies sit in the baseline
+        # and the candidate is not billed for the instrument that made it safe
+        # to probe -- the rule section 6.3 applies to step time, applied here.
+        trace_points = [memory_trace_point("before_dock", self._read_memory_raw())]
         handle = None
         result = ProbeResult(
             candidate_id=str(candidate_id),
@@ -383,6 +405,15 @@ class ProbeRunner:
                 # fact about the candidate, and the row says so in those words
                 # rather than carrying an empty family that reads like a skip.
                 unbuilt = f"the candidate did not construct: {result.detail}"
+                # No dock, so there is nothing to hold and nothing to run.
+                # Those two points keep their places with their reason rather
+                # than shortening the trace, which would read as a probe that
+                # measured less. `after_restore` is NOT skipped: a dock that
+                # raised partway can still have left bytes behind, and that is
+                # a leak worth catching precisely because the candidate is
+                # about to be recorded as a harmless failure.
+                for name in ("after_dock", "peak"):
+                    trace_points.append(memory_trace_point(name, None, unbuilt))
                 result.capability = self._capability_block(
                     horizon=steps, handle=None, reason=unbuilt
                 )
@@ -391,6 +422,9 @@ class ProbeRunner:
                 )
                 return result
 
+            trace_points.append(
+                memory_trace_point("after_dock", self._read_memory_raw())
+            )
             result.identity_preserved = bool(handle.identity_preserved())
             result.identity_deviation = _identity_deviation(handle)
             result.dock_time_loss = float(base_series[0]) if base_series else None
@@ -413,6 +447,7 @@ class ProbeRunner:
                 gate_value=handle.gate_value,
                 optimizer_metrics=getattr(handle, "optimizer_metrics", None),
                 scheduled_capture=lambda step: capture.capture(step, handle),
+                allocated_bytes=self._read_allocated_bytes,
                 clock=self._clock,
             )
             collector.start()
@@ -441,7 +476,9 @@ class ProbeRunner:
             # Everything below is read while the candidate is STILL DOCKED.
             # After the `finally` the base is back and the block is gone, so
             # there is exactly one place these can be taken and this is it.
-            result.memory = self._memory_block()
+            peak_reading = self._read_memory_raw()
+            trace_points.append(memory_trace_point("peak", peak_reading))
+            result.memory = self._memory_block(peak_reading)
             result.capability = self._capability_block(
                 horizon=steps, handle=handle, reason=""
             )
@@ -470,10 +507,31 @@ class ProbeRunner:
                 if callable(undock):
                     undock()
             self._restore(snapshot)
+            # The fourth point, and the reason the trace exists. Taken here
+            # because only after the restore does the difference from
+            # `before_dock` mean "what this probe failed to give back".
+            if not any(point["point"] == "after_restore" for point in trace_points):
+                trace_points.append(
+                    memory_trace_point("after_restore", self._read_memory_raw())
+                )
+            result.memory_trace = memory_trace(trace_points)
 
     # -- the families that can only be read while docked -------------------
 
-    def _memory_block(self) -> dict[str, Any] | None:
+    def _read_memory_raw(self) -> Mapping[str, Any] | None:
+        """One reading, or `None` when the reader cannot answer.
+
+        Called at each of the four section 6.4 moments rather than once. Same
+        reader, four calls: four separate collaborators would be four things
+        the composition root could wire inconsistently.
+        """
+        try:
+            raw = self._read_memory()
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            return None
+        return raw or None
+
+    def _memory_block(self, raw: Mapping[str, Any] | None) -> dict[str, Any] | None:
         """The section 5.D memory decomposition for this candidate's scope.
 
         One opaque peak is three different things, and only the split tells a
@@ -481,10 +539,6 @@ class ProbeRunner:
         run. Returns `None` when the reader cannot answer, which the cost
         block then reports as not-measurable rather than as a zero.
         """
-        try:
-            raw = self._read_memory()
-        except (AttributeError, TypeError, ValueError, RuntimeError):
-            return None
         if not raw:
             return None
         return decompose_memory(

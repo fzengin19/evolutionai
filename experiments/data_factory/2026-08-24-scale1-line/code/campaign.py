@@ -510,6 +510,7 @@ class StratifiedCampaign:
             analytic=self._analytic_cost(spec),
             measured=result.cost or None,
             memory=result.memory,
+            memory_trace=result.memory_trace,
             reason=(
                 result.detail
                 or f"the probe produced no measured cost ({result.probe_status})"

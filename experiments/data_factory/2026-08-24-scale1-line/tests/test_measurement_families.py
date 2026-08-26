@@ -311,6 +311,7 @@ def test_an_anchor_block_passes_the_row_contract():
         "broken": {"loss_spike": False},
         "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
         "cost": as_cost_block(
+            memory_trace=_memory_trace(),
             analytic=build_cost_model(
                 attention_kind="softmax",
                 ffn_kind="swiglu",
@@ -539,6 +540,7 @@ def test_mismatched_shapes_are_refused():
 
 def _measured_cost():
     return as_cost_block(
+        memory_trace=_memory_trace(),
         analytic=build_cost_model(
             attention_kind="softmax",
             ffn_kind="swiglu",
@@ -776,6 +778,7 @@ def test_an_unbuildable_candidate_still_carries_its_analytic_cost():
             "the candidate did not construct"
         ),
         cost=as_cost_block(
+            memory_trace=_memory_trace(docked=False),
             analytic=build_cost_model(
                 attention_kind="mamba3",
                 ffn_kind="swiglu",
@@ -1069,3 +1072,27 @@ def test_a_measured_capture_point_without_stored_bytes_is_refused():
     ok, why = validate_row(row)
     assert not ok
     assert "stored bytes" in why
+
+
+def _memory_trace(*, leak=0, docked=True):
+    """The section 6.4 four-point trace, as a real probe records it."""
+    from scale1_line.cost_model import memory_trace, memory_trace_point
+
+    base = 1_000_000
+    if not docked:
+        return memory_trace(
+            [
+                memory_trace_point("before_dock", {"allocated_bytes": base}),
+                memory_trace_point("after_dock", None, "the candidate did not construct"),
+                memory_trace_point("peak", None, "the candidate did not construct"),
+                memory_trace_point("after_restore", {"allocated_bytes": base + leak}),
+            ]
+        )
+    return memory_trace(
+        [
+            memory_trace_point("before_dock", {"allocated_bytes": base}),
+            memory_trace_point("after_dock", {"allocated_bytes": base + 500_000}),
+            memory_trace_point("peak", {"allocated_bytes": base + 4_000_000}),
+            memory_trace_point("after_restore", {"allocated_bytes": base + leak}),
+        ]
+    )

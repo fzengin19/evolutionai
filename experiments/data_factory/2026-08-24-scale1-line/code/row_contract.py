@@ -415,7 +415,9 @@ def validate_row(row: dict[str, Any]) -> tuple[bool, str]:
         (row.get("probe") or {}).get("probe_status") == COMPLETED_PROBE_STATUS
     )
 
-    ok, why = _validate_cost(row["cost"], probe_completed=probe_completed)
+    ok, why = _validate_cost(
+        row["cost"], horizon=int(horizon), probe_completed=probe_completed
+    )
     if not ok:
         return False, why
 
@@ -587,7 +589,9 @@ def _validate_not_measurable(
     return True, ""
 
 
-def _validate_cost(cost: dict[str, Any], *, probe_completed: bool) -> tuple[bool, str]:
+def _validate_cost(
+    cost: dict[str, Any], *, horizon: int, probe_completed: bool
+) -> tuple[bool, str]:
     """Section 5.D. The analytic half is required unconditionally.
 
     Every analytic quantity comes from the SPEC, so it exists before a single
@@ -618,6 +622,10 @@ def _validate_cost(cost: dict[str, Any], *, probe_completed: bool) -> tuple[bool
     if not isinstance(analytic.get("kv_growth_class"), str):
         return False, "cost.analytic.kv_growth_class must be a string"
 
+    ok, why = _validate_memory_trace(cost.get("memory_trace"), horizon=horizon)
+    if not ok:
+        return False, why
+
     if status is MeasurementStatus.NOT_MEASURABLE:
         return _validate_not_measurable(cost, "cost", probe_completed=probe_completed)
 
@@ -635,6 +643,85 @@ def _validate_cost(cost: dict[str, Any], *, probe_completed: bool) -> tuple[bool
         return False, (
             "cost.measured.step_time_mean_seconds must be numeric when measured; "
             "a null there means the clock recorded nothing"
+        )
+    return True, ""
+
+
+#: The four moments of the section 6.4 trace, in the only order that means
+#: what section 6.4 says it means.
+MEMORY_TRACE_POINTS: tuple[str, ...] = (
+    "before_dock",
+    "after_dock",
+    "peak",
+    "after_restore",
+)
+
+
+def _validate_memory_trace(trace: Any, *, horizon: int) -> tuple[bool, str]:
+    """Section 6.4, checked against the row rather than trusted to the writer.
+
+    The ORDER is the thing being checked, not just the presence of four
+    blocks. `before_dock` taken after the dock would turn "the cost of holding
+    this candidate" into its negative and every row would still validate --
+    which is why this reads the sequence rather than counting entries.
+
+    The trace is required on every row of an ATTEMPTED PROBE, including a
+    candidate nothing could build: `before_dock` and `after_restore` exist
+    whether or not a dock succeeded, and a dock that raised partway can still
+    have leaked. A proposal row is the one exception -- no probe was attempted
+    there, so none of the four moments happened, and demanding a trace would
+    force a row to invent four readings.
+    """
+    if int(horizon) == Horizon.PROPOSAL:
+        return True, ""
+    if not isinstance(trace, dict):
+        return False, (
+            "cost.memory_trace is required on every row; the two points that "
+            "bracket the probe exist even when the dock failed"
+        )
+    points = trace.get("points")
+    if not isinstance(points, list):
+        return False, "cost.memory_trace.points must be a list"
+    names = [point.get("point") if isinstance(point, dict) else None for point in points]
+    if tuple(names) != MEMORY_TRACE_POINTS:
+        return False, (
+            f"cost.memory_trace visits {tuple(names)}; section 6.4 fixes the "
+            f"order as {MEMORY_TRACE_POINTS}, and a reordering silently "
+            "changes what each difference means"
+        )
+    for index, point in enumerate(points):
+        try:
+            point_status = MeasurementStatus(point.get("status"))
+        except ValueError:
+            return False, (
+                f"cost.memory_trace.points[{index}].status "
+                f"{point.get('status')!r} is not typed"
+            )
+        if point_status is MeasurementStatus.MEASURED:
+            if point.get("allocated_bytes") is None:
+                return False, (
+                    f"cost.memory_trace.points[{index}] is measured with no "
+                    "allocated_bytes; the reading is the point"
+                )
+        elif point_status is MeasurementStatus.NOT_MEASURABLE:
+            if not str(point.get("reason", "")).strip():
+                return False, (
+                    f"cost.memory_trace.points[{index}] is not_measurable with "
+                    "no reason"
+                )
+        else:
+            return False, (
+                f"cost.memory_trace.points[{index}] is {point_status.value}; a "
+                "trace point is taken or it is unmeasurable -- the four moments "
+                "are not a schedule that can be off"
+            )
+    leak = trace.get("leak_bytes")
+    if leak is not None and not isinstance(leak, int):
+        return False, "cost.memory_trace.leak_bytes must be an integer or null"
+    if trace.get("leaked") is not (leak is not None and leak > 0):
+        return False, (
+            "cost.memory_trace.leaked disagrees with leak_bytes; the flag is "
+            "derived from the number and must not be set independently"
         )
     return True, ""
 

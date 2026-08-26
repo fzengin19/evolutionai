@@ -26,6 +26,7 @@ from scale1_line.ledger import Ledger
 from scale1_line.null_canary import CanaryReading
 from scale1_line.probe_runner import ProbeResult, ProbeStatus
 from scale1_line.capture_schedule import capture_steps
+from scale1_line.cost_model import memory_trace, memory_trace_point
 from scale1_line.representation_probe import measure as measure_representation
 from scale1_line.row_builder import RowBuilder
 from scale1_line.row_contract import (
@@ -83,6 +84,7 @@ class _StubRunner:
                 detail="unbuildable",
                 capability=_unbuilt_capability(horizon),
                 representation=_unbuilt_representation(horizon),
+                memory_trace=_memory_trace(docked=False),
             )
 
         # A lower index means a bigger drop, so cand_000 is the best.
@@ -121,6 +123,7 @@ class _StubRunner:
             },
             capability=_capability_reading(horizon),
             representation=_representation_reading(horizon),
+            memory_trace=_memory_trace(),
         )
 
 
@@ -700,6 +703,7 @@ def test_the_winner_falls_back_when_the_deepest_rung_has_no_healthy_candidate(
                     detail="nothing survives the deep rung",
                     capability=_unbuilt_capability(horizon),
                     representation=_unbuilt_representation(horizon),
+                    memory_trace=_memory_trace(docked=False),
                 )
             return result
 
@@ -959,3 +963,22 @@ def test_an_unbuildable_candidate_is_recorded_once_and_not_re_probed(tmp_path):
         assert horizons == [int(Horizon.N50)], (
             f"{candidate} could not be built and was probed at {horizons}"
         )
+
+
+def _memory_trace(*, docked=True):
+    """The section 6.4 trace as the real runner records it.
+
+    An unbuildable candidate still carries `before_dock` and `after_restore`:
+    a dock that raised partway can leak, and that leak would otherwise be
+    filed under a candidate recorded as a harmless failure.
+    """
+    base = 1_000_000
+    points = [memory_trace_point("before_dock", {"allocated_bytes": base})]
+    if docked:
+        points.append(memory_trace_point("after_dock", {"allocated_bytes": base + 5}))
+        points.append(memory_trace_point("peak", {"allocated_bytes": base + 40}))
+    else:
+        for name in ("after_dock", "peak"):
+            points.append(memory_trace_point(name, None, "the candidate did not construct"))
+    points.append(memory_trace_point("after_restore", {"allocated_bytes": base}))
+    return memory_trace(points)

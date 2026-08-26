@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from .row_contract import MeasurementStatus
 
@@ -217,6 +217,7 @@ def as_cost_block(
     analytic: CostModel,
     measured: Mapping[str, Any] | None = None,
     memory: Mapping[str, Any] | None = None,
+    memory_trace: Mapping[str, Any] | None = None,
     reason: str = "",
 ) -> dict[str, Any]:
     """Assemble the whole section 5.D block for one row.
@@ -242,6 +243,10 @@ def as_cost_block(
         "analytic": analytic.as_row_block(),
         "measured": dict(measured) if measured is not None else None,
         "memory": dict(memory) if memory is not None else None,
+        # Present on EVERY row, including a candidate nothing could build:
+        # `before_dock` and `after_restore` exist whether or not a dock
+        # succeeded, and a dock that raised partway can still have leaked.
+        "memory_trace": dict(memory_trace) if memory_trace else None,
     }
 
 
@@ -266,3 +271,88 @@ def decompose_memory(
         "activation_bytes": max(0, residual),
         "decomposition_inconsistent": residual < 0,
     }
+
+
+#: The four moments of the section 6.4 memory trace, in the order they are
+#: taken. The order is part of the meaning: `before_dock` after `after_dock`
+#: would silently turn "the cost of holding this candidate" into its negative.
+MEMORY_TRACE_POINTS: tuple[str, ...] = (
+    "before_dock",
+    "after_dock",
+    "peak",
+    "after_restore",
+)
+
+
+def memory_trace_point(
+    name: str, reading: Mapping[str, Any] | None, reason: str = ""
+) -> dict[str, Any]:
+    """One point of the trace, measured or honestly absent.
+
+    A point that could not be taken keeps its place in the trace with a
+    reason, exactly as a capture point does. Dropping it would leave a
+    shorter trace, and a shorter trace reads as a probe that took fewer
+    measurements rather than one whose reader could not answer.
+    """
+    if name not in MEMORY_TRACE_POINTS:
+        raise ValueError(f"{name!r} is not one of the trace points {MEMORY_TRACE_POINTS}")
+    if reading is None:
+        return {
+            "point": name,
+            "status": MeasurementStatus.NOT_MEASURABLE.value,
+            "reason": str(reason or "the memory reader could not answer"),
+            "allocated_bytes": None,
+            "reserved_bytes": None,
+        }
+    return {
+        "point": name,
+        "status": MeasurementStatus.MEASURED.value,
+        "reason": "",
+        "allocated_bytes": _optional_int(reading.get("allocated_bytes")),
+        "reserved_bytes": _optional_int(reading.get("reserved_bytes")),
+    }
+
+
+def memory_trace(points: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The whole trace, plus the one number it exists to produce.
+
+    `leak_bytes` is `after_restore - before_dock`. It is the only measurement
+    in the line that can notice a probe which does not give the memory back,
+    and a probe that leaks corrupts every event after it: the next candidate
+    starts higher and looks more expensive than it is. It is `None` when
+    either end of the subtraction is missing -- an unmeasurable difference,
+    never a zero, because zero is the answer that means "no leak".
+    """
+    ordered = [dict(point) for point in points]
+    baseline = _measured_allocated(ordered, "before_dock")
+    final = _measured_allocated(ordered, "after_restore")
+    leak = None if baseline is None or final is None else int(final - baseline)
+    return {
+        "points": ordered,
+        "leak_bytes": leak,
+        # A flag rather than a halt. Halts are pre-registered; a threshold
+        # invented here would be a constant living in code, which section 9
+        # forbids for exactly the reason that it could be tuned after the
+        # data is seen.
+        "leaked": bool(leak is not None and leak > 0),
+    }
+
+
+def _measured_allocated(points: Sequence[Mapping[str, Any]], name: str) -> int | None:
+    for point in points:
+        if point.get("point") != name:
+            continue
+        if point.get("status") != MeasurementStatus.MEASURED.value:
+            return None
+        value = point.get("allocated_bytes")
+        return None if value is None else int(value)
+    return None
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None

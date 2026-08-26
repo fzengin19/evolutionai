@@ -1086,6 +1086,58 @@ to carry.
 
 ---
 
+### 6.4 The memory trace — four points, and what each one answers
+
+One opaque peak was already split into parameters, optimizer state and the
+activation residual. That split says what the memory was made of. It does not
+say WHEN it was held, and the four moments below answer four different
+questions that the peak alone cannot separate.
+
+    before_dock:    taken after the snapshot is captured and immediately
+                    before the candidate is docked. The chain alone. The
+                    snapshot's own copies are on THIS side of the line, so a
+                    candidate is not billed for the instrument that made it
+                    safe to probe -- the same rule section 6.3 applies to
+                    step time.
+    after_dock:     immediately after docking. Subtracting the point above
+                    gives the cost of HOLDING this candidate, before a single
+                    step has run.
+    peak:           the high-water mark across the probe. The cost of RUNNING
+                    it, which is a different number from holding it and the
+                    only one a naive reading collects.
+    after_restore:  in the `finally`, after the base has been put back.
+
+The fourth point exists for one reason: `leak_bytes = after_restore -
+before_dock` is the only measurement in the line that can notice a probe
+which does not give the memory back. A leaking probe corrupts every event
+after it, slowly, and today nothing would see it -- the next candidate simply
+starts higher and looks more expensive than it is. A nonzero leak is
+**flagged**, in the row and in the integrity report, and does not halt the
+run: halts are pre-registered, and inventing one here would be a threshold
+that lives in code.
+
+**The peak is reset once per probe, by the reader, at probe start.** This is
+a contract on the reader and not a suggestion. A `max_memory_allocated()`
+read with no reset is monotonic over the whole PROCESS, so every candidate
+after the event's biggest one reports that candidate's peak: the field is
+filled, the number is wrong, and the row validates. The reset is at the probe
+boundary rather than mid-run precisely so it cannot corrupt anything else --
+a per-step peak would need a reset every step, which mutates allocator state
+inside the segment being measured.
+
+Per-step, ONE memory series is recorded beside the other twenty: currently
+allocated bytes. It is a counter read -- no host synchronisation, no state
+mutated -- and it shows where in the probe the memory went, which the
+probe-level peak cannot. Per-step PEAK is deliberately not recorded, for the
+reset reason above. An absent reader yields a non-finite value, never a zero:
+a zero there would read as a probe that used no memory.
+
+Each point carries its own status and reason, like a section 6.3 capture
+point. A candidate that never constructed has `before_dock` and nothing after
+it, and says why -- the family is not voided by the points that could not
+exist.
+
+
 ## 7. The chain context (what makes this line different from the old one)
 
 Every row must answer: **where in the chain's life was this measured?**

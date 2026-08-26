@@ -105,6 +105,7 @@ def _cost_block():
             "parameter_bytes": 500_000,
             "model_is_analytic": True,
         },
+        "memory_trace": _memory_trace(),
         "measured": {
             "step_time_mean_seconds": 0.01,
             "step_time_std_seconds": 0.001,
@@ -408,3 +409,27 @@ def test_enforce_is_a_no_op_on_a_clean_report(tmp_path):
     assert enforce(run_directory=tmp_path, report=report, event_index=0) is report
     assert not (tmp_path / HALT_MARKER_NAME).exists()
     assert not (tmp_path / STOP_SENTINEL_NAME).exists()
+
+
+def _memory_trace(*, leak=0, docked=True):
+    """The section 6.4 four-point trace, as a real probe records it."""
+    from scale1_line.cost_model import memory_trace, memory_trace_point
+
+    base = 1_000_000
+    if not docked:
+        return memory_trace(
+            [
+                memory_trace_point("before_dock", {"allocated_bytes": base}),
+                memory_trace_point("after_dock", None, "the candidate did not construct"),
+                memory_trace_point("peak", None, "the candidate did not construct"),
+                memory_trace_point("after_restore", {"allocated_bytes": base + leak}),
+            ]
+        )
+    return memory_trace(
+        [
+            memory_trace_point("before_dock", {"allocated_bytes": base}),
+            memory_trace_point("after_dock", {"allocated_bytes": base + 500_000}),
+            memory_trace_point("peak", {"allocated_bytes": base + 4_000_000}),
+            memory_trace_point("after_restore", {"allocated_bytes": base + leak}),
+        ]
+    )
