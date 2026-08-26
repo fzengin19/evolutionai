@@ -31,8 +31,21 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
+from . import representation_probe
+from .capability_probe import SetScore, as_row_block as capability_row_block
+from .cost_model import decompose_memory
 from .features import derive
 from .health import assess, assess_recovery
+from .row_contract import (
+    CAPABILITY_POOLED_SET as CAPABILITY_POOLED_SET_NAME,
+    MeasurementStatus,
+    capability_sets_for_horizon,
+    representation_is_scheduled,
+    unmeasurable_capability_observation,
+    unmeasurable_representation_observation,
+    unscheduled_capability_observation,
+    unscheduled_representation_observation,
+)
 from .step_series import StepSeries, StepSeriesCollector, summarize_cost
 
 
@@ -57,8 +70,17 @@ class ProbeResult:
     series: StepSeries = field(default_factory=StepSeries)
     dock_time_loss: float | None = None
     identity_preserved: bool = True
+    #: How far the dock actually moved the output, not merely whether it moved
+    #: too far (L7). The boolean is a VERDICT; this is the MEASUREMENT. Without
+    #: it a candidate sitting on the tolerance edge and one at exactly zero
+    #: deviation are the same row, and the distance between them -- which is
+    #: the whole content of "function-preserving" -- is unrecoverable.
+    identity_deviation: dict[str, Any] = field(default_factory=dict)
     constructed: bool = True
     cost: dict[str, Any] = field(default_factory=dict)
+    memory: dict[str, Any] | None = None
+    capability: dict[str, Any] = field(default_factory=dict)
+    representation: dict[str, Any] = field(default_factory=dict)
     detail: str = ""
 
     def as_probe_block(self) -> dict[str, Any]:
@@ -69,6 +91,8 @@ class ProbeResult:
                 "steps_requested": int(self.steps_requested),
                 "crn_base_loss_series": list(self.base_loss_series),
                 "dock_time_loss": self.dock_time_loss,
+                "identity_preserved": self.identity_preserved,
+                "identity_deviation": dict(self.identity_deviation),
                 "attached_loss_source": "island_only_optimizer",
             }
         )
@@ -111,6 +135,60 @@ class ProbeResult:
             spike_bound=spike_bound,
             island_alive_ratio=_alive_ratio(self.series.island_grad_rms),
         )
+
+
+def _identity_deviation(handle: Any) -> dict[str, Any]:
+    """The magnitude behind the identity verdict, when the handle offers one.
+
+    Duck-typed and forgiving: a dock that cannot report a deviation is not an
+    error, and the row says so rather than implying a measured zero. The
+    distinction matters -- `max_abs = 0.0` means the dock was proved exact,
+    while an absent block means nobody looked.
+    """
+    reader = getattr(handle, "identity_deviation", None)
+    if not callable(reader):
+        return {
+            "status": MeasurementStatus.NOT_MEASURABLE.value,
+            "reason": "the dock handle reports no identity deviation",
+        }
+    try:
+        payload = reader()
+    except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
+        return {
+            "status": MeasurementStatus.NOT_MEASURABLE.value,
+            "reason": f"the dock handle raised while reporting deviation: {exc!r}",
+        }
+    if payload is None:
+        return {
+            "status": MeasurementStatus.NOT_MEASURABLE.value,
+            "reason": "the dock handle returned no deviation",
+        }
+    try:
+        values = dict(payload)
+    except (TypeError, ValueError):
+        return {
+            "status": MeasurementStatus.NOT_MEASURABLE.value,
+            "reason": "the dock handle returned a deviation that is not a mapping",
+        }
+    block: dict[str, Any] = {"status": MeasurementStatus.MEASURED.value, "reason": ""}
+    for key in ("max_abs", "mean_abs", "relative", "tolerance"):
+        block[key] = _optional_float(values.get(key))
+    return block
+
+
+def _optional_float(value: Any) -> float | None:
+    """A reported number, or None when nothing was reported.
+
+    None rather than NaN here because this block is scalar, not a series: the
+    row contract's absent state carries the reason alongside it, so there is
+    nothing for a NaN to say that the status does not already say better.
+    """
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _alive_ratio(series: Sequence[float]) -> float:
@@ -177,6 +255,30 @@ class ProbeRunner:
         run_steps: trains the island for N steps, feeding a progress callback.
         base_forward: the forward-only base loss on the same batches.
         base_fingerprint: identifies the current base state for the arm cache.
+
+    Three collaborators below are REQUIRED rather than optional, and it is
+    worth saying why, because every one of them would work as a default of
+    `None`. They are the families of sections 5.D, 5.E and 5.F, and they can
+    only be read while the candidate is DOCKED -- once `probe` returns, the
+    base has been restored and there is no longer a block to look at. A
+    default would therefore not degrade the row, it would silently delete a
+    third of what the probe exists to collect, and the run would look
+    complete. So the composition root has to name them.
+
+        activation_sample: given the docked handle, returns the block's
+            `(input, output)` on a small sample, or `None` when the handle
+            cannot produce one.
+        score_capability: given the docked handle and the set names scheduled
+            at this horizon, returns one `SetScore` per set.
+        read_memory: peak reserved, parameter and optimizer-state bytes for
+            this candidate's scope, so the one opaque peak can be split.
+        run_steps: trains the island. It is called with `steps`, `crn_seed`,
+            `on_progress` AND `pre_projection_observer`, and the composition
+            root's implementation MUST attach the latter to the train loop's
+            `pre_projection_observer` attribute. Forgetting it does not raise
+            and does not fail a row -- it silently empties one series, which is
+            this line's recurring defect exactly. `test_probe_runner` asserts
+            the runner passes it; only the root can prove it lands.
     """
 
     def __init__(
@@ -188,6 +290,9 @@ class ProbeRunner:
         run_steps: Callable[..., None],
         base_forward: Callable[..., Sequence[float]],
         base_fingerprint: Callable[[], str],
+        activation_sample: Callable[[Any], Any],
+        score_capability: Callable[..., Sequence[SetScore]],
+        read_memory: Callable[[], Mapping[str, int]],
         base_arm: BaseArm | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
@@ -197,6 +302,9 @@ class ProbeRunner:
         self._run_steps = run_steps
         self._base_forward = base_forward
         self._base_fingerprint = base_fingerprint
+        self._activation_sample = activation_sample
+        self._score_capability = score_capability
+        self._read_memory = read_memory
         self._base_arm = base_arm if base_arm is not None else BaseArm()
         self._clock = clock
 
@@ -243,21 +351,42 @@ class ProbeRunner:
                 result.constructed = False
                 result.probe_status = ProbeStatus.CONSTRUCT_FAILED
                 result.detail = f"{type(exc).__name__}: {exc}"
+                # A block that never existed cannot be looked at. That is a
+                # fact about the candidate, and the row says so in those words
+                # rather than carrying an empty family that reads like a skip.
+                unbuilt = f"the candidate did not construct: {result.detail}"
+                result.capability = self._capability_block(
+                    horizon=steps, handle=None, reason=unbuilt
+                )
+                result.representation = self._representation_block(
+                    horizon=steps, handle=None, reason=unbuilt
+                )
                 return result
 
             result.identity_preserved = bool(handle.identity_preserved())
+            result.identity_deviation = _identity_deviation(handle)
             result.dock_time_loss = float(base_series[0]) if base_series else None
 
             collector = StepSeriesCollector(
                 island_parameters=handle.island_parameters,
                 layer_parameters=handle.layer_parameters,
                 gate_value=handle.gate_value,
-                optimizer_distance=getattr(handle, "optimizer_distance", None),
+                optimizer_metrics=getattr(handle, "optimizer_metrics", None),
                 clock=self._clock,
             )
             collector.start()
+            # TWO hooks, not one, and both are required. `on_progress` fires
+            # after the optimizer has stepped and the gates have been clamped;
+            # `pre_projection_observer` fires inside the step, while the gate
+            # still holds what the optimizer pushed it to. An injected
+            # `run_steps` that forwards only the first collects a gate series
+            # that can never show a block straining against its own admission
+            # boundary -- and it would look complete.
             self._run_steps(
-                steps=steps, crn_seed=int(crn_seed), on_progress=collector
+                steps=steps,
+                crn_seed=int(crn_seed),
+                on_progress=collector,
+                pre_projection_observer=collector.observe_pre_projection,
             )
             collector.series.assert_aligned()
             result.series = collector.series
@@ -267,6 +396,16 @@ class ProbeRunner:
                 forward_only_seconds=_optional_call(
                     getattr(handle, "forward_only_latency", None)
                 ),
+            )
+            # Everything below is read while the candidate is STILL DOCKED.
+            # After the `finally` the base is back and the block is gone, so
+            # there is exactly one place these can be taken and this is it.
+            result.memory = self._memory_block()
+            result.capability = self._capability_block(
+                horizon=steps, handle=handle, reason=""
+            )
+            result.representation = self._representation_block(
+                horizon=steps, handle=handle, reason=""
             )
             result.probe_status = (
                 ProbeStatus.COMPLETED
@@ -286,6 +425,83 @@ class ProbeRunner:
                 if callable(undock):
                     undock()
             self._restore(snapshot)
+
+    # -- the families that can only be read while docked -------------------
+
+    def _memory_block(self) -> dict[str, Any] | None:
+        """The section 5.D memory decomposition for this candidate's scope.
+
+        One opaque peak is three different things, and only the split tells a
+        block that is expensive to hold apart from one that is expensive to
+        run. Returns `None` when the reader cannot answer, which the cost
+        block then reports as not-measurable rather than as a zero.
+        """
+        try:
+            raw = self._read_memory()
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            return None
+        if not raw:
+            return None
+        return decompose_memory(
+            peak_reserved_bytes=int(raw.get("peak_reserved_bytes", 0)),
+            parameter_bytes=int(raw.get("parameter_bytes", 0)),
+            optimizer_state_bytes=int(raw.get("optimizer_state_bytes", 0)),
+        )
+
+    def _capability_block(
+        self, *, horizon: int, handle: Any, reason: str
+    ) -> dict[str, Any]:
+        """Score the minimal-pair sets this horizon schedules.
+
+        The horizon decides, not the caller: the schedule lives in the row
+        contract, which is also what refuses a row that skipped a set, so the
+        scorer cannot be asked for a different set of sets than the contract
+        will look for.
+        """
+        scheduled = capability_sets_for_horizon(horizon)
+        if not scheduled:
+            return unscheduled_capability_observation(horizon)
+        if handle is None:
+            return unmeasurable_capability_observation(
+                reason or "no docked candidate to score"
+            )
+        names = tuple(
+            name for name in scheduled if name != CAPABILITY_POOLED_SET_NAME
+        )
+        try:
+            scores = list(self._score_capability(handle=handle, set_names=names))
+        except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
+            return unmeasurable_capability_observation(
+                f"the capability scorer failed: {type(exc).__name__}: {exc}"
+            )
+        if not scores:
+            return unmeasurable_capability_observation(
+                "the capability scorer returned no sets"
+            )
+        return capability_row_block(scores)
+
+    def _representation_block(
+        self, *, horizon: int, handle: Any, reason: str
+    ) -> dict[str, Any]:
+        """Read what the block did to its input, on a small activation sample."""
+        if not representation_is_scheduled(horizon):
+            return unscheduled_representation_observation(horizon)
+        if handle is None:
+            return unmeasurable_representation_observation(
+                reason or "no docked candidate to sample"
+            )
+        try:
+            sample = self._activation_sample(handle)
+        except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
+            return unmeasurable_representation_observation(
+                f"the activation sampler failed: {type(exc).__name__}: {exc}"
+            )
+        if not sample:
+            return unmeasurable_representation_observation(
+                "the handle produced no activation sample"
+            )
+        block_input, block_output = sample
+        return representation_probe.measure(block_input, block_output).as_row_block()
 
 
 def _optional_call(reader: Callable[[], float] | None) -> float | None:

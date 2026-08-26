@@ -42,7 +42,7 @@ def _collector(**overrides):
         island_parameters=lambda: [],
         layer_parameters=lambda: [[], []],
         gate_value=lambda: 0.5,
-        optimizer_distance=lambda: 0.25,
+        optimizer_metrics=lambda: {"xz_rel_dist": 0.25, "current_lr": 3e-4},
         clock=_FakeClock([0.0, 1.0, 3.0, 6.0, 10.0]),
     )
     defaults.update(overrides)
@@ -85,10 +85,10 @@ def test_a_probe_survives_a_failed_telemetry_read():
     """Trading a whole candidate's data for one missing scalar would be a poor
     exchange."""
 
-    def broken_distance():
+    def broken_metrics():
         raise AttributeError("no state metrics on this optimizer")
 
-    collector = _collector(optimizer_distance=broken_distance)
+    collector = _collector(optimizer_metrics=broken_metrics)
     collector.start()
     for step in range(4):
         collector(_Snapshot(step, loss=1.0, lr=1e-4))
@@ -97,7 +97,7 @@ def test_a_probe_survives_a_failed_telemetry_read():
 
 
 def test_a_missing_optimizer_metric_is_recorded_as_absent():
-    collector = _collector(optimizer_distance=None)
+    collector = _collector(optimizer_metrics=None)
     collector.start()
     collector(_Snapshot(0, loss=1.0, lr=1e-4))
     assert math.isnan(collector.series.optimizer_relative_distance[0])
@@ -110,23 +110,111 @@ def test_a_parameter_group_with_no_gradient_reads_unmeasurable():
     assert math.isnan(collector.series.island_grad_rms[0])
 
 
+#: The names the offline tooling reads. A stored row stays readable by it only
+#: while every one of these survives, so they are asserted as a REQUIRED SUBSET
+#: rather than an exact set: the block is expected to grow, and it did when the
+#: engine window (protocol section 2.5) started reporting what each step did.
+#: Removing or renaming one of these, however, silently breaks a reader.
+TOOLING_SERIES_NAMES = {
+    "crn_grown_loss_series",
+    "island_layer_grad_rms_series",
+    "island_grad_rms_series",
+    "gate_value_series",
+    "xz_rel_dist_series",
+    "lr_series",
+    "step_time_series",
+}
+
+#: Added with the engine window. Present so that a future edit which quietly
+#: drops one fails here instead of producing rows that are missing the only
+#: evidence distinguishing a discarded step from a genuine zero loss.
+ENGINE_OBSERVATION_SERIES_NAMES = {
+    "loss_status_series",
+    "step_abort_reason_series",
+    "window_tokens_series",
+    "grad_pre_clip_norm_series",
+    "grad_clipped_series",
+    "grad_finite_series",
+    "grad_observation_reason_series",
+    "gate_pre_projection_series",
+    # Added with L1 and L3. Listed here so a later edit that drops one fails a
+    # test instead of quietly shipping rows without it.
+    "observer_seconds_series",
+    "lr_source_series",
+}
+
+
 def test_the_probe_block_uses_the_names_the_tooling_reads():
     collector = _collector()
     collector.start()
     collector(_Snapshot(0, loss=1.0, lr=1e-4))
     block = collector.series.as_probe_block()
-    assert set(block) == {
-        "crn_grown_loss_series",
-        "island_layer_grad_rms_series",
-        "island_grad_rms_series",
-        "gate_value_series",
-        "xz_rel_dist_series",
-        "lr_series",
-        "step_time_series",
-    }
+    missing = TOOLING_SERIES_NAMES - set(block)
+    assert not missing, f"the offline tooling reads these and they are gone: {missing}"
+    missing_engine = ENGINE_OBSERVATION_SERIES_NAMES - set(block)
+    assert not missing_engine, (
+        "the engine window's observations never reach the probe block: "
+        f"{missing_engine}"
+    )
     assert len(block["island_layer_grad_rms_series"]) == len(
         block["crn_grown_loss_series"]
     )
+
+
+def test_a_step_with_no_engine_observation_is_not_recorded_as_a_clean_step():
+    """The optimistic default is the dangerous one.
+
+    A snapshot carrying no `extras` means the engine said nothing about the
+    step. Reading that as "committed" would put a confident, unearned
+    measurement into the row; the whole point of protocol section 2.5 is that
+    an unmeasured step must say so.
+    """
+    from scale1_line.step_series import NO_ENGINE_OBSERVATION, STEP_DISCARDED
+
+    collector = _collector()
+    collector.start()
+    collector(_Snapshot(0, loss=0.0, lr=1e-4))
+
+    assert collector.series.loss_status == [STEP_DISCARDED]
+    assert collector.series.step_abort_reason == [NO_ENGINE_OBSERVATION]
+    assert collector.series.measured_steps() == 0
+
+
+def test_a_discarded_step_is_distinguishable_from_a_genuine_zero_loss():
+    """E1, stated as the thing a reader must be able to do.
+
+    Both steps below report a loss of exactly 0.0. One is a real measurement
+    and one is an abort. Before the engine window they were the same byte.
+    """
+    from scale1_line.step_series import STEP_DISCARDED, STEP_MEASURED
+
+    class _WithExtras(_Snapshot):
+        def __init__(self, step, loss, lr, extras) -> None:
+            super().__init__(step, loss, lr)
+            self.extras = extras
+
+    collector = _collector()
+    collector.start()
+    collector(
+        _WithExtras(
+            0, 0.0, 1e-4,
+            {"step_committed": 1.0, "window_tokens": 4096.0, "grad_pre_clip_norm": 0.5},
+        )
+    )
+    collector(
+        _WithExtras(
+            1, 0.0, 1e-4,
+            {"step_committed": 0.0, "step_abort_reason": "the window loss was non-finite"},
+        )
+    )
+
+    assert collector.series.loss == [0.0, 0.0], "both steps report the same loss"
+    assert collector.series.loss_status == [STEP_MEASURED, STEP_DISCARDED]
+    assert collector.series.step_abort_reason[1] == "the window loss was non-finite"
+    assert collector.series.window_tokens[0] == 4096.0
+    assert collector.series.grad_pre_clip_norm[0] == 0.5
+    assert collector.series.measured_steps() == 1
+    collector.series.assert_aligned()
 
 
 def test_step_time_std_catches_an_unstable_kernel_that_the_mean_hides():
@@ -221,7 +309,7 @@ def test_gradients_are_still_live_when_the_progress_hook_fires():
         island_parameters=lambda: island,
         layer_parameters=lambda: [island],
         gate_value=lambda: 0.0,
-        optimizer_distance=None,
+        optimizer_metrics=None,
     )
     collector.start()
     loop.run_segment(steps=3, on_progress=collector)
@@ -239,3 +327,89 @@ def test_gradients_are_still_live_when_the_progress_hook_fires():
     )
     assert all(math.isfinite(value) for value in collector.series.loss)
     assert all(t >= 0.0 for t in collector.series.step_seconds)
+
+
+def test_the_applied_rate_beats_the_hooks_confident_zero():
+    """L1. On the schedule-free path the hook reports 0.0 for the whole segment.
+
+    That is not a gap, it is a wrong number, and a wrong number is worse than a
+    missing one: a reader has no way to distrust it. The optimizer's own
+    reading is the eta actually applied, so it wins wherever it exists -- and
+    the row records WHICH instrument spoke.
+    """
+    from scale1_line.step_series import LR_FROM_OPTIMIZER
+
+    collector = _collector(
+        optimizer_metrics=lambda: {"xz_rel_dist": 0.1, "current_lr": 7e-4}
+    )
+    collector.start()
+    collector(_Snapshot(0, loss=1.0, lr=0.0))
+
+    assert collector.series.learning_rate == [7e-4]
+    assert collector.series.lr_source == [LR_FROM_OPTIMIZER]
+
+
+def test_the_hook_is_used_when_the_optimizer_reports_no_rate():
+    """The scheduled path, where the hook IS authoritative."""
+    from scale1_line.step_series import LR_FROM_HOOK, LR_UNAVAILABLE
+
+    collector = _collector(optimizer_metrics=lambda: {"xz_rel_dist": 0.1})
+    collector.start()
+    collector(_Snapshot(0, loss=1.0, lr=1e-4))
+    assert collector.series.learning_rate == [1e-4]
+    assert collector.series.lr_source == [LR_FROM_HOOK]
+
+    silent = _collector(optimizer_metrics=None)
+    silent.start()
+    silent(_Snapshot(0, loss=1.0, lr=float("nan")))
+    assert silent.series.lr_source == [LR_UNAVAILABLE]
+    assert math.isnan(silent.series.learning_rate[0])
+
+
+def test_the_optimizer_is_asked_exactly_once_per_step():
+    """L1. The accessor costs a host sync; two questions would pay twice.
+
+    Counted rather than reasoned about, because the cheap way to write this
+    feature is one call per number and nothing would visibly break.
+    """
+    calls = []
+
+    def metrics():
+        calls.append(1)
+        return {"xz_rel_dist": 0.25, "current_lr": 3e-4}
+
+    collector = _collector(optimizer_metrics=metrics)
+    collector.start()
+    for step in range(5):
+        collector(_Snapshot(step, loss=1.0, lr=1e-4))
+
+    assert len(calls) == 5, (
+        f"the optimizer was asked {len(calls)} times over 5 steps; both the "
+        "distance and the learning rate must come out of one reading"
+    )
+
+
+def test_the_step_clock_stops_charging_the_candidate_for_the_instrument():
+    """L3. Observer cost must not land in the candidate's step time.
+
+    The clock ticks 0,1,2,3,... so each callback appears to take one tick and
+    each gap one tick. Billed correctly, the step is the GAP; billed the old
+    way it was the gap plus the previous callback.
+    """
+    collector = _collector(clock=_FakeClock([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]))
+    collector.start()
+    collector(_Snapshot(0, loss=1.0, lr=1e-4))
+    collector(_Snapshot(1, loss=1.0, lr=1e-4))
+
+    # Exact values, not "greater than zero". Every callback consumes two ticks
+    # and every gap one, so a correctly billed step is 1.0 EVERY time. Bill it
+    # the old way -- from the start of the previous callback -- and the second
+    # step reads 3.0, because it absorbed the whole of callback one. A test
+    # that only asserted "positive" would stay green through that regression,
+    # which is the same as not testing it.
+    assert collector.series.step_seconds == [1.0, 1.0], (
+        "the step is being charged for the instrument that watched the "
+        "previous step"
+    )
+    assert collector.series.observer_seconds == [1.0, 1.0]
+    collector.series.assert_aligned()

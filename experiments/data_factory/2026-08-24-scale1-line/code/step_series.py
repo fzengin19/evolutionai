@@ -26,6 +26,34 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
 
+#: The two states a reported loss can be in. Strings rather than a bare bool
+#: because a third state (a step the loop never reached) is foreseeable, and a
+#: bool would have to be widened later with rows already written under it.
+STEP_MEASURED = "measured"
+STEP_DISCARDED = "discarded"
+
+#: What a step records when the engine reported no observation at all -- an
+#: older library, or a loop that never populated `extras`. Recorded as an
+#: explicit absence rather than defaulted to "measured", because defaulting to
+#: the optimistic reading is how a silent gap becomes a confident wrong number.
+NO_ENGINE_OBSERVATION = "the engine reported no step observation"
+
+#: Where a learning-rate reading came from. `LR_FROM_OPTIMIZER` is the eta the
+#: optimizer actually applied; `LR_FROM_HOOK` is the train loop's scheduled
+#: value, correct only when a schedule is attached; `LR_UNAVAILABLE` means
+#: neither could be read and the entry is not a measurement.
+LR_FROM_OPTIMIZER = "optimizer"
+LR_FROM_HOOK = "progress_hook"
+LR_UNAVAILABLE = "unavailable"
+
+#: The key the schedule-free optimizer reports its applied eta under, and the
+#: key it reports its X/Z relative distance under. Both come out of ONE
+#: `state_metrics()` call: the accessor costs a host sync, so asking it twice
+#: per step would double a cost the protocol already measured and accepted.
+OPTIMIZER_LR_KEY = "current_lr"
+OPTIMIZER_DISTANCE_KEY = "xz_rel_dist"
+
+
 @dataclass
 class StepSeries:
     """Everything recorded once per probe step, step-aligned by construction.
@@ -44,6 +72,46 @@ class StepSeries:
     optimizer_relative_distance: list[float] = field(default_factory=list)
     step_seconds: list[float] = field(default_factory=list)
 
+    # --- what the step actually DID (protocol section 2.5, E1) ------------
+    # `loss` is the number the loop reported and nothing more. The loop
+    # returns a bare 0.0 from four different abort paths, so on its own that
+    # number cannot be told apart from a genuine zero -- and a candidate that
+    # poisoned every window would read as the best in the pool. These series
+    # carry the missing half: whether the number is a MEASUREMENT.
+    loss_status: list[str] = field(default_factory=list)
+    step_abort_reason: list[str] = field(default_factory=list)
+    window_tokens: list[float] = field(default_factory=list)
+
+    # --- how violent the step was (E2/E3) --------------------------------
+    # The guard returns `max_norm` when it clips, so the true magnitude of a
+    # violent step used to be destroyed exactly when it mattered.
+    grad_pre_clip_norm: list[float] = field(default_factory=list)
+    grad_clipped: list[float] = field(default_factory=list)
+    grad_finite: list[float] = field(default_factory=list)
+    grad_observation_reason: list[str] = field(default_factory=list)
+
+    # --- the gate before it was clamped back into range (E4) -------------
+    gate_pre_projection: list[float] = field(default_factory=list)
+
+    # --- what the observer itself cost (L3) ------------------------------
+    # `step_seconds` used to run from the START of one callback to the START
+    # of the next, which charged every candidate for the PREVIOUS callback's
+    # own reductions and host syncs. A deeper candidate emits more per-layer
+    # reductions, so the bias tracked depth -- the very structure being
+    # ranked. These two series separate the training step from the instrument.
+    #
+    # The split is honest but not total: the engine's pre-projection gate read
+    # (E4) happens INSIDE the effective step, where this clock cannot reach it.
+    # `observer_seconds` accounts for the callback and nothing else.
+    observer_seconds: list[float] = field(default_factory=list)
+
+    # --- which instrument reported the learning rate (L1) ----------------
+    # On the scheduled path the progress hook's `lr` is correct. On the
+    # schedule-free path it is a confident `0.0` while a non-zero eta is
+    # applied, so the optimizer's own reading is the only true one. Two
+    # different instruments must not arrive as one anonymous series.
+    lr_source: list[str] = field(default_factory=list)
+
     def __len__(self) -> int:
         return len(self.loss)
 
@@ -61,7 +129,25 @@ class StepSeries:
             "xz_rel_dist_series": list(self.optimizer_relative_distance),
             "lr_series": list(self.learning_rate),
             "step_time_series": list(self.step_seconds),
+            "loss_status_series": list(self.loss_status),
+            "step_abort_reason_series": list(self.step_abort_reason),
+            "window_tokens_series": list(self.window_tokens),
+            "grad_pre_clip_norm_series": list(self.grad_pre_clip_norm),
+            "grad_clipped_series": list(self.grad_clipped),
+            "grad_finite_series": list(self.grad_finite),
+            "grad_observation_reason_series": list(self.grad_observation_reason),
+            "gate_pre_projection_series": list(self.gate_pre_projection),
+            "observer_seconds_series": list(self.observer_seconds),
+            "lr_source_series": list(self.lr_source),
         }
+
+    def measured_steps(self) -> int:
+        """How many steps produced a real measurement.
+
+        A probe whose loss curve is entirely discarded steps is a finding, not
+        a good candidate, and a reader needs one number to see that.
+        """
+        return sum(1 for status in self.loss_status if status == STEP_MEASURED)
 
     def assert_aligned(self) -> None:
         """Every series must have one entry per step. Raises if not.
@@ -78,6 +164,16 @@ class StepSeries:
             ("gate_value", self.gate_value),
             ("optimizer_relative_distance", self.optimizer_relative_distance),
             ("step_seconds", self.step_seconds),
+            ("loss_status", self.loss_status),
+            ("step_abort_reason", self.step_abort_reason),
+            ("window_tokens", self.window_tokens),
+            ("grad_pre_clip_norm", self.grad_pre_clip_norm),
+            ("grad_clipped", self.grad_clipped),
+            ("grad_finite", self.grad_finite),
+            ("grad_observation_reason", self.grad_observation_reason),
+            ("gate_pre_projection", self.gate_pre_projection),
+            ("observer_seconds", self.observer_seconds),
+            ("lr_source", self.lr_source),
         ):
             if len(series) != length:
                 raise ValueError(
@@ -99,10 +195,14 @@ class StepSeriesCollector:
             no signal -- a different question from how strong the aggregate
             was.
         gate_value: a callable returning the live gate scalar.
-        optimizer_distance: an optional callable returning the optimizer's
-            relative-distance metric. Optional because not every optimizer
-            exposes one, and a missing signal is recorded as absent rather
-            than as zero.
+        optimizer_metrics: an optional callable returning the optimizer's
+            own telemetry mapping -- typically `state_metrics()`. ONE callable
+            returning the whole mapping rather than one per number, because
+            that accessor costs a host sync: asking it separately for the
+            relative distance and for the applied learning rate would pay
+            twice per step for a single reading. Optional because not every
+            optimizer exposes one, and a missing signal is recorded as absent
+            rather than as zero.
         clock: injected so the step-time series is testable without sleeping.
     """
 
@@ -112,20 +212,29 @@ class StepSeriesCollector:
         island_parameters: Callable[[], Sequence[Any]],
         layer_parameters: Callable[[], Sequence[Sequence[Any]]],
         gate_value: Callable[[], float],
-        optimizer_distance: Callable[[], float] | None = None,
+        optimizer_metrics: Callable[[], Any] | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self._island_parameters = island_parameters
         self._layer_parameters = layer_parameters
         self._gate_value = gate_value
-        self._optimizer_distance = optimizer_distance
+        self._optimizer_metrics = optimizer_metrics
         self._clock = clock
         self.series = StepSeries()
         self._last_tick: float | None = None
+        #: When the previous callback FINISHED. The step's own duration runs
+        #: from here to the start of the next callback, which is what keeps
+        #: the instrument's cost off the candidate's bill.
+        self._last_release: float | None = None
+        #: At most one buffered pre-projection reading, produced by
+        #: `observe_pre_projection` and consumed on the same step.
+        self._pre_projection_gate: list[float] = []
 
     def start(self) -> None:
         """Mark the beginning of the first step."""
-        self._last_tick = self._clock()
+        now = self._clock()
+        self._last_tick = now
+        self._last_release = now
 
     def __call__(self, snapshot: Any) -> None:
         """The progress-hook callback. One call per effective step.
@@ -137,11 +246,14 @@ class StepSeriesCollector:
         gradient.
         """
         now = self._clock()
-        elapsed = now - self._last_tick if self._last_tick is not None else 0.0
+        # From the END of the previous callback, so the step is billed for
+        # itself and not for the instrument that watched the step before it.
+        elapsed = now - self._last_release if self._last_release is not None else 0.0
         self._last_tick = now
 
+        metrics = self._read_optimizer_metrics()
         self.series.loss.append(float(getattr(snapshot, "loss", float("nan"))))
-        self.series.learning_rate.append(float(getattr(snapshot, "lr", float("nan"))))
+        self._record_learning_rate(snapshot, metrics)
         self.series.step_seconds.append(float(elapsed))
         self.series.island_grad_rms.append(_grad_rms(self._island_parameters()))
         self.series.island_layer_grad_rms.append(
@@ -149,10 +261,107 @@ class StepSeriesCollector:
         )
         self.series.gate_value.append(_safe_float(self._gate_value))
         self.series.optimizer_relative_distance.append(
-            _safe_float(self._optimizer_distance)
-            if self._optimizer_distance is not None
-            else float("nan")
+            _as_float(metrics.get(OPTIMIZER_DISTANCE_KEY)) if metrics else float("nan")
         )
+        self._record_engine_observation(getattr(snapshot, "extras", None))
+        # Last, so it covers everything above it.
+        self.series.observer_seconds.append(float(self._clock() - now))
+        self._last_release = self._clock()
+
+    def _read_optimizer_metrics(self) -> dict:
+        """The optimizer's telemetry for this step, read exactly once.
+
+        A failure here is recorded as an absence, never propagated: a probe
+        must not lose a whole candidate's data because one accessor raised.
+        """
+        if self._optimizer_metrics is None:
+            return {}
+        try:
+            value = self._optimizer_metrics()
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            return {}
+        if isinstance(value, dict):
+            return value
+        try:
+            return dict(value)
+        except (TypeError, ValueError):
+            return {}
+
+    def _record_learning_rate(self, snapshot: Any, metrics: dict) -> None:
+        """The rate that was APPLIED, and which instrument said so.
+
+        The train loop's `lr` is authoritative only while a schedule is
+        attached. On the schedule-free path the loop skips the LR clobber
+        entirely and reports `0.0` for the whole segment while the optimizer
+        applies a non-zero eta -- so recording the hook's value there would not
+        leave a gap, it would store a confident wrong number, which is worse.
+        The optimizer's own reading is preferred wherever it exists.
+        """
+        applied = _as_float(metrics.get(OPTIMIZER_LR_KEY)) if metrics else float("nan")
+        if applied == applied:  # not NaN
+            self.series.learning_rate.append(applied)
+            self.series.lr_source.append(LR_FROM_OPTIMIZER)
+            return
+        hook_value = _as_float(getattr(snapshot, "lr", None))
+        if hook_value == hook_value:
+            self.series.learning_rate.append(hook_value)
+            self.series.lr_source.append(LR_FROM_HOOK)
+            return
+        self.series.learning_rate.append(float("nan"))
+        self.series.lr_source.append(LR_UNAVAILABLE)
+
+    def _record_engine_observation(self, extras: Any) -> None:
+        """Store what the engine reported about this step.
+
+        Protocol section 2.5 grants the engine window on the condition that
+        this line CONSUMES what it produces. An engine that reports the truth
+        into a recorder which drops it would be this line's own recurring
+        defect wearing a new costume -- the measurement taken and the record
+        skipped -- so this method is the other half of that exception, not an
+        optional convenience.
+
+        Total, like the rest of the callback: every series gains exactly one
+        entry, so alignment cannot drift.
+        """
+        values: dict[str, Any] = extras if isinstance(extras, dict) else {}
+
+        committed = values.get("step_committed")
+        reason = str(values.get("step_abort_reason", "") or "")
+        if committed is None:
+            # No observation at all. NOT the same as a discarded step, and not
+            # the same as a clean one.
+            self.series.loss_status.append(STEP_DISCARDED)
+            self.series.step_abort_reason.append(NO_ENGINE_OBSERVATION)
+        elif float(committed) >= 1.0:
+            self.series.loss_status.append(STEP_MEASURED)
+            self.series.step_abort_reason.append("")
+        else:
+            self.series.loss_status.append(STEP_DISCARDED)
+            self.series.step_abort_reason.append(reason or "the engine gave no reason")
+
+        self.series.window_tokens.append(_as_float(values.get("window_tokens")))
+        self.series.grad_pre_clip_norm.append(
+            _as_float(values.get("grad_pre_clip_norm"))
+        )
+        self.series.grad_clipped.append(_as_float(values.get("grad_clipped")))
+        self.series.grad_finite.append(_as_float(values.get("grad_finite")))
+        self.series.grad_observation_reason.append(
+            str(values.get("grad_observation_reason", "") or "")
+        )
+        self.series.gate_pre_projection.append(
+            self._pre_projection_gate.pop() if self._pre_projection_gate else float("nan")
+        )
+
+    def observe_pre_projection(self, step_idx: int) -> None:
+        """The engine's pre-projection hook (E4).
+
+        Called from inside the effective step, immediately before learnable
+        gates are clamped back into range. It buffers ONE value, which the
+        progress callback then consumes on the same step, so the two hooks stay
+        step-aligned without either needing to know the other's schedule.
+        """
+        del step_idx
+        self._pre_projection_gate.append(_safe_float(self._gate_value))
 
 
 def _grad_rms(parameters: Sequence[Any]) -> float:
@@ -173,6 +382,21 @@ def _grad_rms(parameters: Sequence[Any]) -> float:
     if count == 0:
         return float("nan")
     return (total / count) ** 0.5
+
+
+def _as_float(value: Any) -> float:
+    """A reported number, or NaN when nothing was reported.
+
+    NaN and not zero: the feature math already treats a non-finite entry as
+    unmeasurable, while a zero would read as a real measurement of zero -- a
+    dead gradient, an untouched gate, a step that cost nothing.
+    """
+    if value is None:
+        return float("nan")
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float("nan")
 
 
 def _safe_float(reader: Callable[[], float]) -> float:
