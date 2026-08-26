@@ -9,6 +9,8 @@ as data rather than propagated as an error.
 from __future__ import annotations
 
 import math
+import pathlib
+import tempfile
 
 import pytest
 
@@ -20,6 +22,17 @@ from scale1_line.probe_runner import (
     rung_index,
 )
 from scale1_line.row_contract import RANKING_RUNGS, Horizon, MeasurementStatus
+from scale1_line.side_store import SideStore
+
+#: The fixed diagnostic batch of section 9.6. A sentinel rather than real
+#: tokens: what these tests check is that it REACHES the sampler, which is the
+#: wiring that decides whether the activation series is comparable at all.
+_DIAGNOSTIC_BATCH = ("diagnostic-batch", 900000000)
+
+
+def _fresh_store() -> SideStore:
+    """A real store on a real filesystem -- H13, and it exercises the packing."""
+    return SideStore(pathlib.Path(tempfile.mkdtemp()) / "store")
 
 
 class _Handle:
@@ -108,6 +121,8 @@ class Harness:
         self.sample_is_empty = sample_is_empty
         self.handle: _Handle | None = None
         self.fingerprint = "base_aaa"
+        self.sampled_batches: list[object] = []
+        self.store = _fresh_store()
 
     def capture(self):
         self.calls.append("capture")
@@ -139,9 +154,10 @@ class Harness:
     def base_fingerprint(self) -> str:
         return self.fingerprint
 
-    def activation_sample(self, handle):
+    def activation_sample(self, handle, batch):
         """A block that shrinks its input a little -- a plausible reading."""
         self.calls.append("activation_sample")
+        self.sampled_batches.append(batch)
         if self.sample_is_empty:
             return None
         block_input = [[1.0, 0.0], [0.0, 1.0]]
@@ -181,8 +197,10 @@ class Harness:
             base_forward=self.base_forward,
             base_fingerprint=self.base_fingerprint,
             activation_sample=self.activation_sample,
+            diagnostic_batch=_DIAGNOSTIC_BATCH,
             score_capability=self.score_capability,
             read_memory=self.read_memory,
+            side_store=self.store,
             clock=_Clock(),
         )
         kwargs.update(overrides)
@@ -400,7 +418,11 @@ def test_the_representation_is_read_while_the_candidate_is_still_docked():
     order = harness.calls
     assert order.index("activation_sample") < order.index("restore")
     assert order.index("read_memory") < order.index("restore")
-    assert order.index("run_steps") < order.index("activation_sample"), (
+    # The LAST sample, not the first. Step 0 of the section 9.6 schedule is a
+    # deliberate dock-time reading; the family's headline is the one taken
+    # after the probe, and only that one is what this test is about.
+    last_sample = len(order) - 1 - order[::-1].index("activation_sample")
+    assert order.index("run_steps") < last_sample, (
         "the representation must describe the block AFTER its probe, not at dock time"
     )
 
@@ -622,10 +644,68 @@ def test_a_runner_without_a_store_says_so_instead_of_going_quiet():
     from scale1_line.row_contract import MeasurementStatus
 
     harness = Harness()
-    runner = harness.runner()
+    runner = harness.runner(side_store=None)
     reference = runner.store_large_pairs(
         "blimp",
         [PairRecord(index=0, good_score=-1.0, bad_score=-2.0, margin=1.0, correct=True)],
     )
     assert reference["status"] == MeasurementStatus.NOT_MEASURABLE.value
     assert reference["reason"]
+
+
+def test_the_activation_matrices_reach_the_store_through_a_real_probe():
+    """L5's consumption test. The family produced matrices; this is the proof
+    something CONSUMES them.
+
+    Three separate claims, because a pass on any one alone is the line's
+    recurring defect in a new place: the schedule ran, the bytes landed, and
+    the bytes are the ones the sampler produced.
+    """
+    from scale1_line.capture_schedule import capture_steps
+
+    harness = Harness()
+    result = _probe(harness.runner(), horizon=50)
+
+    captures = result.representation["captures"]
+    assert [point["step_index"] for point in captures] == list(capture_steps(50)), (
+        "the pre-registered schedule did not run inside the probe"
+    )
+    assert all(
+        point["status"] == MeasurementStatus.MEASURED.value for point in captures
+    )
+
+    read_back = harness.store.get_matrix(captures[0]["output"])
+    for got_row, want_row in zip(read_back, [[0.9, 0.1], [0.1, 0.9]], strict=True):
+        assert got_row == pytest.approx(want_row, rel=1e-6), (
+            "the stored bytes are not the sample the block produced"
+        )
+
+
+def test_the_dock_time_picture_is_taken_before_the_first_update():
+    """Step 0 is the baseline every later capture is a displacement from, and
+    it cannot come from the per-step callback -- that fires only after a step
+    has already changed the block."""
+    harness = Harness()
+    result = _probe(harness.runner(), horizon=50)
+
+    first = result.representation["captures"][0]
+    assert first["step_index"] == 0
+    assert harness.calls.index("activation_sample") < harness.calls.index("run_steps")
+
+
+def test_the_diagnostic_batch_reaches_the_sampler_rather_than_the_training_text():
+    harness = Harness()
+    _probe(harness.runner(), horizon=50)
+    assert harness.sampled_batches, "the sampler was never called"
+    assert all(batch is _DIAGNOSTIC_BATCH for batch in harness.sampled_batches), (
+        "a sample read on drifting text moves for two reasons at once"
+    )
+
+
+def test_an_unbuildable_candidate_carries_an_empty_capture_list_not_a_missing_one():
+    """No dock, no pictures. The list is empty and present: absent would read
+    as a family that never had a schedule."""
+    harness = Harness(dock_raises=True)
+    result = _probe(harness.runner(), horizon=50)
+    assert result.representation["captures"] == []
+    assert result.representation["status"] == MeasurementStatus.NOT_MEASURABLE.value

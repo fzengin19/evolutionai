@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
 from . import representation_probe
+from .activation_capture import ActivationCapture
 from .capability_probe import SetScore, as_row_block as capability_row_block
 from .cost_model import decompose_memory
 from .features import derive
@@ -265,9 +266,14 @@ class ProbeRunner:
     third of what the probe exists to collect, and the run would look
     complete. So the composition root has to name them.
 
-        activation_sample: given the docked handle, returns the block's
-            `(input, output)` on a small sample, or `None` when the handle
-            cannot produce one.
+        activation_sample: given the docked handle AND the fixed diagnostic
+            batch, returns the block's `(input, output)` on that batch, or
+            `None` when the handle cannot produce one.
+        diagnostic_batch: the batch of section 9.6, drawn once per tour and
+            identical for every candidate in it. Required rather than left to
+            the sampler's closure: a sample read on the step's own training
+            text would move because the block changed AND because its input
+            changed, and no later analysis can separate the two.
         score_capability: given the docked handle and the set names scheduled
             at this horizon, returns one `SetScore` per set.
         read_memory: peak reserved, parameter and optimizer-state bytes for
@@ -277,6 +283,19 @@ class ProbeRunner:
             supply one, because without it the large capability sets' per-pair
             records cannot be kept and the row falls back to recording their
             absence. The composition root supplies it.
+        diagnostic_batch: see above. The composition root MUST draw it once
+            per tour with `base_seed + 900000000 + chain_index` and hand the
+            SAME object to every candidate in the tour. A batch drawn per
+            candidate would still produce a full capture series, and every
+            number in it would be incomparable to every other candidate's.
+        activation_sample (again, on cost): the sampler runs a forward pass
+            per capture point. It MUST run under `no_grad`, in eval mode, and
+            restore the network's training flag -- the library's own
+            `EvalDriver` is the precedent. A sampler that advances the RNG or
+            leaves the module in eval would change the very run it is
+            observing, and the row would record a probe that no longer exists.
+            The runner cannot check this; the root proves it with a fixed-seed
+            segment whose loss curve is bit-identical with capture on and off.
         run_steps: trains the island. It is called with `steps`, `crn_seed`,
             `on_progress` AND `pre_projection_observer`, and the composition
             root's implementation MUST attach the latter to the train loop's
@@ -295,7 +314,8 @@ class ProbeRunner:
         run_steps: Callable[..., None],
         base_forward: Callable[..., Sequence[float]],
         base_fingerprint: Callable[[], str],
-        activation_sample: Callable[[Any], Any],
+        activation_sample: Callable[[Any, Any], Any],
+        diagnostic_batch: Any,
         score_capability: Callable[..., Sequence[SetScore]],
         read_memory: Callable[[], Mapping[str, int]],
         base_arm: BaseArm | None = None,
@@ -309,6 +329,7 @@ class ProbeRunner:
         self._base_forward = base_forward
         self._base_fingerprint = base_fingerprint
         self._activation_sample = activation_sample
+        self._diagnostic_batch = diagnostic_batch
         self._score_capability = score_capability
         self._read_memory = read_memory
         self._base_arm = base_arm if base_arm is not None else BaseArm()
@@ -366,7 +387,7 @@ class ProbeRunner:
                     horizon=steps, handle=None, reason=unbuilt
                 )
                 result.representation = self._representation_block(
-                    horizon=steps, handle=None, reason=unbuilt
+                    horizon=steps, handle=None, reason=unbuilt, captures=()
                 )
                 return result
 
@@ -374,11 +395,24 @@ class ProbeRunner:
             result.identity_deviation = _identity_deviation(handle)
             result.dock_time_loss = float(base_series[0]) if base_series else None
 
+            # Step 0 is post-dock and pre-first-update, so it cannot come
+            # from the per-step callback: that fires only after a step has
+            # happened. It is the baseline every later capture is a
+            # displacement from, and the runner is the only place it exists.
+            capture = ActivationCapture(
+                horizon=steps,
+                sampler=self._activation_sample,
+                diagnostic_batch=self._diagnostic_batch,
+                store=self._side_store,
+            )
+            capture.capture(0, handle)
+
             collector = StepSeriesCollector(
                 island_parameters=handle.island_parameters,
                 layer_parameters=handle.layer_parameters,
                 gate_value=handle.gate_value,
                 optimizer_metrics=getattr(handle, "optimizer_metrics", None),
+                scheduled_capture=lambda step: capture.capture(step, handle),
                 clock=self._clock,
             )
             collector.start()
@@ -412,7 +446,7 @@ class ProbeRunner:
                 horizon=steps, handle=handle, reason=""
             )
             result.representation = self._representation_block(
-                horizon=steps, handle=handle, reason=""
+                horizon=steps, handle=handle, reason="", captures=capture.points
             )
             result.probe_status = (
                 ProbeStatus.COMPLETED
@@ -517,9 +551,30 @@ class ProbeRunner:
         return ref.as_row_value()
 
     def _representation_block(
+        self,
+        *,
+        horizon: int,
+        handle: Any,
+        reason: str,
+        captures: Sequence[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """What the block did to its input, plus where the matrices went.
+
+        The three scalars stay in the row where a human can read them. The
+        matrices they were read off go to the store, and `captures` is how the
+        row proves the section 9.6 schedule actually ran -- a family that
+        reports a cosine and no captures is a family that measured once and
+        called it a series.
+        """
+        block = self._representation_reading(
+            horizon=horizon, handle=handle, reason=reason
+        )
+        block["captures"] = [dict(point) for point in captures]
+        return block
+
+    def _representation_reading(
         self, *, horizon: int, handle: Any, reason: str
     ) -> dict[str, Any]:
-        """Read what the block did to its input, on a small activation sample."""
         if not representation_is_scheduled(horizon):
             return unscheduled_representation_observation(horizon)
         if handle is None:
@@ -527,7 +582,7 @@ class ProbeRunner:
                 reason or "no docked candidate to sample"
             )
         try:
-            sample = self._activation_sample(handle)
+            sample = self._activation_sample(handle, self._diagnostic_batch)
         except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
             return unmeasurable_representation_observation(
                 f"the activation sampler failed: {type(exc).__name__}: {exc}"

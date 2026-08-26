@@ -235,6 +235,11 @@ class StepSeriesCollector:
             twice per step for a single reading. Optional because not every
             optimizer exposes one, and a missing signal is recorded as absent
             rather than as zero.
+        scheduled_capture: called with the completed step index on every step,
+            inside the observer's own billing window. It decides for itself
+            whether this step is on the section 9.6 schedule; the collector
+            does not know the schedule and must not, because a collector that
+            knew it would be a second place for it to drift.
         clock: injected so the step-time series is testable without sleeping.
     """
 
@@ -245,12 +250,14 @@ class StepSeriesCollector:
         layer_parameters: Callable[[], Sequence[Sequence[Any]]],
         gate_value: Callable[[], float],
         optimizer_metrics: Callable[[], Any] | None = None,
+        scheduled_capture: Callable[[int], None] | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self._island_parameters = island_parameters
         self._layer_parameters = layer_parameters
         self._gate_value = gate_value
         self._optimizer_metrics = optimizer_metrics
+        self._scheduled_capture = scheduled_capture
         self._clock = clock
         self.series = StepSeries()
         self._last_tick: float | None = None
@@ -306,6 +313,13 @@ class StepSeriesCollector:
         )
         self._record_weight_dynamics()
         self._record_engine_observation(getattr(snapshot, "extras", None))
+        # The section 9.6 pictures are taken HERE, inside the window the
+        # observer is billed for, and not from a second callback chained after
+        # this one. A capture running after `_last_release` is set would land
+        # in the NEXT step's `step_seconds` -- which is the exact bug L3 was
+        # opened for, reintroduced by a capture that looks entirely separate.
+        if self._scheduled_capture is not None:
+            self._scheduled_capture(len(self.series.loss))
         # Last, so it covers everything above it.
         self.series.observer_seconds.append(float(self._clock() - now))
         self._last_release = self._clock()

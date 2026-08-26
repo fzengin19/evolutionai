@@ -22,6 +22,7 @@ from __future__ import annotations
 from enum import Enum, IntEnum
 from typing import Any
 
+from .capture_schedule import capture_steps
 from .lanes import Lane, ProbabilityOrigin, probability_is_wellformed
 
 #: The shared wire format the offline analysis tooling reads.
@@ -726,6 +727,11 @@ def _validate_representation(
             representation, "representation", probe_completed=probe_completed
         )
 
+    ok, why = _validate_captures(
+        representation.get("captures"), horizon, probe_completed=probe_completed
+    )
+    if not ok:
+        return False, why
     for key in REPRESENTATION_FIELDS:
         if key not in representation:
             return False, f"representation.{key} is required"
@@ -737,6 +743,90 @@ def _validate_representation(
                 "a zero there means the activation sample was empty and the "
                 "three quantities describe nothing"
             )
+    return True, ""
+
+
+#: Every field one section 9.6 capture point carries.
+CAPTURE_POINT_FIELDS: tuple[str, ...] = ("step_index", "status", "reason", "input", "output")
+
+
+def _validate_captures(
+    captures: Any, horizon: int, *, probe_completed: bool
+) -> tuple[bool, str]:
+    """The section 9.6 schedule, checked against the row rather than trusted.
+
+    The strict case is the one that matters: a probe that RAN TO COMPLETION
+    must carry exactly the pre-registered step indices, no more and no fewer.
+    That is what makes "the schedule does not vary by candidate" a property of
+    the data instead of a property of the code that wrote it -- a capture path
+    that quietly stopped firing would otherwise produce rows that validate.
+    """
+    if not isinstance(captures, list):
+        return False, (
+            "representation.captures is required when the family is scheduled; "
+            "a measured cosine with no capture list is one reading wearing the "
+            "costume of a series"
+        )
+    seen: list[int] = []
+    for index, point in enumerate(captures):
+        if not isinstance(point, dict):
+            return False, f"representation.captures[{index}] is not a block"
+        for key in CAPTURE_POINT_FIELDS:
+            if key not in point:
+                return False, f"representation.captures[{index}].{key} is required"
+        try:
+            status = MeasurementStatus(point.get("status"))
+        except ValueError:
+            return False, (
+                f"representation.captures[{index}].status "
+                f"{point.get('status')!r} is not typed"
+            )
+        if status is MeasurementStatus.MEASURED:
+            for side in ("input", "output"):
+                if not isinstance(point.get(side), dict) or not point[side].get("digest"):
+                    return False, (
+                        f"representation.captures[{index}].{side} must reference "
+                        "stored bytes when the point is measured"
+                    )
+        elif status is MeasurementStatus.NOT_MEASURABLE:
+            if not str(point.get("reason", "")).strip():
+                return False, (
+                    f"representation.captures[{index}] is not_measurable with no "
+                    "reason; a gap in the schedule must say why it is there"
+                )
+        else:
+            return False, (
+                f"representation.captures[{index}] is {status.value}; a capture "
+                "point is taken or it is unmeasurable, never unscheduled -- the "
+                "schedule decides which steps exist, not which are skipped"
+            )
+        step = point.get("step_index")
+        if not isinstance(step, int) or step < 0:
+            return False, (
+                f"representation.captures[{index}].step_index must be a step number"
+            )
+        if seen and step <= seen[-1]:
+            return False, (
+                "representation.captures must ascend by step index; "
+                f"{step} follows {seen[-1]}"
+            )
+        seen.append(step)
+
+    expected = capture_steps(int(horizon))
+    if probe_completed:
+        if tuple(seen) != expected:
+            return False, (
+                f"representation.captures visited {tuple(seen)} but the "
+                f"pre-registered schedule for N={horizon} is {expected}; a "
+                "completed probe takes every point or the schedule varied"
+            )
+        return True, ""
+    unknown = [step for step in seen if step not in expected]
+    if unknown:
+        return False, (
+            f"representation.captures visited {unknown}, which the schedule for "
+            f"N={horizon} does not contain"
+        )
     return True, ""
 
 

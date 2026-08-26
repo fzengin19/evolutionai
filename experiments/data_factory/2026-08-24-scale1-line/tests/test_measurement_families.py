@@ -48,6 +48,7 @@ from scale1_line.retention_probe import (
     plan_from_validation_stream,
 )
 from scale1_line.preregistration import ANCHOR_BATCH_COUNT
+from scale1_line.capture_schedule import capture_steps
 from scale1_line.probe_region import ProbeRegion
 from scale1_line.row_contract import (
     CAPABILITY_POOLED_SET,
@@ -336,9 +337,7 @@ def test_an_anchor_block_passes_the_row_contract():
         # N50 schedules no capability sets; the representation family runs
         # wherever a candidate is docked, which includes the screen.
         "capability": unscheduled_capability_observation(50),
-        "representation": measure_representation(
-            [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
-        ).as_row_block(),
+        "representation": _measured_representation(50),
     }
     ok, why = validate_row(row)
     assert ok, why
@@ -635,12 +634,44 @@ def _contract_row(horizon=125, **overrides):
         "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
         "cost": _measured_cost(),
         "capability": _measured_capability(horizon),
-        "representation": measure_representation(
-            [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
-        ).as_row_block(),
+        "representation": _measured_representation(horizon),
     }
     row.update(overrides)
     return row
+
+
+def _captures(horizon):
+    """The full section 9.6 schedule, as a completed probe must carry it."""
+    return [
+        {
+            "step_index": step,
+            "status": "measured",
+            "reason": "",
+            "input": {
+                "digest": f"in{step:029d}",
+                "schema_id": "representation/activation_input",
+                "shape": [2, 2],
+                "dtype": "float32_base64",
+                "byte_length": 32,
+            },
+            "output": {
+                "digest": f"out{step:028d}",
+                "schema_id": "representation/activation_output",
+                "shape": [2, 2],
+                "dtype": "float32_base64",
+                "byte_length": 32,
+            },
+        }
+        for step in capture_steps(int(horizon))
+    ]
+
+
+def _measured_representation(horizon):
+    block = measure_representation(
+        [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
+    ).as_row_block()
+    block["captures"] = _captures(horizon)
+    return block
 
 
 def test_the_baseline_contract_row_validates():
@@ -966,3 +997,75 @@ def test_the_recorded_draw_is_plain_row_data():
 
     assert json.loads(json.dumps(value)) == value
     assert value["batch_size"] == 4
+
+
+# --- L5: the schedule is a property of the ROW, not of the code -------------
+
+
+def test_a_representation_reading_with_no_captures_is_refused():
+    """The defect in contract form: three scalars that look like a family,
+    and the matrices they were read off nowhere in the row."""
+    row = _contract_row()
+    del row["representation"]["captures"]
+    ok, why = validate_row(row)
+    assert not ok
+    assert "captures" in why
+
+
+def test_a_completed_probe_that_skipped_capture_points_is_refused():
+    """A capture path that quietly stopped firing must not produce rows that
+    validate. This is the whole reason the schedule is checked against the row
+    instead of trusted to the writer."""
+    row = _contract_row(horizon=125)
+    row["representation"]["captures"] = _captures(125)[:3]
+    ok, why = validate_row(row)
+    assert not ok
+    assert "schedule" in why
+
+
+def test_a_capture_point_off_the_schedule_is_refused():
+    """The other direction. A schedule that GREW for one candidate is the same
+    outcome-dependent missingness as one that shrank."""
+    row = _contract_row(horizon=125)
+    captures = _captures(125)
+    extra = dict(captures[-1])
+    extra["step_index"] = 100
+    row["representation"]["captures"] = sorted(
+        captures + [extra], key=lambda point: point["step_index"]
+    )
+    ok, why = validate_row(row)
+    assert not ok
+
+
+def test_a_failed_capture_point_must_say_why_but_does_not_void_the_family():
+    """H4 in contract form: eleven good pictures and one failure is eleven
+    pictures of data -- provided the failure names its reason."""
+    row = _contract_row(horizon=125)
+    captures = _captures(125)
+    captures[2] = {
+        "step_index": captures[2]["step_index"],
+        "status": "not_measurable",
+        "reason": "",
+        "input": None,
+        "output": None,
+    }
+    row["representation"]["captures"] = captures
+    ok, why = validate_row(row)
+    assert not ok, "a gap with no reason was accepted"
+    assert "reason" in why
+
+    captures[2]["reason"] = "the device dropped the sample"
+    ok, why = validate_row(row)
+    assert ok, why
+
+
+def test_a_measured_capture_point_without_stored_bytes_is_refused():
+    """`measured` with no digest is a point claiming a picture that is not in
+    the store -- unrecoverable, and invisible until someone tries to read it."""
+    row = _contract_row(horizon=125)
+    captures = _captures(125)
+    captures[0]["output"] = None
+    row["representation"]["captures"] = captures
+    ok, why = validate_row(row)
+    assert not ok
+    assert "stored bytes" in why

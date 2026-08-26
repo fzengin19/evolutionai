@@ -11,6 +11,7 @@ import json
 
 import pytest
 
+from scale1_line.capture_schedule import capture_steps
 from scale1_line.integrity import (
     HALT_MARKER_NAME,
     STOP_SENTINEL_NAME,
@@ -84,7 +85,7 @@ def _row(*, candidate_id="cand_0", lane="top", probability=None, horizon=50, **e
         "recovery": {"criterion_id": "joint_recovery_1", "recovered": False},
         "cost": _cost_block(),
         "capability": _capability_block(horizon),
-        "representation": _representation_block(),
+        "representation": _representation_block(horizon),
     }
     row.update(extra)
     return row
@@ -146,7 +147,7 @@ def _capability_block(horizon):
     }
 
 
-def _representation_block():
+def _representation_block(horizon):
     return {
         "status": "measured",
         "reason": "",
@@ -155,7 +156,33 @@ def _representation_block():
         "effective_rank": 1.9,
         "output_dimension": 2,
         "sample_size": 2,
+        "captures": _captures(horizon),
     }
+
+def _captures(horizon):
+    """The full section 9.6 schedule, as a completed probe must carry it."""
+    return [
+        {
+            "step_index": step,
+            "status": "measured",
+            "reason": "",
+            "input": {
+                "digest": f"in{step:029d}",
+                "schema_id": "representation/activation_input",
+                "shape": [2, 2],
+                "dtype": "float32_base64",
+                "byte_length": 32,
+            },
+            "output": {
+                "digest": f"out{step:028d}",
+                "schema_id": "representation/activation_output",
+                "shape": [2, 2],
+                "dtype": "float32_base64",
+                "byte_length": 32,
+            },
+        }
+        for step in capture_steps(int(horizon))
+    ]
 
 
 def _event(**overrides):

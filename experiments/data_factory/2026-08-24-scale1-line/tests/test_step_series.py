@@ -435,6 +435,47 @@ def test_the_step_clock_stops_charging_the_candidate_for_the_instrument():
     collector.series.assert_aligned()
 
 
+def test_a_scheduled_capture_is_billed_to_the_instrument_not_to_the_candidate():
+    """L5's cost lands where L3 put every other observer cost.
+
+    The section 9.6 pictures are expensive -- a forward pass on the diagnostic
+    batch -- and they happen on some steps and not others. Billed to the
+    candidate, they would make every capture step look slow, and step time is
+    a FEATURE: the predictor would learn to read the schedule off the step
+    clock. The exact numbers below are the point. Each callback consumes two
+    ticks, the capture consumes two more, and every gap one; billed correctly
+    the step is 1.0 on both steps whether or not a picture was taken.
+    """
+    captured: list[int] = []
+    clock = _FakeClock([float(tick) for tick in range(20)])
+
+    def capture(step_index: int) -> None:
+        captured.append(step_index)
+        clock()  # the picture costs a tick, which is the whole point
+
+    collector = _collector(clock=clock, scheduled_capture=capture)
+    collector.start()
+    collector(_Snapshot(0, loss=1.0, lr=1e-4))
+    collector(_Snapshot(1, loss=1.0, lr=1e-4))
+
+    assert captured == [1, 2], (
+        "the capture must be told which step just COMPLETED, so step 0 stays "
+        "the runner's dock-time reading"
+    )
+    # The discriminating pair. A callback without a capture reads one tick of
+    # observer time; with one it reads two, and the extra tick lands HERE and
+    # not in `step_seconds`, which stays 1.0 on both steps. Run this same
+    # capture from a second callback chained after the collector and the tick
+    # moves into the next step instead -- which is L3's bug, restored by a
+    # feature that looks unrelated to it.
+    assert collector.series.observer_seconds == [2.0, 2.0], (
+        "the capture is not being billed to the instrument"
+    )
+    assert collector.series.step_seconds == [1.0, 1.0], (
+        "the candidate is being charged for the picture taken of it"
+    )
+
+
 # --- L2: weight and update dynamics ---------------------------------------
 # Protocol section 5.E promised these and nothing measured them. They are the
 # answer to "did this block MOVE", which loss stops answering once a chain is

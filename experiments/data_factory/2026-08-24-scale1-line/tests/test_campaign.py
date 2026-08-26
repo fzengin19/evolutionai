@@ -25,6 +25,7 @@ from scale1_line.lanes import Lane
 from scale1_line.ledger import Ledger
 from scale1_line.null_canary import CanaryReading
 from scale1_line.probe_runner import ProbeResult, ProbeStatus
+from scale1_line.capture_schedule import capture_steps
 from scale1_line.representation_probe import measure as measure_representation
 from scale1_line.row_builder import RowBuilder
 from scale1_line.row_contract import (
@@ -119,7 +120,7 @@ class _StubRunner:
                 "decomposition_inconsistent": False,
             },
             capability=_capability_reading(horizon),
-            representation=_representation_reading(),
+            representation=_representation_reading(horizon),
         )
 
 
@@ -139,7 +140,12 @@ def _unbuilt_capability(horizon):
 def _unbuilt_representation(horizon):
     if not representation_is_scheduled(horizon):
         return unscheduled_representation_observation(int(horizon))
-    return unmeasurable_representation_observation("the candidate did not construct")
+    block = unmeasurable_representation_observation("the candidate did not construct")
+    # No dock, so no pictures. An empty list, not a missing key: the family
+    # reports that the schedule produced nothing, which is different from a
+    # family that never had a schedule.
+    block["captures"] = []
+    return block
 
 
 def _capability_reading(horizon):
@@ -168,10 +174,42 @@ def _capability_reading(horizon):
     )
 
 
-def _representation_reading():
-    return measure_representation(
+def _representation_reading(horizon):
+    block = measure_representation(
         [[1.0, 0.0], [0.0, 1.0]], [[0.9, 0.1], [0.1, 0.9]]
     ).as_row_block()
+    block["captures"] = _captures(horizon)
+    return block
+
+def _captures(horizon):
+    """The full section 9.6 schedule, as a completed probe must carry it.
+
+    Written out rather than stubbed with one point: the contract checks the
+    step indices against the pre-registered schedule, and a fixture that
+    carried fewer would be a fixture asserting the schedule may shrink.
+    """
+    return [
+        {
+            "step_index": step,
+            "status": MeasurementStatus.MEASURED.value,
+            "reason": "",
+            "input": {
+                "digest": f"in{step:029d}",
+                "schema_id": "representation/activation_input",
+                "shape": [4, 2],
+                "dtype": "float32_base64",
+                "byte_length": 64,
+            },
+            "output": {
+                "digest": f"out{step:028d}",
+                "schema_id": "representation/activation_output",
+                "shape": [4, 2],
+                "dtype": "float32_base64",
+                "byte_length": 64,
+            },
+        }
+        for step in capture_steps(int(horizon))
+    ]
 
 
 def _analytic_cost(spec):

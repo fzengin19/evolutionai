@@ -35,10 +35,21 @@ checkpoint hash and never copied per candidate -- that distinction is the
 whole difference between this store and the whole-model candidate
 checkpoints section 11 rejected, which were 75-90 MB each and duplicated a
 base that never changed.
+
+Payloads come in two encodings and every entry declares which one it is in its
+`dtype`. Ordinary payloads are nested JSON. Float32 matrices -- the activation
+samples of section 6.3 -- are packed binary inside base64, because a float
+printed as text costs about three times the four bytes it is: measured on a
+256x192 sample, nested lists compress to 443 KB and base64 to 196 KB. The
+JSON-not-torch argument survives the change intact, which is the point of
+choosing base64 over a tensor format: `base64` and `struct` are standard
+library, so the reader ten months from now still needs nothing installed.
 """
 from __future__ import annotations
 
+import base64
 import json
+import struct
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,6 +59,11 @@ from .data_identity import canonical_bytes, digest_bytes
 
 #: Bumped when the ON-DISK layout changes, never for a payload's own meaning.
 STORE_FORMAT_VERSION = 1
+
+#: The dtype an entry carries when its payload is a float32 matrix packed as
+#: base64 rather than as nested JSON lists. Declared in the entry, so a reader
+#: never has to guess which of the two encodings it is holding.
+FLOAT32_MATRIX_DTYPE = "float32_base64"
 
 #: How many hex characters of the digest name an entry. Full-length names make
 #: directory listings unreadable and buy nothing: 32 hex characters is 128
@@ -154,6 +170,37 @@ class SideStore:
         staging.replace(path)
         return ref
 
+    def put_matrix(
+        self, rows: Any, *, schema_id: str
+    ) -> StoredRef:
+        """Store a 2-D float32 matrix, packed rather than printed.
+
+        The rows must all be the same length. A ragged sample is refused
+        rather than padded: padding would put invented numbers into an
+        activation matrix, and nothing downstream could tell them from
+        measured ones.
+        """
+        payload, shape = _pack_float32_matrix(rows)
+        return self.put(
+            payload, schema_id=schema_id, shape=shape, dtype=FLOAT32_MATRIX_DTYPE
+        )
+
+    def get_matrix(self, ref: StoredRef | Mapping[str, Any]) -> list[list[float]]:
+        """Read a matrix stored by `put_matrix` back as nested lists.
+
+        Refuses a reference whose dtype is not the packed one instead of
+        guessing at the encoding: a wrong guess here returns numbers, and
+        numbers that are wrong in a plausible way are the worst failure this
+        store can have.
+        """
+        dtype = ref.dtype if isinstance(ref, StoredRef) else str(ref.get("dtype", ""))
+        if dtype != FLOAT32_MATRIX_DTYPE:
+            raise ValueError(
+                f"entry dtype is {dtype!r}, not {FLOAT32_MATRIX_DTYPE!r}; use "
+                "`get` for a JSON payload"
+            )
+        return _unpack_float32_matrix(self.get(ref))
+
     def get(self, ref: StoredRef | Mapping[str, Any]) -> Any:
         """Read one payload back, verifying it is what the reference promised.
 
@@ -194,3 +241,43 @@ def _shape_of(payload: Any) -> tuple[int, ...]:
             break
         current = current[0]
     return tuple(shape)
+
+
+def _pack_float32_matrix(rows: Any) -> tuple[dict[str, Any], tuple[int, int]]:
+    """Nested sequences to a base64 payload plus its shape.
+
+    The width travels INSIDE the payload, not only in the entry's `shape`.
+    The store hashes payloads, so a width carried in the payload is a width
+    that cannot drift from the bytes it describes -- and it means one packed
+    matrix can be un-packed by a reader holding nothing but the entry.
+    """
+    materialized = [[float(value) for value in row] for row in rows]
+    if not materialized:
+        return {"encoding": "float32_le", "width": 0, "base64": ""}, (0, 0)
+    width = len(materialized[0])
+    for index, row in enumerate(materialized):
+        if len(row) != width:
+            raise ValueError(
+                f"row {index} has width {len(row)}, not {width}: an activation "
+                "sample must be rectangular"
+            )
+    flat = [value for row in materialized for value in row]
+    packed = struct.pack(f"<{len(flat)}f", *flat)
+    return (
+        {
+            "encoding": "float32_le",
+            "width": width,
+            "base64": base64.b64encode(packed).decode("ascii"),
+        },
+        (len(materialized), width),
+    )
+
+
+def _unpack_float32_matrix(payload: Mapping[str, Any]) -> list[list[float]]:
+    encoded = str(payload["base64"])
+    width = int(payload["width"])
+    if not encoded or width == 0:
+        return []
+    raw = base64.b64decode(encoded)
+    flat = list(struct.unpack(f"<{len(raw) // 4}f", raw))
+    return [flat[start : start + width] for start in range(0, len(flat), width)]

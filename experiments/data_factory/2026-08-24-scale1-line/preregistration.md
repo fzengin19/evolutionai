@@ -386,6 +386,35 @@ Powers of two rather than a fixed interval because the interesting motion is
 at the start: a docked block does most of its adapting in the first tens of
 steps, and a uniform grid would either miss it or pay for it everywhere.
 
+**Clarification added 2026-08-27, before any data exists.** Three things the
+paragraphs above left to the implementation, pinned here because the
+implementation was about to choose them silently:
+
+    activation sample input:       the fixed diagnostic batch above, NOT the
+                                   step's own training batch. A sample read on
+                                   drifting text moves for two reasons at once
+                                   and no later analysis can separate them.
+    step 0 means:                  post-dock, pre-first-update. It is the
+                                   baseline every later capture is a
+                                   displacement from, and it is taken by the
+                                   runner rather than by the per-step callback,
+                                   which fires only after a step has happened.
+    sample geometry:               256 token positions x the block output
+                                   width, float32. 256 because effective rank
+                                   over a `dim`-wide output is capped at the
+                                   row count, and at scale_1 dim is 192 -- a
+                                   128-row sample would report a bound as a
+                                   measurement.
+
+If the storage cost is ever judged unacceptable, the number that moves is the
+sample geometry. The SCHEDULE does not move, for the reason the paragraph
+above this one gives: a schedule that can be relaxed is a schedule that can be
+relaxed for the candidates whose readings are inconvenient.
+
+A capture point that fails records `not_measurable` with a reason FOR THAT
+POINT. It does not void the family and it does not void the row: a probe with
+eleven good pictures and one failure is eleven pictures of data (H4).
+
 ### 9.7 Data identity — what is recorded, and how often it is computed
 
 Frozen 2026-08-27. Pinned here because one of these numbers is expensive

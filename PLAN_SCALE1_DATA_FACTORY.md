@@ -1012,6 +1012,69 @@ checkpoint hash. This is what separates the store from the whole-model
 candidate checkpoints §11 rejected — those were 75–90 MB each and duplicated
 a base that never changed.
 
+### 6.3 The activation-sample capture — geometry, input, encoding, cost
+
+§6.1 says the representation family's two activation matrices must survive
+collection. §9.6 of the pre-registration says WHEN they are taken. Four things
+neither of them pins are pinned here, before the code exists, for the reason
+§9 gives about thresholds: a capture geometry that lives only in code can be
+shrunk after the data is seen, and shrinking it looks like a run that
+completed.
+
+**The input is the fixed diagnostic batch, not the training batch.** §9.6
+attaches the diagnostic batch to the token-level metrics by name; it governs
+the activation samples too. A sample read on whatever text the step happened
+to draw would move for two reasons at once — the block changed, and its input
+changed — and no offline analysis can separate them afterwards. One fixed
+batch across every capture point and every candidate makes the sample series
+a reading of the block alone.
+
+**Step 0 is post-dock, pre-first-update.** It is the freshly docked block,
+before any gradient has touched it, and it is the baseline every later point
+is a displacement from. It cannot come from the per-step callback, which by
+construction fires after a step; the runner takes it directly. When the final
+step is itself a power of two the two schedule entries collapse to one
+capture, not two.
+
+**Sample geometry: 256 token positions × the block's output width, float32.**
+256 rather than a smaller number because the effective rank of a `dim`-wide
+output cannot be estimated from fewer than `dim` rows without capping the
+statistic at the sample size — at scale_1 that is 192, and a 128-row sample
+would report a bounded rank as though it were a measured one. The knob that
+moves if the cost is unacceptable is this number, never the schedule: a
+schedule that varies is a schedule that can vary by outcome.
+
+**Encoding: raw float32, base64, inside the JSON envelope.** The store's
+JSON-not-torch argument (§6.2) is about a reader ten months from now, and
+base64 keeps it — `base64` and `struct` are standard library, no numpy, no
+torch. What it does not keep is the bloat: measured on a 256×192 float32
+sample, nested JSON lists compress to 443 KB while base64 compresses to
+196 KB, because a float printed as text costs three times the four bytes it
+is. The store therefore carries a declared binary payload path alongside the
+JSON one, and the entry says which it is in its `dtype`.
+
+That ratio is a property of the regime, not a law, and it is written down
+here because the test that guards it had to learn the difference: a
+degenerate matrix — sixty-four copies of one arithmetic sequence — compresses
+BETTER as text than as packed floats, because zlib finds the repetition and
+cannot find it in the float bytes. Real activation samples are not degenerate,
+which is why the measurement above was taken on a random-normal sample of the
+real shape; the fully-identical case is handled a level up, by
+content-addressing, which stores one copy rather than compressing two.
+
+**Measured cost, stated rather than discovered later.** 196 KB per matrix,
+two matrices per capture point. Capture points per horizon are 8 at N50, 9 at
+N125, 11 at N400, 12 at N1000 and 14 at N3000. Against §1's quotas that is
+1422 points per event, ≈ 557 MB, so **≈ 5.6 GB per tour** plus 22 MB for the
+one extreme-horizon stage. The real figure will be lower and the reason is
+structural rather than hopeful: the block's input is a function of the frozen
+base and a fixed batch, so for a candidate docked above everything its input
+depends on, every candidate at an event produces the SAME input matrix and
+content-addressing stores it once. That is a property to verify in the data,
+not to assume — the upper bound above is the number this line is committing
+to carry.
+
+
 ---
 
 ## 7. The chain context (what makes this line different from the old one)
