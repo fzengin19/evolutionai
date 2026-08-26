@@ -709,3 +709,41 @@ def test_an_unbuildable_candidate_carries_an_empty_capture_list_not_a_missing_on
     result = _probe(harness.runner(), horizon=50)
     assert result.representation["captures"] == []
     assert result.representation["status"] == MeasurementStatus.NOT_MEASURABLE.value
+
+
+def test_the_headline_cosine_is_recomputable_from_the_stored_bytes():
+    """The auditor invariant. A row's cosine that cannot be checked against
+    the matrices the same row points at is a number taken on trust.
+
+    The three scalars are read off the FINAL capture's own sample, so an
+    auditor holding nothing but the store and the row can recompute them.
+    """
+    from scale1_line.representation_probe import measure as measure_representation
+
+    harness = Harness()
+    result = _probe(harness.runner(), horizon=50)
+
+    final = result.representation["captures"][-1]
+    recomputed = measure_representation(
+        harness.store.get_matrix(final["input"]),
+        harness.store.get_matrix(final["output"]),
+    ).as_row_block()
+
+    for key in ("input_output_cosine", "relative_residual_norm", "effective_rank"):
+        assert recomputed[key] == pytest.approx(
+            result.representation[key], rel=1e-5
+        ), f"{key} in the row cannot be reproduced from the stored sample"
+
+
+def test_a_family_whose_every_capture_failed_still_takes_its_own_reading():
+    """Two losses, not one. A capture path that broke must not also silence
+    the three scalars, which need no store to be computed."""
+    harness = Harness()
+    result = _probe(harness.runner(side_store=None), horizon=50)
+
+    assert result.representation["status"] == MeasurementStatus.MEASURED.value
+    assert result.representation["input_output_cosine"] is not None
+    assert all(
+        point["status"] == MeasurementStatus.NOT_MEASURABLE.value
+        for point in result.representation["captures"]
+    )

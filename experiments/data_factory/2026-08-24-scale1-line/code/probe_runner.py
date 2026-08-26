@@ -446,7 +446,11 @@ class ProbeRunner:
                 horizon=steps, handle=handle, reason=""
             )
             result.representation = self._representation_block(
-                horizon=steps, handle=handle, reason="", captures=capture.points
+                horizon=steps,
+                handle=handle,
+                reason="",
+                captures=capture.points,
+                sample=capture.last_sample,
             )
             result.probe_status = (
                 ProbeStatus.COMPLETED
@@ -557,6 +561,7 @@ class ProbeRunner:
         handle: Any,
         reason: str,
         captures: Sequence[dict[str, Any]],
+        sample: Any = None,
     ) -> dict[str, Any]:
         """What the block did to its input, plus where the matrices went.
 
@@ -567,13 +572,13 @@ class ProbeRunner:
         called it a series.
         """
         block = self._representation_reading(
-            horizon=horizon, handle=handle, reason=reason
+            horizon=horizon, handle=handle, reason=reason, sample=sample
         )
         block["captures"] = [dict(point) for point in captures]
         return block
 
     def _representation_reading(
-        self, *, horizon: int, handle: Any, reason: str
+        self, *, horizon: int, handle: Any, reason: str, sample: Any = None
     ) -> dict[str, Any]:
         if not representation_is_scheduled(horizon):
             return unscheduled_representation_observation(horizon)
@@ -581,6 +586,16 @@ class ProbeRunner:
             return unmeasurable_representation_observation(
                 reason or "no docked candidate to sample"
             )
+        if sample is not None:
+            # The final capture point's own matrices. Reading the headline off
+            # the SAME bytes the row references makes the cosine recomputable
+            # by anyone holding the store, rather than a number that has to be
+            # taken on trust -- and it drops one forward pass. A fresh sample
+            # is taken only when every capture point failed.
+            block_input, block_output = sample
+            return representation_probe.measure(
+                block_input, block_output
+            ).as_row_block()
         try:
             sample = self._activation_sample(handle, self._diagnostic_batch)
         except (AttributeError, TypeError, ValueError, RuntimeError) as exc:

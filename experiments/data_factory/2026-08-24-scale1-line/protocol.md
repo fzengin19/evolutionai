@@ -1062,6 +1062,15 @@ which is why the measurement above was taken on a random-normal sample of the
 real shape; the fully-identical case is handled a level up, by
 content-addressing, which stores one copy rather than compressing two.
 
+**The family's three scalars are read off the final capture's own matrices.**
+Not off a fresh forward pass taken a moment later. With a deterministic
+sampler the two are the same bytes, so this costs nothing and buys an auditor
+invariant: the cosine, the residual norm and the effective rank a row carries
+can be recomputed from the entries that same row points at. A number that can
+be checked is different in kind from a number that has to be trusted. When
+every capture point failed there is nothing to read off, and only then does
+the family take a reading of its own.
+
 **Measured cost, stated rather than discovered later.** 196 KB per matrix,
 two matrices per capture point. Capture points per horizon are 8 at N50, 9 at
 N125, 11 at N400, 12 at N1000 and 14 at N3000. Against §1's quotas that is

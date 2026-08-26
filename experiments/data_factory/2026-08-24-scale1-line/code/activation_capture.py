@@ -74,10 +74,26 @@ class ActivationCapture:
         self._diagnostic_batch = diagnostic_batch
         self._store = store
         self._points: list[dict[str, Any]] = []
+        #: The most recent sample that was actually taken. The family's three
+        #: headline scalars are read off THIS rather than off a fresh forward
+        #: pass, so the cosine a row carries is recomputable from the bytes
+        #: the same row points at -- an auditor can check the reading instead
+        #: of trusting it. It also saves the probe one forward pass.
+        self._last_sample: tuple[Any, Any] | None = None
 
     @property
     def points(self) -> tuple[dict[str, Any], ...]:
         return tuple(self._points)
+
+    @property
+    def last_sample(self) -> tuple[Any, Any] | None:
+        """The matrices of the most recent successful capture, or `None`.
+
+        `None` means every scheduled point failed, and the caller must go and
+        take its own reading rather than report nothing: a family that went
+        quiet because its capture path broke is two losses, not one.
+        """
+        return self._last_sample
 
     def capture(self, step_index: int, handle: Any) -> None:
         """Take the picture for this step, if the schedule calls for one.
@@ -106,6 +122,7 @@ class ActivationCapture:
         if not sample:
             return _unmeasurable(step, "the handle produced no activation sample")
         block_input, block_output = sample
+        self._last_sample = (block_input, block_output)
         try:
             input_ref = self._store.put_matrix(
                 block_input, schema_id=INPUT_SCHEMA_ID
