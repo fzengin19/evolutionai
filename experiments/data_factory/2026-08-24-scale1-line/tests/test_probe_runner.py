@@ -833,3 +833,61 @@ def test_the_per_step_memory_series_is_absent_as_non_finite_not_as_zero():
         harness.runner(read_allocated_bytes=lambda: float(next(counter))), horizon=50
     )
     assert result.series.allocated_bytes[:3] == [1.0, 2.0, 3.0]
+
+
+# --- L12: the chunk journal ------------------------------------------------
+
+
+def test_a_real_probe_seals_the_chunks_it_made_durable():
+    """The consumption test. A journal nothing seals is a journal nothing has.
+
+    The runner probes 50 steps against a chunk size of 50, so this is the N50
+    case section 6.7 names: exactly one chunk, flushed at completion.
+    """
+    harness = Harness()
+    result = _probe(harness.runner(), horizon=50)
+
+    seal = result.chunk_seal
+    assert seal["status"] == MeasurementStatus.MEASURED.value
+    assert seal["steps_covered"] == 50
+    assert [c["step_start"] for c in seal["chunks"]] == [0]
+    assert [c["step_end"] for c in seal["chunks"]] == [50]
+
+    payload = harness.store.get({"digest": seal["chunks"][0]["digest"]})
+    assert payload["candidate_id"] == "cand_0"
+    assert len(payload["series"]["crn_grown_loss_series"]) == 50
+
+
+def test_a_probe_that_died_still_sealed_what_it_had():
+    """The whole argument of section 9.6: the steps already measured cost real
+    GPU time and can never be re-measured, so an exception must not take them."""
+    harness = Harness()
+
+    def exploding_run(*, steps, crn_seed, on_progress, pre_projection_observer):
+        harness.calls.append("run_steps")
+        for index in range(37):
+            on_progress(_Snap(loss=3.0 - 0.01 * index))
+        raise RuntimeError("the device fell over")
+
+    runner = harness.runner(run_steps=exploding_run)
+    with pytest.raises(RuntimeError, match="fell over"):
+        _probe(runner, horizon=50)
+
+    # The chunks are in the store even though no row was ever built, which is
+    # exactly the case the journal exists for.
+    entries = list(harness.store.root.rglob("*.json.z"))
+    chunks = [
+        payload
+        for payload in (harness.store.get({"digest": path.stem.split(".")[0]})
+                        for path in entries)
+        if isinstance(payload, dict) and payload.get("chunk_index") is not None
+    ]
+    assert chunks, "a probe died and took 37 steps of measurement with it"
+    assert max(c["step_end"] for c in chunks) == 37
+
+
+def test_a_runner_without_a_store_reports_an_unsealed_probe_rather_than_lying():
+    harness = Harness()
+    result = _probe(harness.runner(side_store=None), horizon=50)
+    assert result.chunk_seal["status"] == MeasurementStatus.NOT_MEASURABLE.value
+    assert "side store" in result.chunk_seal["reason"]

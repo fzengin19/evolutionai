@@ -34,6 +34,7 @@ from typing import Any, Callable, Mapping, Sequence
 from . import representation_probe
 from .activation_capture import ActivationCapture
 from .capability_probe import SetScore, as_row_block as capability_row_block
+from .chunk_journal import ChunkJournal
 from .cost_model import decompose_memory, memory_trace, memory_trace_point
 from .features import derive
 from .health import assess, assess_recovery
@@ -84,6 +85,10 @@ class ProbeResult:
     #: point: a probe that does not give the memory back corrupts every event
     #: after it, and nothing else in the line would notice.
     memory_trace: dict[str, Any] = field(default_factory=dict)
+    #: The section 6.7 seal: which chunks this probe made durable as it ran.
+    #: Present even on a probe that died, because that is the probe whose
+    #: chunks are the only record of what it measured.
+    chunk_seal: dict[str, Any] = field(default_factory=dict)
     capability: dict[str, Any] = field(default_factory=dict)
     representation: dict[str, Any] = field(default_factory=dict)
     detail: str = ""
@@ -99,6 +104,7 @@ class ProbeResult:
                 "identity_preserved": self.identity_preserved,
                 "identity_deviation": dict(self.identity_deviation),
                 "attached_loss_source": "island_only_optimizer",
+                "chunk_seal": dict(self.chunk_seal),
             }
         )
         return block
@@ -335,6 +341,7 @@ class ProbeRunner:
         score_capability: Callable[..., Sequence[SetScore]],
         read_memory: Callable[[], Mapping[str, int]],
         read_allocated_bytes: Callable[[], float] | None = None,
+        chunk_manifest: Any | None = None,
         base_arm: BaseArm | None = None,
         side_store: Any = None,
         clock: Callable[[], float] = time.perf_counter,
@@ -350,6 +357,7 @@ class ProbeRunner:
         self._score_capability = score_capability
         self._read_memory = read_memory
         self._read_allocated_bytes = read_allocated_bytes
+        self._chunk_manifest = chunk_manifest
         self._base_arm = base_arm if base_arm is not None else BaseArm()
         self._side_store = side_store
         self._clock = clock
@@ -384,6 +392,12 @@ class ProbeRunner:
         # to probe -- the rule section 6.3 applies to step time, applied here.
         trace_points = [memory_trace_point("before_dock", self._read_memory_raw())]
         handle = None
+        # Hoisted so the `finally` can reach them. The tail flush has to
+        # happen on the way out even when the way out is an exception: a clean
+        # death that discarded everything since the last chunk boundary would
+        # make section 6.7's worst-case claim false.
+        journal: ChunkJournal | None = None
+        collector: StepSeriesCollector | None = None
         result = ProbeResult(
             candidate_id=str(candidate_id),
             horizon=steps,
@@ -441,12 +455,20 @@ class ProbeRunner:
             )
             capture.capture(0, handle)
 
+            journal = ChunkJournal(  # noqa: F841 -- read in the `finally`
+                candidate_id=str(candidate_id),
+                horizon=steps,
+                crn_seed=int(crn_seed),
+                store=self._side_store,
+                manifest=self._chunk_manifest,
+            )
             collector = StepSeriesCollector(
                 island_parameters=handle.island_parameters,
                 layer_parameters=handle.layer_parameters,
                 gate_value=handle.gate_value,
                 optimizer_metrics=getattr(handle, "optimizer_metrics", None),
                 scheduled_capture=lambda step: capture.capture(step, handle),
+                chunk_journal=journal,
                 allocated_bytes=self._read_allocated_bytes,
                 clock=self._clock,
             )
@@ -510,6 +532,11 @@ class ProbeRunner:
             # The fourth point, and the reason the trace exists. Taken here
             # because only after the restore does the difference from
             # `before_dock` mean "what this probe failed to give back".
+            if journal is not None and collector is not None:
+                journal.flush_tail(collector.series, len(collector.series.loss))
+                result.chunk_seal = journal.seal(len(collector.series.loss))
+            elif journal is not None:
+                result.chunk_seal = journal.seal(0)
             if not any(point["point"] == "after_restore" for point in trace_points):
                 trace_points.append(
                     memory_trace_point("after_restore", self._read_memory_raw())

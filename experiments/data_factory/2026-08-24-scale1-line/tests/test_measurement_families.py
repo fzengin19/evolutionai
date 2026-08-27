@@ -1137,7 +1137,7 @@ def _probe_block(horizon, steps=None):
     from scale1_line.row_contract import STEP_ALIGNED_SERIES
 
     n = int(horizon) if steps is None else int(steps)
-    block = {"probe_status": "completed", "steps_requested": n}
+    block = {"probe_status": "completed", "steps_requested": n, "chunk_seal": _chunk_seal(n)}
     for name in STEP_ALIGNED_SERIES:
         if name == "island_layer_grad_rms_series":
             block[name] = [[0.1]] * n
@@ -1161,7 +1161,45 @@ def _unbuilt_probe_block(horizon=50):
     """
     from scale1_line.row_contract import STEP_ALIGNED_SERIES
 
-    block = {"probe_status": "construct_failed", "steps_requested": int(horizon)}
+    block = {
+        "probe_status": "construct_failed",
+        "steps_requested": int(horizon),
+        "chunk_seal": _chunk_seal(0),
+    }
     for name in STEP_ALIGNED_SERIES:
         block[name] = []
     return block
+
+
+def _chunk_seal(steps, chunk_steps=50):
+    """The section 6.7 seal, covering the probe contiguously.
+
+    Built from the pre-registered chunk size rather than a single made-up
+    chunk: the contract checks that the ranges cover every recorded step with
+    no gap, and a one-chunk fixture would not exercise the ordering rule at
+    all.
+    """
+    chunks = []
+    start = 0
+    while start < steps:
+        end = min(start + chunk_steps, steps)
+        chunks.append(
+            {
+                "candidate_id": "cand_0",
+                "horizon": steps,
+                "crn_seed": 11,
+                "chunk_index": len(chunks),
+                "step_start": start,
+                "step_end": end,
+                "digest": f"chunk{len(chunks):026d}",
+            }
+        )
+        start = end
+    return {
+        "status": "measured",
+        "reason": "",
+        "chunk_steps": chunk_steps,
+        "chunks": chunks,
+        "steps_covered": steps,
+        "steps_recorded": steps,
+    }

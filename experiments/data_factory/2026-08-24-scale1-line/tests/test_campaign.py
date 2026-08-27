@@ -90,6 +90,7 @@ class _StubRunner:
                 capability=_unbuilt_capability(horizon),
                 representation=_unbuilt_representation(horizon),
                 memory_trace=_memory_trace(docked=False),
+                chunk_seal=_chunk_seal(0),
             )
 
         # A lower index means a bigger drop, so cand_000 is the best.
@@ -124,6 +125,7 @@ class _StubRunner:
             capability=_capability_reading(horizon),
             representation=_representation_reading(horizon),
             memory_trace=_memory_trace(),
+            chunk_seal=_chunk_seal(steps),
         )
 
 
@@ -707,6 +709,7 @@ def test_the_winner_falls_back_when_the_deepest_rung_has_no_healthy_candidate(
                     capability=_unbuilt_capability(horizon),
                     representation=_unbuilt_representation(horizon),
                     memory_trace=_memory_trace(docked=False),
+                    chunk_seal=_chunk_seal(0),
                 )
             return result
 
@@ -1110,3 +1113,31 @@ def _aligned_series(*, loss, steps):
         grad_to_weight_ratio=[0.4] * steps,
         allocated_bytes=[1.0e9] * steps,
     )
+
+
+def _chunk_seal(steps, chunk_steps=50):
+    """The section 6.7 seal, covering the recorded steps contiguously."""
+    chunks = []
+    start = 0
+    while start < steps:
+        end = min(start + chunk_steps, steps)
+        chunks.append(
+            {
+                "candidate_id": "stub",
+                "horizon": steps,
+                "crn_seed": 0,
+                "chunk_index": len(chunks),
+                "step_start": start,
+                "step_end": end,
+                "digest": f"chunk{len(chunks):026d}",
+            }
+        )
+        start = end
+    return {
+        "status": "measured",
+        "reason": "",
+        "chunk_steps": chunk_steps,
+        "chunks": chunks,
+        "steps_covered": steps,
+        "steps_recorded": steps,
+    }

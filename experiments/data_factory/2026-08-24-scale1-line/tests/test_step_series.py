@@ -476,6 +476,41 @@ def test_a_scheduled_capture_is_billed_to_the_instrument_not_to_the_candidate():
     )
 
 
+def test_a_chunk_flush_is_billed_to_the_instrument_not_to_the_candidate():
+    """L12's cost lands where L3 and L5 put every other observer cost.
+
+    A chunk flush writes fifty steps of twenty-three series to the store, so
+    it is the most expensive thing the observer does -- and it happens on some
+    steps and not others. Billed to the candidate it would make every chunk
+    boundary look like a slow step, and step time is a FEATURE: the predictor
+    would learn to read the chunk size off the step clock.
+    """
+    clock = _FakeClock([float(tick) for tick in range(20)])
+
+    class _Journal:
+        def __init__(self):
+            self.seen = []
+
+        def observe(self, series, step_count):
+            self.seen.append(step_count)
+            clock()  # the flush costs a tick, which is the whole point
+
+    journal = _Journal()
+    collector = _collector(clock=clock, chunk_journal=journal)
+    collector.start()
+    collector(_Snapshot(0, loss=1.0, lr=1e-4))
+    collector(_Snapshot(1, loss=1.0, lr=1e-4))
+
+    assert journal.seen == [1, 2], "the journal must be told the completed step"
+    assert collector.series.observer_seconds == [2.0, 2.0], (
+        "the flush is not being billed to the instrument"
+    )
+    assert collector.series.step_seconds == [1.0, 1.0], (
+        "the candidate is being charged for the write that made its own "
+        "measurements durable"
+    )
+
+
 # --- L2: weight and update dynamics ---------------------------------------
 # Protocol section 5.E promised these and nothing measured them. They are the
 # answer to "did this block MOVE", which loss stops answering once a chain is

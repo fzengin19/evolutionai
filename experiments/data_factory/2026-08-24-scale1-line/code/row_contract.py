@@ -612,6 +612,10 @@ def _validate_probe(probe: Any, *, horizon: int) -> tuple[bool, str]:
         )
 
     steps = distinct.pop()
+    ok, why = _validate_chunk_seal(probe.get("chunk_seal"), steps=steps)
+    if not ok:
+        return False, why
+
     if probe.get("probe_status") != COMPLETED_PROBE_STATUS:
         return True, ""
     try:
@@ -743,6 +747,74 @@ GROWTH_MOMENT_SECTIONS: tuple[str, ...] = (
     "segment_history",
     "optimizer_moments",
 )
+
+
+def _validate_chunk_seal(seal: Any, *, steps: int) -> tuple[bool, str]:
+    """Section 6.7, checked as far as a ROW can check it.
+
+    The validator cannot reach the store, so it cannot prove the chunks
+    concatenate to the series beside them. It proves what the row carries:
+    that the seal exists, that its chunks are ordered, and that their step
+    ranges cover the probe CONTIGUOUSLY -- no gap and no overlap. A gapped
+    seal would claim durability for steps that were never written, and a probe
+    that died would recover a series that is silently step-misaligned.
+
+    Byte equality belongs to the integrity pass and the section 12 gate, where
+    the row and the store are both in hand.
+    """
+    if not isinstance(seal, dict) or not seal:
+        return False, (
+            "probe.chunk_seal is required on a probed row; without it nothing "
+            "records whether the probe's measurements were made durable as it "
+            "ran, which is the difference between losing one step and losing "
+            "three thousand"
+        )
+    try:
+        status = MeasurementStatus(seal.get("status"))
+    except ValueError:
+        return False, f"probe.chunk_seal.status {seal.get('status')!r} is not typed"
+    chunks = seal.get("chunks")
+    if not isinstance(chunks, list):
+        return False, "probe.chunk_seal.chunks must be a list"
+    if status is MeasurementStatus.NOT_MEASURABLE:
+        if not str(seal.get("reason", "")).strip():
+            return False, (
+                "probe.chunk_seal is not_measurable with no reason; an absent "
+                "journal that does not say why cannot be told from one nobody "
+                "ran"
+            )
+        return True, ""
+    if status is not MeasurementStatus.MEASURED:
+        return False, (
+            f"probe.chunk_seal is {status.value}; a probe either journalled or "
+            "could not, and there is no horizon at which it is unscheduled"
+        )
+
+    expected = 0
+    for index, chunk in enumerate(chunks):
+        if not isinstance(chunk, dict) or not chunk.get("digest"):
+            return False, (
+                f"probe.chunk_seal.chunks[{index}] references no stored bytes"
+            )
+        if int(chunk.get("chunk_index", -1)) != index:
+            return False, (
+                f"probe.chunk_seal.chunks[{index}] is chunk "
+                f"{chunk.get('chunk_index')!r}; the seal must be ordered"
+            )
+        if int(chunk.get("step_start", -1)) != expected:
+            return False, (
+                f"probe.chunk_seal.chunks[{index}] starts at "
+                f"{chunk.get('step_start')!r} after {expected} sealed steps; "
+                "a gap or an overlap makes a recovered series step-misaligned"
+            )
+        expected = int(chunk.get("step_end", -1))
+    if expected != int(steps):
+        return False, (
+            f"probe.chunk_seal covers {expected} steps against {steps} the "
+            "probe recorded; the seal must account for every step or it is "
+            "claiming durability the journal did not provide"
+        )
+    return True, ""
 
 
 def _validate_growth_moment(block: Any) -> tuple[bool, str]:

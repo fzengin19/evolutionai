@@ -1330,6 +1330,62 @@ already on disk, which is the out-of-order pairing the ordering rule exists to
 refuse, reopened by the one path most likely to take it.
 
 
+### 6.7 The chunk journal — what §9.6 leaves open
+
+§9.6 states the rule: each probe appends to a hashed, append-only chunk
+journal as it runs, and the row seals those chunks by hash on completion. The
+arithmetic behind it is the whole argument — an N3000 probe that dies at step
+2900 loses 2900 steps of measurement that cost real GPU time and can never be
+re-measured, because the candidate, the optimizer state and the corpus window
+are gone with it. What §9.6 does not say is how often, what a chunk holds, or
+who can read one afterwards. Those are pinned here.
+
+**Chunk size: 50 steps, pre-registered.** 50 because it is the SHORTEST
+horizon this line probes, so no probe is ever cut into pieces smaller than the
+smallest thing the line measures. N50 is one chunk; N3000 is sixty. The last
+chunk of a horizon that is not a multiple of 50 is short — N125 is 50, 50, 25
+— and the seal includes it.
+
+**The journal is a manifest; the bytes are in the store.** One append-only
+ledger line per flush, carrying the probe's identity, the chunk index, the
+step range and the digest. The payload itself goes to the §6.2 store, which
+is where "hashed" comes from for free. Without the manifest, recovering the
+chunks of a probe whose row was never written means walking the entire store;
+with it, it means reading one file.
+
+**A chunk carries its own identity.** An orphan chunk is the evidence of a
+probe whose row does not exist, and one that cannot say whose it is cannot be
+recovered. So the payload holds the candidate id, the horizon, the seed, the
+chunk index and the step range beside the slices of the twenty-three series.
+
+**The tail is flushed on the way out, in the `finally`.** Without this the
+worst-case claim above would be false: a clean exception would still lose
+everything since the last flush. Stated exactly — a clean death writes its
+tail and loses nothing; only a hard kill, a signal or a power cut, loses at
+most the 49 steps not yet flushed.
+
+**Verification splits across two layers, because the validator cannot reach
+the store.** The row contract checks what the ROW can prove: the seal exists,
+its digests are ordered, and its step ranges cover the probe contiguously with
+no gap and no overlap — a completed probe's ranges must cover exactly
+`steps_requested`. Byte equality, that the chunks concatenate to the series
+the row carries, is checked where both are reachable: the integrity pass and
+the §12 gate. Two independent paths to one set of numbers, which is the same
+discipline §6.6 applies to the segment trajectories.
+
+**The flush is billed to the instrument and cannot kill the probe.** It runs
+inside the collector's own timed window, like every other observation (§6.3);
+a flush that runs after the release would land in the next step's step time,
+which is the defect §6 opened L3 for. And a failed flush is recorded with its
+reason rather than raised: a telemetry error must not cost a candidate's
+entire data.
+
+**Cost, stated rather than discovered.** Roughly 464 chunks per event against
+§1's quotas, plus 240 for the once-per-tour extreme-horizon stage. At 15-30 KB
+a chunk that is 10-15 MB per event — small beside the activation samples, and
+worth naming so nobody later discovers it as a surprise.
+
+
 ## 7. The chain context (what makes this line different from the old one)
 
 Every row must answer: **where in the chain's life was this measured?**

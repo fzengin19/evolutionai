@@ -273,3 +273,17 @@ SPIKE_BOUND = 0.50
 #: be findable where the constants are read, and it must have exactly ONE
 #: definition -- two would be two numbers that can drift.
 ACTIVATION_SAMPLE_ROWS = _ACTIVATION_SAMPLE_ROWS
+
+
+#: How many steps one chunk of the section 6.7 journal carries.
+#:
+#: 50 because it is the SHORTEST horizon this line probes: no probe is cut
+#: into pieces smaller than the smallest thing the line measures. N50 becomes
+#: one chunk and N3000 sixty, so a hard kill costs at most 49 steps of a probe
+#: that may have run for three thousand.
+#:
+#: Pre-registered rather than chosen in the writer, for the reason section 9
+#: gives about every threshold: a chunk size that lives only in code can be
+#: raised after a run has lost data, and raising it does not look like
+#: tampering -- it looks like a decision about I/O.
+CHUNK_STEPS = 50

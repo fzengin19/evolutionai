@@ -80,11 +80,9 @@ def test_an_unbuilt_candidates_empty_series_are_still_accepted():
     """The length rule binds a probe that CLAIMS to have completed. A
     candidate that never constructed recorded nothing, and that is data."""
     row = _contract_row()
-    row["probe"] = {
-        "probe_status": "construct_failed",
-        "steps_requested": 125,
-        **{name: [] for name in STEP_ALIGNED_SERIES},
-    }
+    from test_measurement_families import _unbuilt_probe_block
+
+    row["probe"] = _unbuilt_probe_block(125)
     ok, why = validate_row(row)
     assert ok, why
 

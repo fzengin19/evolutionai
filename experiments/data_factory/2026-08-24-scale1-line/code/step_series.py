@@ -247,6 +247,10 @@ class StepSeriesCollector:
             twice per step for a single reading. Optional because not every
             optimizer exposes one, and a missing signal is recorded as absent
             rather than as zero.
+        chunk_journal: the section 6.7 journal, told about every step so it
+            can flush a whole chunk when one has accumulated. Absent, the
+            probe's measurements only become durable when its row is sealed --
+            which is what section 9.6 exists to stop.
         allocated_bytes: currently allocated device bytes, read once per step.
             Absent yields a non-finite value and never a zero -- a zero there
             would read as a probe that used no memory.
@@ -266,6 +270,7 @@ class StepSeriesCollector:
         gate_value: Callable[[], float],
         optimizer_metrics: Callable[[], Any] | None = None,
         scheduled_capture: Callable[[int], None] | None = None,
+        chunk_journal: Any | None = None,
         allocated_bytes: Callable[[], float] | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
@@ -274,6 +279,7 @@ class StepSeriesCollector:
         self._gate_value = gate_value
         self._optimizer_metrics = optimizer_metrics
         self._scheduled_capture = scheduled_capture
+        self._chunk_journal = chunk_journal
         self._allocated_bytes = allocated_bytes
         self._clock = clock
         self.series = StepSeries()
@@ -338,6 +344,12 @@ class StepSeriesCollector:
         # opened for, reintroduced by a capture that looks entirely separate.
         if self._scheduled_capture is not None:
             self._scheduled_capture(len(self.series.loss))
+        # Section 6.7. In the SAME billed window, for the same reason: a flush
+        # that ran after the release would land in the next step's step time,
+        # which is the defect L3 was opened for. It is cheap on the steps that
+        # are not chunk boundaries -- one comparison.
+        if self._chunk_journal is not None:
+            self._chunk_journal.observe(self.series, len(self.series.loss))
         # Last, so it covers everything above it.
         self.series.observer_seconds.append(float(self._clock() - now))
         self._last_release = self._clock()
