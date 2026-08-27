@@ -244,3 +244,63 @@ def test_recovery_ignores_another_candidates_chunks(tmp_path):
     rows = list(Ledger(tmp_path / "chunks.jsonl", keyed=False).read_all())
     recovered = recover(rows, store, candidate_id="cand_7", horizon=8)
     assert len(recovered["crn_grown_loss_series"]) == 8
+
+
+# --- the other half of the check ------------------------------------------
+
+
+def test_a_seal_that_does_not_match_its_row_is_caught():
+    """The two-path discipline. The row's series and the chunks were written
+    by different code at different moments in the probe, so a disagreement
+    means one of them is wrong -- and without both, neither is ever checked.
+
+    The row contract cannot ask this: a validator cannot reach the store.
+    """
+    from scale1_line.chunk_journal import verify_chunk_seal
+
+    store = _store()
+    journal, series = _run(12, store=store, chunk_steps=4)
+    journal.flush_tail(series, len(series.loss))
+
+    probe = dict(series.as_probe_block())
+    probe["chunk_seal"] = journal.seal(len(series.loss))
+
+    ok, why = verify_chunk_seal(probe, store)
+    assert ok, why
+
+    # One value moved after sealing. Nothing in the row itself could tell.
+    probe["crn_grown_loss_series"] = list(probe["crn_grown_loss_series"])
+    probe["crn_grown_loss_series"][7] = 99.0
+    ok, why = verify_chunk_seal(probe, store)
+    assert not ok
+    assert "differing first at 7" in why
+
+
+def test_a_seal_whose_chunks_are_gone_is_caught():
+    """A promise that fails only when someone tries to keep it."""
+    from scale1_line.chunk_journal import verify_chunk_seal
+
+    store = _store()
+    journal, series = _run(8, store=store, chunk_steps=4)
+    journal.flush_tail(series, len(series.loss))
+
+    probe = dict(series.as_probe_block())
+    seal = journal.seal(len(series.loss))
+    seal["chunks"][0] = {**seal["chunks"][0], "digest": "f" * 32}
+    probe["chunk_seal"] = seal
+
+    ok, why = verify_chunk_seal(probe, store)
+    assert not ok
+    assert "cannot be read back" in why
+
+
+def test_an_unsealed_probe_is_not_reported_as_a_mismatch():
+    """A probe with no store journalled nothing. That is recorded, and it is
+    not a disagreement between two records -- there is only one."""
+    from scale1_line.chunk_journal import verify_chunk_seal
+
+    journal, series = _run(8, store=None, chunk_steps=4)
+    probe = dict(series.as_probe_block())
+    probe["chunk_seal"] = journal.seal(len(series.loss))
+    ok, why = verify_chunk_seal(probe, _store())
+    assert ok, why

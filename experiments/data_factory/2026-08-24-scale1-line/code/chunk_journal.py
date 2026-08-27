@@ -236,4 +236,58 @@ def recover(
     return series
 
 
-__all__ = ["ChunkJournal", "CHUNK_SCHEMA_ID", "recover"]
+def verify_chunk_seal(probe_block: Mapping[str, Any], store: Any) -> tuple[bool, str]:
+    """Do the sealed chunks actually concatenate to the series in the row?
+
+    The row contract cannot ask this -- it cannot reach the store -- so it
+    checks only that the ranges cover the probe contiguously. This is the
+    other half, and it belongs wherever the row and the store are both in
+    hand: the integrity pass and the section 12 gate.
+
+    It is the two-path discipline again. The row's series and the chunks were
+    written by different code at different moments in the probe, so when they
+    disagree one of them is wrong -- and without both, neither is ever
+    checked. A seal that says fifty steps are durable while the store holds
+    forty-nine is a promise that fails only when someone tries to keep it.
+    """
+    seal = probe_block.get("chunk_seal")
+    if not isinstance(seal, dict) or seal.get("status") != MeasurementStatus.MEASURED.value:
+        return True, ""
+    rebuilt: dict[str, list[Any]] = {name: [] for name in STEP_ALIGNED_SERIES}
+    for chunk in seal.get("chunks", []):
+        try:
+            payload = store.get({"digest": chunk["digest"]})
+        except (KeyError, OSError, TypeError, ValueError) as exc:
+            return False, (
+                f"chunk {chunk.get('chunk_index')} of the seal cannot be read "
+                f"back: {type(exc).__name__}: {exc}"
+            )
+        for name in STEP_ALIGNED_SERIES:
+            rebuilt[name].extend(payload["series"][name])
+    for name in STEP_ALIGNED_SERIES:
+        recorded = probe_block.get(name)
+        if not isinstance(recorded, list):
+            return False, f"probe.{name} is missing, so the seal cannot be checked"
+        if rebuilt[name] != recorded:
+            return False, (
+                f"probe.{name} does not match the chunks it was sealed "
+                f"against: {len(rebuilt[name])} sealed values against "
+                f"{len(recorded)} in the row, differing first at "
+                f"{_first_difference(rebuilt[name], recorded)}"
+            )
+    return True, ""
+
+
+def _first_difference(left: Sequence[Any], right: Sequence[Any]) -> int:
+    for index, (a, b) in enumerate(zip(left, right)):
+        if a != b:
+            return index
+    return min(len(left), len(right))
+
+
+__all__ = [
+    "ChunkJournal",
+    "CHUNK_SCHEMA_ID",
+    "recover",
+    "verify_chunk_seal",
+]

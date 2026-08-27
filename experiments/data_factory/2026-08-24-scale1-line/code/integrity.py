@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from .lanes import Lane, ProbabilityOrigin, probability_is_wellformed
+from .chunk_journal import verify_chunk_seal
 from .row_contract import RANKING_RUNGS, MeasurementStatus, validate_row
 
 HALT_MARKER_NAME = "integrity_halt.json"
@@ -64,6 +65,7 @@ def validate_event(
     candidate_rows: Sequence[Mapping[str, Any]],
     event_row: Mapping[str, Any] | None,
     opening_row: Mapping[str, Any] | None = None,
+    store: Any = None,
     planned_rungs: Sequence[int] = tuple(int(rung) for rung in RANKING_RUNGS),
     executed_rungs: Mapping[int, int] = {},
     rung_shortfalls: Mapping[int, str] = {},
@@ -75,6 +77,10 @@ def validate_event(
     Args:
         candidate_rows: every row the event wrote.
         event_row: the event's closing row.
+        store: the section 6.2 side store. Supplied, the pass also checks
+            that each row's sealed chunks CONCATENATE to the series beside
+            them (section 6.7) -- the half of that check the row contract
+            cannot make, because a validator cannot reach the store.
         opening_row: the event's OPENING row, which carries the section 6.5
             growth-moment block. Checked here because nothing checked it
             before: the opening row was written and never read back, so a
@@ -143,18 +149,26 @@ def validate_event(
         )
 
     for row in candidate_rows:
-        _validate_candidate_row(row, report)
+        _validate_candidate_row(row, report, store=store)
 
     return report
 
 
-def _validate_candidate_row(row: Mapping[str, Any], report: IntegrityReport) -> None:
+def _validate_candidate_row(
+    row: Mapping[str, Any], report: IntegrityReport, *, store: Any = None
+) -> None:
     candidate_id = row.get("candidate_id", "<unidentified>")
 
     ok, why = validate_row(dict(row))
     if not ok:
         report.problem(f"row for {candidate_id}: {why}")
         return
+
+    if store is not None and isinstance(row.get("probe"), dict):
+        ok, why = verify_chunk_seal(row["probe"], store)
+        if not ok:
+            report.problem(f"row for {candidate_id}: {why}")
+            return
 
     # A probe that does not give the memory back corrupts every event after
     # it, slowly: the next candidate starts higher and looks more expensive

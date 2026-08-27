@@ -513,11 +513,17 @@ today, so neither has to be rediscovered later.
    L1 exists to remove. `lr_source` makes it detectable after the fact; only
    the root's own test makes it impossible.
 
-4. **The root injects a `SideStore` into the probe runner.** Third of the same
-   kind. Without one, `as_row_block` records that the large capability sets'
-   per-pair records were not retained — which validates, reads as a deliberate
-   configuration, and loses the biggest per-pair family in the line on every
-   candidate at N400 and deeper.
+4. **The root injects a `SideStore` AND a chunk manifest into the probe
+   runner.** Third of the same kind. Without a store, `as_row_block` records
+   that the large capability sets' per-pair records were not retained — which
+   validates, reads as a deliberate configuration, and loses the biggest
+   per-pair family in the line on every candidate at N400 and deeper. The
+   manifest is the same shape of hole one level down: without its ledger path
+   the §6.7 chunks still reach the store, the seal still says measured, and
+   the row still validates — but recovering the chunks of a probe whose row
+   was never written goes back to walking the entire store, which is the one
+   thing the manifest exists to prevent. The two are named together because
+   they are one wiring decision.
 
 5. **The root draws probe batches through `ProbeRegion` and records what it
    drew.** L6 made the window starts and the data digests available; nothing
