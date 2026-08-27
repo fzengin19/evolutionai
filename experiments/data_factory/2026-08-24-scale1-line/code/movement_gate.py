@@ -51,19 +51,23 @@ MINIMUM_COHORT = 4
 #: it: a cohort cannot prove a flag works without a cohort that broke.
 CONSTANT_BY_DESIGN: Mapping[str, str] = {
     "loss_status_series": (
-        "a clean probe measures every step; E1's aliveness is proved by the "
-        "engine test that makes a step abort and watches the status change"
+        "a clean probe measures every step; proved alive by "
+        "test_engine_observation.py::"
+        "test_a_nonfinite_gradient_is_recorded_as_a_discarded_step_not_a_zero_loss"
     ),
     "step_abort_reason_series": (
-        "a clean probe aborts nothing; proved alive by the same engine test"
+        "a clean probe aborts nothing; proved alive by the same engine test as "
+        "loss_status_series"
     ),
     "grad_finite_series": (
-        "a clean probe's gradients are all finite; proved alive by the guard "
-        "test that feeds it a non-finite gradient"
+        "a clean probe's gradients are all finite; proved alive by "
+        "test_engine_observation.py::"
+        "test_a_nonfinite_gradient_is_recorded_as_a_discarded_step_not_a_zero_loss"
     ),
     "grad_clipped_series": (
-        "a clean probe may clip nothing; proved alive by the guard test that "
-        "exceeds the norm on purpose"
+        "a clean probe may clip nothing; proved alive by "
+        "test_engine_observation.py::"
+        "test_the_guard_records_the_true_norm_even_when_it_clips"
     ),
     "grad_observation_reason_series": (
         "a clean probe's guard has nothing to report"
