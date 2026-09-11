@@ -50,3 +50,15 @@ manifest.
 
 **Not done, by instruction.** Optimizer calibration and the nine training cells
 are Delivery 3. No model has been constructed in this lane.
+
+---
+
+## Amendment before Delivery 3 — 2026-09-12
+
+The one constant this lane decided in code rather than in the contract — the
+uniform training difficulty mix — is now frozen in
+`preregistration_d_amendment.md`, together with the SHA-256 of every corpus
+file. No data was regenerated and no byte changed: the amendment corrects the
+record, and it was written while no model, optimizer or loop existed in this
+lane, so it is frozen against the result it could bias. The amendment also
+states plainly that it was decided during Delivery 2 rather than before it.

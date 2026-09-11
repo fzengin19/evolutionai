@@ -4,7 +4,9 @@
 delivery. The next delivery may write code; it may not change a number in
 `preregistration_c.md` to do it.
 
-The frozen numbers are in **`preregistration_d.md`**, which changes no design
+The frozen numbers are in **`preregistration_d.md`**, with
+`preregistration_d_amendment.md` freezing the uniform training difficulty mix
+and the corpus hashes before any model existed. D changes no design
 decision of C — it corrects two formulas, names the training objects the loop
 actually requires, and bounds the generator's donor search. A, B and C are kept
 unmodified beside it, each marked superseded, because each carried a defect
