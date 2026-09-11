@@ -1,4 +1,28 @@
-# Pre-registration B — frozen before any datum exists
+# Pre-registration B — SUPERSEDED 2026-09-12 by `preregistration_c.md`
+
+> **Nothing was collected under this file either.** No corpus, no model, no
+> query result.
+>
+> **Why it was superseded.** `key_exact` reads the generator's answer. §3
+> constraint 2 guarantees the queried key occurs in exactly one fact, so
+> `key_exact`'s selection set is that fact and its accuracy is **1.0 by
+> construction** — and its pair-flip rate is 1.0 for the same reason. Three
+> consequences, all fatal to the contract as written: G2-truth was a tautology
+> rather than a finding; the falsifier ("G1 passes and no structural query
+> recovers half the advantage") could never fire; and a query that is always
+> right agrees with the model on **none** of the examples the model gets wrong,
+> so the same query could not possibly satisfy both G2 gates.
+>
+> Three implementation gaps were open as well: padding and loss masking for
+> variable-length scenes were unspecified; the counterfactual swap was not
+> constrained to keep both members' triples in their proper blocks; and
+> `epsilon = 0.01` was an unjustified behaviour parameter on a metric (total
+> variation) that is perfectly well defined with zeros.
+>
+> `preregistration_c.md` §12 lists every change.
+
+# Pre-registration B — original text below, unmodified
+
 
 Every number here was fixed BEFORE the generator was written, before a model
 was trained, and before a query was run. Nothing may be revised in the light of

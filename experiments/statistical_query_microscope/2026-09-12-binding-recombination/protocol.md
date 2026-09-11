@@ -2,13 +2,19 @@
 
 **Status: specification only.** No code and no GPU run belongs to this
 delivery. The next delivery may write code; it may not change a number in
-`preregistration_b.md` to do it.
+`preregistration_c.md` to do it.
 
-The frozen numbers are in **`preregistration_b.md`**. `preregistration.md` is
-pre-registration A, superseded on 2026-09-12 and kept as the record of a defect
-worth being able to read: it held out atomic symbols, whose output rows would
-never have been trained, so its headline condition would have failed for a
-reason unrelated to the relation. Nothing was collected under it.
+The frozen numbers are in **`preregistration_c.md`**. A and B are kept
+unmodified beside it, each marked superseded, because each carried a defect
+worth being able to read and nothing was ever collected under either:
+
+- **A** held out atomic *symbols*, whose embedding and unembedding rows would
+  never have been trained. Its headline condition would have failed for a
+  reason unrelated to the relation.
+- **B** made `key_exact` the subject of the gate. `key_exact` reads the
+  generator's answer — the queried key occurs in exactly one fact — so its
+  accuracy is 1.0 by construction. The truth gate was a tautology and the
+  falsifier could not fire.
 
 ---
 
@@ -19,16 +25,25 @@ down. This experiment asks whether one such mechanism can be written down —
 on a task where the answer is already known, so that "written down correctly"
 is checkable rather than plausible.
 
-> On a synthetic corpus carrying a known binding/recombination relation, does
-> a small learned language model acquire the relation on held-out triples;
-> and if it does, can an explicit, target-blind statistical query reproduce a
-> substantial part of its held-out advantage on those same triples?
+> On a synthetic corpus carrying a known binding relation, does a small learned
+> language model acquire the relation on held-out triples; and if it does, is
+> its **error structure** reproducible by a simple, explicit, target-blind
+> query — better than by the shortcut controls?
 
-Two answers are of interest and they are **reported separately**:
+The second half is the experiment, and the first draft of this file had the
+emphasis in the wrong place. Asking whether a query can get the *right answer*
+is not a question here: an exact two-field key lookup answers a task defined by
+an exact two-field key, and that is arithmetic, not a finding. It is used as
+this experiment's **oracle** — if it is not perfect, the apparatus is broken.
 
-- **ground truth** — does the query get the right answer?
-- **imitation** — does the query behave like the model, including where the
-  model is wrong?
+The learned model, however, is not perfect. It has a characteristic pattern of
+failure: where it loses the binding, what it falls back to, how its confidence
+moves under an intervention. Whether any simple written-down query reproduces
+**that** is genuinely open, and it can come out no.
+
+    ground truth   reported for every query, gates nothing
+    imitation      the falsifiable claim, and the only gate that can fail
+                   for an interesting reason
 
 A query that is right where the model is wrong has not explained the model.
 A query that is wrong exactly where the model is wrong has.
@@ -79,6 +94,18 @@ bag-of-tokens predictor is therefore forced to give them the same answer, and
 must be wrong on one of them. A model that tracks the binding flips its answer.
 **Pair-flip rate** is a first-class metric, not a diagnostic.
 
+#### The swap has to keep both members legal
+
+Swapping two agents inside the scene moves **both** affected triples to
+different blocks, because the block rule reads the agent index. So the scene is
+**constructed** to admit a legal donor rather than swapped and then checked:
+the swapped queried triple must stay in the same split block as the original,
+and the donor's new triple must land in the train block. A scene admitting no
+legal donor is rejected and regenerated, and the rejection rate is recorded —
+a rate far from what the block arithmetic predicts is itself a defect signal.
+`preregistration_c.md` §4.1 carries the two conditions; §4.2 carries the pair
+test, which checks five things and not only the token multiset.
+
 #### What the pair does and does not neutralise
 
 It is worth being exact, because the usual claim here is overstated.
@@ -115,7 +142,7 @@ binding; it is a null result about nothing.
 
 So **every symbol appears in training** and what is held out is **which triples
 occur**. The triple space `agent x relation x object` is partitioned by an
-arithmetic rule with no seed in it (`preregistration_b.md` §2) into train,
+arithmetic rule with no seed in it (`preregistration_c.md` §3) into train,
 calibration, dev and test blocks, with every agent and every relation
 represented in every block.
 
@@ -134,7 +161,7 @@ were themselves trained — is a **second pre-registration**, not an extension o
 this one. It is a different claim and it needs a different vocabulary design.
 ### 3.3 Difficulty axes, varied independently
 
-Frozen in `preregistration_b.md` §5 and crossed with the split conditions:
+Frozen in `preregistration_c.md` §5 and crossed with the split conditions:
 
 1. **facts per scene** — sets chance level and the number of distractors;
 2. **distance** — how many facts separate the bound fact from the query;
@@ -157,7 +184,7 @@ single local composition root under `code/`, which mirrors the rule rather than
 reaching into the package's copy of it. Pre-registration A said both things in
 two different sections; this is the one that holds.
 
-The grid is **model size × seed**, frozen in `preregistration_b.md` §7. Size is on
+The grid is **model size × seed**, frozen in `preregistration_c.md` §8. Size is on
 the grid because a relation a model acquires only at one size is a fact about
 that size; seed is on the grid because one seed is an anecdote. A size/seed
 cell that fails to train is **recorded as a failure**, never quietly dropped
@@ -240,36 +267,60 @@ This is mechanical, not a promise — the query functions receive the prefix
 only.
 
 Every query returns a distribution over **U-scene**, and
-`preregistration_b.md` §9 freezes each one completely: what it selects, the
-single shared smoothing constant, the tie-break, and what it does when nothing
-matches. Without that, total variation and Spearman have no definition and the
-imitation metrics could be argued into any value after the fact.
+`preregistration_c.md` §9 freezes each one completely: what it selects, the
+tie-break, and what it does when nothing matches. There is **no smoothing
+constant**: selection queries put uniform mass on the selected set and zero
+elsewhere. Total variation is defined with zeros and Spearman is defined with
+average ranks, so the constant B carried was a behaviour parameter nobody had a
+reason for, moving every imitation number. KL and perplexity are deliberately
+not used between a query and the model, because those are the metrics that
+would have forced one back in.
 
-**Shortcut bases** — every target-blind predictor that does not use the
-binding. Their per-cell maximum is `best_shortcut`, the gate's denominator:
-`presence`, `marginal`, `recency`, `position`, `suffix_backoff`.
+**Shortcut bases** — predictors that do not use the binding: `presence`,
+`marginal`, `recency`, `position`, `suffix_backoff`. Their per-cell accuracy
+maximum is `best_shortcut`, the denominator of the instrument gate.
 
-**Structural bases** — candidate written-down mechanisms: `key_exact`,
-`key_relation`, `key_object`.
+**The oracle** — `key_exact`, the fact whose relation *and* object match. By the
+generator's own constraints its selection set is a singleton and it is the
+answer, so its accuracy and pair-flip rate are 1.0 **by construction**. It is
+not a candidate for any gate; it is the apparatus check. If it is not perfect,
+the generator or the scorer is broken and the run stops.
 
-`key_exact` is the hypothesis. `key_relation` and `key_object` are its two
-halves, present so that "which field carries it" is measured rather than
-assumed — each is ambiguous between two facts by the distractor structure and
-is therefore capped at one half.
+**Structural candidates** — the imitation side:
+
+| id | selects |
+|---|---|
+| `key_relation` | the agents of every fact whose relation matches |
+| `key_object` | the agents of every fact whose object matches |
+| `key_window_1` | as `key_exact`, searching back at most 1 fact |
+| `key_window_2` | at most 2 facts |
+| `key_window_3` | at most 3 facts |
+
+The three windowed queries were added at design time, before any datum, and the
+reason is recorded because it is the kind of thing that looks like fitting if
+it is not: once `key_exact` is demoted to an oracle, the candidate list has
+nothing left that can *degrade*. A query that is always right agrees with the
+model on none of the examples the model gets wrong; the two single-field
+queries are capped at one half by the distractor structure. A bounded-search key
+lookup is the natural target-blind family that fails the way a finite-context
+model fails, and `distance` is already a pre-registered axis of this
+experiment — so the family is nominated by the design, not by a result.
+Windows are `{1, 2, 3}` against distances `{0, 2, 5}`, fixed now, never tuned.
+
+Outside its window the key is not found and the query returns the empty-match
+distribution, uniform over U-scene. None of the five is perfect by
+construction; each one's accuracy is an empirical number.
 
 `suffix_backoff` sits with the shortcuts, and the reason is worth writing down
 because the first draft had it the other way. A suffix model predicts **what
 followed** the longest matching suffix. The prefix ends `? r1 o7 =>`; the
 earlier occurrence of `r1 o7` is followed by `;`, not by the agent. Getting the
 agent requires reading what **preceded** the key — a key-to-value lookup, not a
-continuation. So it is a plain sequence statistic that does not use the
-binding, which is the definition of a shortcut here. Putting it in the
-denominator makes the gate strictly harder, which is the direction a correction
-should go.
+continuation. It does not use the binding, which is the definition of a
+shortcut here.
 
-The list may be **extended** by a controlled intervention that nominates a new
-carrier, recorded with that intervention and the date. It may not be extended
-by inspecting results and adding whatever fits.
+The list may be **extended** only by a controlled intervention that nominates a
+new carrier, recorded with that intervention and the date.
 
 ### 5.1 `distance = 0` is a positive control, not a difficulty cell
 
@@ -316,56 +367,63 @@ number: `1/F` in U-scene, `1/138` in U-full.
 
 ## 7. The gate
 
-Frozen thresholds are in `preregistration_b.md` §10. The shape, and the reason
+Frozen thresholds are in `preregistration_c.md` §10. The shape, and the reason
 for each:
 
-**G0 — dev, once.** G1's condition is checked on the dev block before a single
-test-block example is scored, so the test block meets the gate exactly once.
-A dev failure stops the run; it does not license a second grid.
+**G0 — the apparatus.** `key_exact` must have accuracy 1.0, pair-flip 1.0 and
+zero empty matches, and `recency` must score 1.0 at `distance = 0`. All four are
+arithmetic, which is exactly why they detect a broken generator or a broken
+scorer. None of them is a result and none is ever reported as one.
 
-**G1 — the instrument works.** The model must genuinely have the relation on
-held-out triples: accuracy over `best_shortcut` by a frozen margin, and a
-pair-flip rate over a frozen floor. If G1 fails at every size, the experiment
-reports that the task was not learned at this grid and **stops**. It does not
-proceed to explain a behaviour that does not exist.
+**G1 — the instrument works.** On dev first; test is opened only if dev passes.
+The model's U-scene accuracy must exceed the best shortcut by a frozen margin
+and its pair-flip rate must clear a frozen floor, for two of three seeds at at
+least one size. If G1 fails at every size the experiment stops and reports that
+the task was not learned at this grid. It does not proceed to explain a
+behaviour that does not exist.
 
-**G2-truth — the query is right.** A structural query must recover a frozen
-fraction of the model's advantage over `best_shortcut`, on the same cells and
-the same examples.
+**G2-imitation — the experiment.** Two shortcut baselines chosen on **dev** and
+frozen by identity before a single test example is scored: `shortcut_tv`, the
+shortcut closest to the model in total variation, and `shortcut_agree`, the
+shortcut that best matches the model's top-1 where the model is wrong. They are
+chosen separately because they answer different questions, and conflating them
+with the accuracy baseline was the previous draft's mistake.
 
-**G2-imitation — the query is wrong where the model is wrong.** A frozen
-fractional reduction in total variation distance to the model relative to
-`best_shortcut`, **and** a frozen floor on top-1 agreement over the examples
-the model got wrong, **and** a minimum count of such examples. Below that
-count the cell reports `n/a` and never a pass: a gate a small denominator can
-satisfy is not a gate.
+A structural candidate passes only if it halves the total variation distance to
+the model relative to `shortcut_tv`, **and** beats `shortcut_agree` on
+model-wrong agreement by a frozen margin, **and** beats chance among the wrong
+options — `1/(F-1)`, the only honest floor, since the truth is excluded by
+construction on a model-wrong example — **and** the cell has at least 200
+model-wrong examples. Below that count the cell reports `n/a` and never a pass:
+a gate a small denominator can satisfy is not a gate.
 
-The two G2 gates are separate because the two goals are separate. A query may
-pass G2-truth and fail G2-imitation — it solves the task without explaining the
-model — and that outcome has to have somewhere to land, or it gets narrated
-into a success after the numbers are in. Pre-registration A had no number at all
-on the imitation side, which is exactly the door this closes.
+### 7.0 Ground truth is reported and gates nothing
+
+Accuracy, pair-flip and pair-correct are reported in U-scene for the model and
+every query, per cell. They describe the population. They are not a gate,
+because the only query guaranteed to top that table is the oracle, and an
+oracle topping a table is not a discovery.
 
 ### 7.1 The falsifier
 
 Stated before the run, so the experiment can fail rather than merely finish.
 
-The claim under test is: *the model's held-out advantage on this relation is
-reproducible by an explicit target-blind query over the same prefix.*
+The claim under test is: *the model's error structure on this relation is
+reproducible by a simple target-blind query.*
 
-It is falsified if G1 passes and G2 fails — the model demonstrably has the
-relation on held-out triples, every structural query recovers less than half
-of its advantage, and the bootstrap intervals separate them. That outcome is a
-real result and is reported as one: on this task, at this grid, the model's
-behaviour was not written down by any query in the pre-registered list.
+It is **falsified** if G0 and G1 pass and no structural candidate meets
+G2-imitation with separated bootstrap intervals. That is a real result and is
+reported as one: on this task, at this grid, none of `key_relation`,
+`key_object` or `key_window_{1,2,3}` describes what the model does where it
+fails. It says nothing about queries nobody wrote.
 
 It is **not** falsified by G1 failing. That says the instrument did not work,
 and the experiment stops without a claim in either direction.
 
-A query that passes G2 on ground-truth accuracy while failing the
-agreement-conditioned-on-model-wrong metric falsifies the *imitation* claim
-while leaving the *ground truth* claim standing. The two are reported
-separately precisely so this case has somewhere to land.
+A candidate may top the ground-truth table and still fail G2-imitation — it
+solved the task without explaining the model. That outcome is explicitly
+allowed and explicitly reported, which is the whole reason the two are kept
+apart.
 
 **Undecided is written as undecided.** If the grid has insufficient power to
 separate two queries, the result is that it does not separate them. A
@@ -391,11 +449,13 @@ owner's, announced before the run starts.
 
 ## 10. Deliveries
 
-1. **This specification** and `preregistration_b.md`. No code, no run.
-2. The generator and its tests: the block rule, pairs, difficulty grid, the
-   leakage suite and the manifest hash, and a
-   test that a counterfactual pair has an identical token multiset.
-3. The training grid and the frozen model outputs of §4.1.
+1. **This specification** and `preregistration_c.md`. No code, no run.
+2. The generator and its tests: the block rule, the donor-constrained pair
+   construction, the difficulty grid, the padding and loss-mask test of
+   `preregistration_c.md` §6, the five-check pair test, the leakage suite and
+   the manifest hash. **No model is trained in this delivery.**
+3. The optimizer calibration, the training grid, and the frozen model outputs
+   of §4.2.
 4. The query bases and the metrics of §6, read off the frozen outputs.
 5. `findings.md`: the gate's verdict, per cell, including "undecided".
 
@@ -428,8 +488,8 @@ repository.
 
 ## 12. Decisions, and the one still open
 
-Taken 2026-09-12, before any datum existed. The full list with reasoning is
-`preregistration_b.md` §11.
+Taken 2026-09-12, before any datum existed, across three pre-registrations. The
+full change logs are `preregistration_b.md` §11 and `preregistration_c.md` §12.
 
 1. **No symbol is held out.** Only triples are. A compositional unseen-name
    test is a second pre-registration.
@@ -447,10 +507,26 @@ Taken 2026-09-12, before any datum existed. The full list with reasoning is
    and a manifest hash.
 9. **The composition root is the experiment's own.** `wiring.py` is untouched.
 10. **`distance = 0` is a positive control**, excluded from the gates.
-11. **Dev is spent once**, on G0.
+11. **Dev is spent once**, on the instrument gate — and, separately, on
+    choosing the two imitation baselines by identity before test is opened.
+12. **`key_exact` is the apparatus oracle, not a candidate.** It reads the
+    generator's answer; its accuracy is 1.0 by construction. Ground truth is
+    reported and gates nothing.
+13. **`key_window_{1,2,3}` are the imitation candidates**, added at design time
+    and nominated by the `distance` axis, because a query that cannot degrade
+    cannot imitate a model that does.
+14. **The imitation baselines are chosen separately from the accuracy
+    baseline** — lowest TV and highest model-wrong agreement, frozen by
+    identity on dev.
+15. **No smoothing constant.** Natural distributions, average-rank ties, and no
+    KL or perplexity between a query and the model.
+16. **Padding and the loss mask are specified**, with a test binding
+    padded-batch loss to unpadded per-example loss.
+17. **The counterfactual swap is block-constrained by construction**, with the
+    rejection rate recorded, and the pair test checks five things.
 
 **Still open, because it needs a run this delivery may not make:** nothing in
 the scientific contract. The remaining unknown is whether the calibration grid
-of `preregistration_b.md` §8 finds a setting that trains at all. If neither
+of `preregistration_c.md` §8 finds a setting that trains at all. If neither
 learning rate does, that is the first reportable result and it is a fact about
 the grid, not a licence to widen it without a new pre-registration.
