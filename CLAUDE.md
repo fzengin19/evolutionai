@@ -14,6 +14,26 @@ Başka bir hedef üzerinde çalışılmıyor. Yeni bir kampanya açılmıyor, ye
 A/B kurulmuyor, seçim kuralı elle ayarlanmıyor. Bir istek bu hattı eksiksiz
 yapmaya hizmet etmiyorsa, kullanıcıya sor — kendiliğinden kapsam açma.
 
+### Kayıtlı dar istisna — 2026-09-12, kullanıcı yetkilendirdi
+
+**Bu bir ikinci proje amacı değildir.** Tek amaç yukarıdaki gibi kalır; ana
+`evolutionai/` paketi ve veri fabrikası hattı değişmez. Aşağıdaki istisna
+tarihlidir, kullanıcı tarafından yetkilendirilmiştir ve yalnız tek bir klasörü
+kapsar:
+
+    experiments/statistical_query_microscope/
+
+Sınırları ve gerekçesi o klasördeki `SCOPE_EXCEPTION.md` dosyasındadır. Özeti:
+yalnız public `evolutionai` bileşenlerini kullanır (model builder, train loop,
+evaluator, checkpoint, determinism), paketi değiştirmez ve monkey-patch'lemez,
+başka hiçbir deneyden import etmez veya dosya kopyalamaz, veri fabrikası
+hattının hiçbir dosyasına dokunmaz, sabitleri kendi ön-kaydında tutar. Tek
+paylaşılan kaynak makinedir: bu şeritteki bir eğitim koşusu, kardeş depodaki
+zamanlanmış bir cihaz koşusuyla çakışmamalıdır.
+
+Bu istisna başka bir konuya emsal değildir; yeni bir kapsam açma isteği yine
+kullanıcıya sorulur.
+
 ## Vizyon — bu veri ne için toplanıyor
 
 Projenin aksiyomu: **doğru büyütülürse model mutlaka iyileşir.** Parametre
