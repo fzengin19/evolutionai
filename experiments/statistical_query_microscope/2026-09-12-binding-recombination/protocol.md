@@ -4,9 +4,11 @@
 delivery. The next delivery may write code; it may not change a number in
 `preregistration_c.md` to do it.
 
-The frozen numbers are in **`preregistration_c.md`**. A and B are kept
+The frozen numbers are in **`preregistration_d.md`**, which changes no design
+decision of C — it corrects two formulas, names the training objects the loop
+actually requires, and bounds the generator's donor search. A, B and C are kept
 unmodified beside it, each marked superseded, because each carried a defect
-worth being able to read and nothing was ever collected under either:
+worth being able to read and nothing was ever collected under any of them:
 
 - **A** held out atomic *symbols*, whose embedding and unembedding rows would
   never have been trained. Its headline condition would have failed for a
@@ -15,6 +17,10 @@ worth being able to read and nothing was ever collected under either:
   generator's answer — the queried key occurs in exactly one fact — so its
   accuracy is 1.0 by construction. The truth gate was a tautology and the
   falsifier could not fire.
+- **C** used `1/(F-1)` as the chance floor for model-wrong agreement, which is
+  the floor for a metric that conditions the query on being wrong and this one
+  does not; and asserted a padding identity that only holds when every example
+  has the same token count, which here they do not.
 
 ---
 
@@ -184,7 +190,7 @@ single local composition root under `code/`, which mirrors the rule rather than
 reaching into the package's copy of it. Pre-registration A said both things in
 two different sections; this is the one that holds.
 
-The grid is **model size × seed**, frozen in `preregistration_c.md` §8. Size is on
+The grid is **model size × seed**, frozen in `preregistration_c.md` §8, with the training objects named in `preregistration_d.md` §3. Size is on
 the grid because a relation a model acquires only at one size is a fact about
 that size; seed is on the grid because one seed is an anecdote. A size/seed
 cell that fails to train is **recorded as a failure**, never quietly dropped
@@ -387,14 +393,17 @@ frozen by identity before a single test example is scored: `shortcut_tv`, the
 shortcut closest to the model in total variation, and `shortcut_agree`, the
 shortcut that best matches the model's top-1 where the model is wrong. They are
 chosen separately because they answer different questions, and conflating them
-with the accuracy baseline was the previous draft's mistake.
+with the accuracy baseline was an earlier draft's mistake. One identity per
+`(size, seed)`, pooled over cells: a baseline chosen per cell is a free
+parameter with eight values.
 
 A structural candidate passes only if it halves the total variation distance to
 the model relative to `shortcut_tv`, **and** beats `shortcut_agree` on
-model-wrong agreement by a frozen margin, **and** beats chance among the wrong
-options — `1/(F-1)`, the only honest floor, since the truth is excluded by
-construction on a model-wrong example — **and** the cell has at least 200
-model-wrong examples. Below that count the cell reports `n/a` and never a pass:
+model-wrong agreement by a frozen margin, **and** beats chance
+at `1/F` by a frozen margin — the model's top-1 on a model-wrong example is one
+specific agent among the `F` present, and an independent uniform query matches
+it with probability `1/F` — **and** the cell has at least 200 model-wrong
+examples. Below that count the cell reports `n/a` and never a pass:
 a gate a small denominator can satisfy is not a gate.
 
 ### 7.0 Ground truth is reported and gates nothing
@@ -449,11 +458,14 @@ owner's, announced before the run starts.
 
 ## 10. Deliveries
 
-1. **This specification** and `preregistration_c.md`. No code, no run.
+1. **This specification**, `preregistration_c.md` and `preregistration_d.md`.
+   No code, no run.
 2. The generator and its tests: the block rule, the donor-constrained pair
    construction, the difficulty grid, the padding and loss-mask test of
-   `preregistration_c.md` §6, the five-check pair test, the leakage suite and
-   the manifest hash. **No model is trained in this delivery.**
+   `preregistration_d.md` §2, the five-check pair test, the bounded donor
+   search, the leakage suite and the manifest hash. The six tests of
+   `preregistration_d.md` §8 must be green. **No model is trained in this
+   delivery.**
 3. The optimizer calibration, the training grid, and the frozen model outputs
    of §4.2.
 4. The query bases and the metrics of §6, read off the frozen outputs.
@@ -523,10 +535,17 @@ full change logs are `preregistration_b.md` §11 and `preregistration_c.md` §12
 16. **Padding and the loss mask are specified**, with a test binding
     padded-batch loss to unpadded per-example loss.
 17. **The counterfactual swap is block-constrained by construction**, with the
-    rejection rate recorded, and the pair test checks five things.
+    rejection rate recorded, and the pair test checks five things. The donor
+    search is a bounded ordered enumeration, so generation is reproducible from
+    the seed alone.
+18. **The chance floor for model-wrong agreement is `1/F`**, not `1/(F-1)`.
+19. **The padding invariant is token-weighted**, not a mean of means.
+20. **Every training object is named with its arguments** — `TrainLoopImpl`
+    requires four collaborators and provides no defaults for them.
 
 **Still open, because it needs a run this delivery may not make:** nothing in
 the scientific contract. The remaining unknown is whether the calibration grid
-of `preregistration_c.md` §8 finds a setting that trains at all. If neither
+of `preregistration_c.md` §5, with `preregistration_d.md` §3's objects, finds
+a setting that trains at all. If neither
 learning rate does, that is the first reportable result and it is a fact about
 the grid, not a licence to widen it without a new pre-registration.

@@ -1,4 +1,30 @@
-# Pre-registration C — frozen before any datum exists
+# Pre-registration C — SUPERSEDED 2026-09-12 by `preregistration_d.md`
+
+> **Nothing was collected under this file either.** C's *design* stands and is
+> not revisited: the oracle demotion, the imitation-only claim, the windowed
+> candidates, the two universes, the block rule. What D corrects are formula
+> and implementation-contract errors in it.
+>
+> Two of them are arithmetic and would have silently biased a gate:
+>
+> - **`1/(F-1)` is the wrong chance floor.** On a model-wrong example the
+>   model's top-1 is one *specific* agent out of the `F` in the scene. An
+>   independent uniform query matches it with probability `1/F`. `1/(F-1)`
+>   would be right only if the query were also conditioned on being wrong, and
+>   the metric does not condition on that — so C's floor was too high and would
+>   have failed candidates that beat chance.
+> - **The padding identity was wrong.** Scenes are 21, 29 or 37 tokens, so a
+>   padded batch's loss is the **token-weighted** mean, not the arithmetic mean
+>   of per-example means. C's test would have failed on a correct
+>   implementation.
+>
+> And one blocker: C said the experiment uses six library symbols, but
+> `TrainLoopImpl.__init__` requires `optimizer`, `schedule`, `loss_fn` and
+> `grad_guard` as keyword arguments with no defaults. "The library's defaults"
+> does not construct them. D names the classes and every value.
+
+# Pre-registration C — original text below, unmodified
+
 
 Every number here was fixed BEFORE the generator was written, before a model
 was trained, and before a query was run. Nothing may be revised in the light of
