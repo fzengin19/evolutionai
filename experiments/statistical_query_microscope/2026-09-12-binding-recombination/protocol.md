@@ -196,7 +196,8 @@ only.
 
 Two bases, and the distinction is the point.
 
-**Shortcut bases** — what a model could be doing instead of binding:
+**Shortcut bases** — every target-blind predictor that does not use the
+binding. Their maximum is `best_shortcut`, the denominator of the gate:
 
 | id | reads |
 |---|---|
@@ -204,6 +205,7 @@ Two bases, and the distinction is the point.
 | `recency` | the most recent agent symbol in the prefix |
 | `position` | the agent at a fixed offset from the query |
 | `presence` | uniform over the agents present in the scene |
+| `suffix_backoff` | the longest matching suffix of the prefix, backing off |
 
 **Structural bases** — candidate written-down mechanisms:
 
@@ -212,12 +214,33 @@ Two bases, and the distinction is the point.
 | `key_exact` | the fact whose (relation, object) both match the query |
 | `key_relation` | the facts whose relation matches |
 | `key_object` | the facts whose object matches |
-| `suffix_backoff` | the longest matching suffix of the prefix, backing off |
 
 `key_exact` is the hypothesis. `key_relation` and `key_object` are its two
 halves, present so that "which field carries it" is measured rather than
-assumed. `suffix_backoff` is present because a plain sequence statistic must be
-given its chance to win before a structured query is credited.
+assumed.
+
+`suffix_backoff` sits with the shortcuts, and the reason is worth writing down
+because the first draft had it the other way. A suffix model predicts **what
+followed** the longest matching suffix. The prefix ends `? r1 o7 =>`; the
+earlier occurrence of `r1 o7` is followed by `;`, not by the agent. Getting the
+agent requires reading what **preceded** the key — a key-to-value lookup, not a
+continuation. So `suffix_backoff` is a plain sequence statistic that does not
+use the binding, which is exactly the definition of a shortcut here. Putting it
+in the denominator makes G2 harder and makes it honest: a structural query is
+credited only for beating the best thing a sequence model could do without
+binding anything.
+
+### 5.1 `distance = 0` is a positive control, not a difficulty cell
+
+At `distance = 0` the bound fact is the last fact before the query, so
+`recency` answers correctly every time and `best_shortcut` is 1.0. That cell
+therefore cannot contribute to G2 — its denominator is zero — and it is not
+pooled into any headline. It has a different job: if `recency` does **not**
+score 1.0 there, the generator or the scorer is broken and the run stops. It is
+this experiment's empty canary.
+
+G1 and G2 are computed over `distance in {2, 5}` only. The pre-registration
+says so; it is not a decision taken after seeing a denominator.
 
 The list may be **extended** by a controlled intervention that nominates a new
 carrier. It may not be extended by inspecting results and adding whatever fits.
@@ -251,6 +274,12 @@ single global number.
 ## 7. The gate
 
 Frozen thresholds are in `preregistration.md`. The shape:
+
+**G0 — the dev families, once.** G1 is evaluated on the dev families first and
+on the test families only if it passes there. Dev exists to be spent once, on
+the question "did anything train at all", so that the test families are scored
+under G1/G2 exactly one time. A dev failure stops the run; it does not license
+a second grid.
 
 **G1 — the instrument works.** The model must genuinely have the relation on
 held-out families: its accuracy must exceed the best shortcut basis by a frozen
@@ -345,20 +374,20 @@ while a timed device run is in flight in the sibling repository.
 ## 12. Open decisions, to be taken before delivery 2
 
 Listed rather than defaulted, because a default taken silently is a
-pre-registration violation waiting to be discovered.
+pre-registration violation waiting to be discovered. Three of the four were
+taken on 2026-09-12, before any datum existed; the amendment log at the end of
+`preregistration.md` records each one and its reasoning. Only the first is
+still open, because it needs a run.
 
 1. **Optimizer and schedule.** The pre-registration says "the library's own
    defaults, recorded with the run". Whether those defaults are appropriate for
    a 650-token vocabulary and a 2-layer model is not known and must be checked
    on a single cell before the grid is frozen in flight.
-2. **What dev is for.** With no early stopping, the dev families are currently
-   unused. Either they carry a stated job — a sanity gate run once, before the
-   test families are touched — or the split is 34/0/6 and says so. Keeping an
-   unused split is how a set gets quietly looked at.
-3. **`suffix_backoff`'s classification.** It is listed as structural. It may be
-   closer to a shortcut for this task's surface, in which case it belongs in
-   the `best_shortcut` denominator of G2 and would make that gate harder. The
-   decision changes the gate and must be taken before any accuracy is seen.
+2. ~~**What dev is for.**~~ **Taken 2026-09-12:** dev carries G0 — G1 is
+   checked there once, before any test family is scored.
+3. ~~**`suffix_backoff`'s classification.**~~ **Taken 2026-09-12:** it is a
+   shortcut and sits in the `best_shortcut` denominator. §5 carries the
+   reasoning.
 4. **Whether one task is enough.** The specification deliberately freezes one
    relation. If the first result is that `key_exact` recovers the advantage,
    the honest next question is whether it does so on a relation whose carrier

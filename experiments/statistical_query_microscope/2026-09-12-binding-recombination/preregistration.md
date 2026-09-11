@@ -8,6 +8,7 @@ produced under.
 
     preregistration_id: binding_recombination_prereg_a
     frozen_on: 2026-09-12
+    amended_on: 2026-09-12 (before any datum; see "Amendments" at the end)
 
 ---
 
@@ -18,6 +19,10 @@ produced under.
     relation symbols (global)       6
     families generated             40
     families -> train / dev / test 28 /  6 /  6
+
+The dev families are spent exactly once, on G0: G1 is checked there before the
+test families are scored at all. A split with no stated job is a split that
+gets quietly looked at.
 
 Relations are global and shared by every family: the relation is the operator
 under test, so holding out relations would hold out the task itself. Agents and
@@ -55,6 +60,11 @@ variable of the experiment.
 number is per cell; pooled numbers are reported beside them, never instead.
 
 Chance level per cell is `1 / facts_per_scene`: 0.250, 0.167, 0.125.
+
+`distance = 0` is a **positive control** and not a difficulty cell: the bound
+fact is adjacent to the query there, so `recency` is correct by construction and
+`best_shortcut` is 1.0. G1 and G2 are computed over `distance in {2, 5}` only,
+and the run stops if `recency` scores anything but 1.0 at `distance = 0`.
 
 ## 4. Model grid
 
@@ -102,9 +112,12 @@ raised.
 
 Let `model`, `best_shortcut` and `query` be accuracies on the same cell.
 
+**G0 — dev, once.** G1's condition below, evaluated on the dev families. It
+must pass there before any test family is scored. A dev failure stops the run.
+
 **G1 — the instrument works.** On **both** `novel_combination` and
-`novel_names`, pooled over difficulty cells, for at least **2 of 3 seeds** at
-at least one size:
+`novel_names`, pooled over `distance in {2, 5}`, for at least **2 of 3 seeds**
+at at least one size:
 
     model - best_shortcut        >= 0.25
     model pair-flip rate         >= 0.80
@@ -130,3 +143,37 @@ because the members of a pair are not independent.
   separate experiment with its own pre-registration.
 - A failure of G2 says a query was not found on this grid. It does not say the
   model has no explicit mechanism.
+
+---
+
+## 9. Amendments
+
+Every amendment below was made **before any datum existed** — no corpus, no
+model, no query result. Recorded rather than silently applied, because the
+difference between "frozen" and "frozen after I looked" is the whole value of
+this file.
+
+### 2026-09-12 — three of the four open decisions, taken
+
+1. **`suffix_backoff` is a shortcut, not a structural query.** A suffix model
+   predicts what *followed* the matched suffix; the answer here requires what
+   *preceded* the key. It does not use the binding, so it belongs in
+   `best_shortcut` — which makes G2 strictly harder. Protocol §5 carries the
+   reasoning.
+2. **The dev families have a job: G0.** G1 is checked on dev before any test
+   family is scored, so the test families are scored under the gate exactly
+   once. The alternative was a 34/0/6 split; giving dev a stated single use is
+   the stronger control.
+3. **`distance = 0` is a positive control, excluded from G1 and G2.** Its
+   `best_shortcut` is 1.0 by construction, so its G2 denominator is zero. It
+   instead checks the apparatus: `recency` must score exactly 1.0 there or the
+   run stops.
+
+The fourth open decision — **whether one task is enough** — stands as written
+in protocol §12.4: a relation whose carrier is not a literal adjacency is a
+second pre-registration, not an extension of this one.
+
+Still open, because it needs a run this delivery is not authorized to make:
+**the optimizer and schedule** (protocol §12.1). The library's defaults are
+recorded with the run; whether they suit a 650-token vocabulary and a 2-layer
+model must be checked on one cell before the grid is committed.
