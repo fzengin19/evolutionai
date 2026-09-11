@@ -1,0 +1,3 @@
+# The corpus itself is regenerable from the seed -- the determinism test
+# proves it byte for byte. What is tracked is the manifest that describes it.
+*.jsonl
