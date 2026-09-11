@@ -2,7 +2,13 @@
 
 **Status: specification only.** No code and no GPU run belongs to this
 delivery. The next delivery may write code; it may not change a number in
-`preregistration.md` to do it.
+`preregistration_b.md` to do it.
+
+The frozen numbers are in **`preregistration_b.md`**. `preregistration.md` is
+pre-registration A, superseded on 2026-09-12 and kept as the record of a defect
+worth being able to read: it held out atomic symbols, whose output rows would
+never have been trained, so its headline condition would have failed for a
+reason unrelated to the relation. Nothing was collected under it.
 
 ---
 
@@ -14,9 +20,9 @@ on a task where the answer is already known, so that "written down correctly"
 is checkable rather than plausible.
 
 > On a synthetic corpus carrying a known binding/recombination relation, does
-> a small learned language model acquire the relation on held-out families;
+> a small learned language model acquire the relation on held-out triples;
 > and if it does, can an explicit, target-blind statistical query reproduce a
-> substantial part of its held-out advantage on those same families?
+> substantial part of its held-out advantage on those same triples?
 
 Two answers are of interest and they are **reported separately**:
 
@@ -97,26 +103,38 @@ structure rules out single-field ones. `key_relation` and `key_object` in §5
 are exactly those single-field predictors, present so the cap is a number in
 the results and not an argument in this file.
 
-### 3.2 Recombination and the family split
+### 3.2 Recombination, and why no symbol is held out
 
-Names are generated in **families**. A family is a disjoint block of agent and
-object symbols produced by the generator; no symbol belongs to two families.
-Splits are by family and by combination, never by shuffling rows:
+The obvious split — hold out a block of agent and object *names* and ask
+whether the relation transfers to them — is wrong here, and pre-registration A
+had it. A symbol that never appears in training keeps its embedding and its
+unembedding row at initialisation. The model cannot select it for any reason
+connected to the task, so the condition would fail at every model size and the
+failure would measure an untrained output row. That is not a null result about
+binding; it is a null result about nothing.
 
-| condition | agents/objects | (agent, relation, object) triple |
+So **every symbol appears in training** and what is held out is **which triples
+occur**. The triple space `agent x relation x object` is partitioned by an
+arithmetic rule with no seed in it (`preregistration_b.md` §2) into train,
+calibration, dev and test blocks, with every agent and every relation
+represented in every block.
+
+| condition | queried triple | asks |
 |---|---|---|
-| `seen` | training families | occurs in training |
-| `novel_combination` | training families | never occurs in training |
-| `novel_names` | held-out families | never occurs in training |
+| `seen` | train block | did it memorise? carries no claim |
+| `novel_combination` | test block | does the relation hold over a pairing never trained on? |
 
-`novel_combination` asks whether the relation generalises over pairings;
-`novel_names` asks whether it generalises over identity. Both are reported;
-neither substitutes for the other. `seen` exists to detect memorisation and
-carries no claim.
+The binding is always *stated in the scene*, so a held-out triple is answerable
+from the prefix alone. What the hold-out removes is the option of answering it
+from training co-occurrence. Distractor facts are always drawn from the train
+block, so no distractor carries split information.
 
+A genuine compositional unseen-name test — names composed of sub-tokens that
+were themselves trained — is a **second pre-registration**, not an extension of
+this one. It is a different claim and it needs a different vocabulary design.
 ### 3.3 Difficulty axes, varied independently
 
-Frozen in `preregistration.md` and crossed with the split conditions:
+Frozen in `preregistration_b.md` §5 and crossed with the split conditions:
 
 1. **facts per scene** — sets chance level and the number of distractors;
 2. **distance** — how many facts separate the bound fact from the query;
@@ -130,9 +148,16 @@ experiment exists to find.
 ## 4. The learned instrument
 
 A small decoder model from `evolutionai.model`, driven by the library's own
-`TrainLoop` through `orchestration/wiring.py`. The step loop is not rewritten.
+`TrainLoopImpl`. The step loop is not rewritten and it is not reimplemented:
+the experiment constructs one and drives it.
 
-The grid is **model size × seed**, frozen in `preregistration.md`. Size is on
+Wiring is the experiment's own. `evolutionai/orchestration/wiring.py` is the
+package's composition root and is **not modified**; this experiment has a
+single local composition root under `code/`, which mirrors the rule rather than
+reaching into the package's copy of it. Pre-registration A said both things in
+two different sections; this is the one that holds.
+
+The grid is **model size × seed**, frozen in `preregistration_b.md` §7. Size is on
 the grid because a relation a model acquires only at one size is a fact about
 that size; seed is on the grid because one seed is an anecdote. A size/seed
 cell that fails to train is **recorded as a failure**, never quietly dropped
@@ -168,22 +193,42 @@ satisfying the library's corpus contract. `orchestration/wiring.py` is not
 modified; the experiment has its own small composition root under `code/`,
 mirroring the rule that concrete instantiation happens in one file.
 
-### 4.1 What is frozen from the model, per example
+### 4.1 Two evaluation universes, never mixed
 
-Written once, to disk, before any query is written:
+A distribution needs a universe and a chance level needs the same one.
+Pre-registration A named the full answer vocabulary and then quoted
+`1 / facts_per_scene` as chance, which are two different universes in one
+sentence. They are separated here and every reported number names its own.
 
-- the **full next-token distribution** over the answer vocabulary at the `=>`
-  position;
-- **top-1, top-3 and top-5** symbols with their probabilities;
-- the **rank of the true answer**;
-- the same four for the example's **counterfactual partner** — this is the
-  intervention: one observable condition (which agent is bound to the queried
-  key) changed, everything else held. The **change in the distribution** across
-  the pair, not only the change in the top-1, is what is frozen, because a
-  model that shifts mass without changing its argmax has still responded and a
-  query that must imitate it has to reproduce that shift.
+**U-full**, all 138 tokens — the model's actual output space. NLL of the true
+agent, top-1/3/5, rank of truth; chance at top-1 is `1/138`. The **model only**:
+a query assigns no probability to `;` or `?` and scoring it here would be a
+category error.
 
-Everything downstream reads this file. Nothing re-runs the model to answer a
+**U-scene**, the `F` distinct agents present in the scene, renormalised —
+chance `1/F`. Every model-versus-query comparison lives here, and so does every
+accuracy the gate reads. The model's U-scene distribution is its U-full
+distribution restricted and renormalised, with no smoothing.
+
+Both are reported. U-full says whether the model learned the language at all;
+U-scene says whether it solved the task, and it is the only universe in which
+the model and a query are comparable objects.
+
+### 4.2 What is frozen from the model, per example
+
+Written once to disk, per (size, seed), before any query is written:
+
+- the **full U-full distribution** at the `=>` position, and the U-scene
+  restriction derived from it;
+- **top-1, top-3, top-5** with probabilities, in both universes;
+- the **rank of the true answer**, in both universes;
+- all of the above for the example's **counterfactual partner** — this is the
+  intervention: one observable condition changed, everything else held. The
+  **change in the distribution** across the pair is frozen, not only the change
+  in the argmax, because a model that shifts mass without moving its argmax has
+  still responded and a query that must imitate it has to reproduce the shift.
+
+Everything downstream reads this file. The model is never re-run to answer a
 question a query raised, because a model re-run after seeing a query's result
 is a model tuned to that query.
 
@@ -194,41 +239,37 @@ sees the answer, the split label, the difficulty cell, or the model's output.
 This is mechanical, not a promise — the query functions receive the prefix
 only.
 
-Two bases, and the distinction is the point.
+Every query returns a distribution over **U-scene**, and
+`preregistration_b.md` §9 freezes each one completely: what it selects, the
+single shared smoothing constant, the tie-break, and what it does when nothing
+matches. Without that, total variation and Spearman have no definition and the
+imitation metrics could be argued into any value after the fact.
 
 **Shortcut bases** — every target-blind predictor that does not use the
-binding. Their maximum is `best_shortcut`, the denominator of the gate:
+binding. Their per-cell maximum is `best_shortcut`, the gate's denominator:
+`presence`, `marginal`, `recency`, `position`, `suffix_backoff`.
 
-| id | reads |
-|---|---|
-| `marginal` | the answer's unconditional frequency |
-| `recency` | the most recent agent symbol in the prefix |
-| `position` | the agent at a fixed offset from the query |
-| `presence` | uniform over the agents present in the scene |
-| `suffix_backoff` | the longest matching suffix of the prefix, backing off |
-
-**Structural bases** — candidate written-down mechanisms:
-
-| id | reads |
-|---|---|
-| `key_exact` | the fact whose (relation, object) both match the query |
-| `key_relation` | the facts whose relation matches |
-| `key_object` | the facts whose object matches |
+**Structural bases** — candidate written-down mechanisms: `key_exact`,
+`key_relation`, `key_object`.
 
 `key_exact` is the hypothesis. `key_relation` and `key_object` are its two
 halves, present so that "which field carries it" is measured rather than
-assumed.
+assumed — each is ambiguous between two facts by the distractor structure and
+is therefore capped at one half.
 
 `suffix_backoff` sits with the shortcuts, and the reason is worth writing down
 because the first draft had it the other way. A suffix model predicts **what
 followed** the longest matching suffix. The prefix ends `? r1 o7 =>`; the
 earlier occurrence of `r1 o7` is followed by `;`, not by the agent. Getting the
 agent requires reading what **preceded** the key — a key-to-value lookup, not a
-continuation. So `suffix_backoff` is a plain sequence statistic that does not
-use the binding, which is exactly the definition of a shortcut here. Putting it
-in the denominator makes G2 harder and makes it honest: a structural query is
-credited only for beating the best thing a sequence model could do without
-binding anything.
+continuation. So it is a plain sequence statistic that does not use the
+binding, which is the definition of a shortcut here. Putting it in the
+denominator makes the gate strictly harder, which is the direction a correction
+should go.
+
+The list may be **extended** by a controlled intervention that nominates a new
+carrier, recorded with that intervention and the date. It may not be extended
+by inspecting results and adding whatever fits.
 
 ### 5.1 `distance = 0` is a positive control, not a difficulty cell
 
@@ -248,54 +289,62 @@ An added query is recorded with the intervention that nominated it and the date.
 
 ## 6. Metrics
 
-Per (split condition × difficulty cell × size × seed), for the model and for
-every query:
+Per (condition x difficulty cell x size x seed). Every number names its
+universe.
 
-**Ground truth**
+**Raw model behaviour — U-full.** NLL of the true agent, top-1/3/5, rank of
+truth. Reported, not gated: it says whether the model learned the language.
 
-- accuracy at the `=>` position;
-- pair-flip rate: the fraction of counterfactual pairs answered differently;
-- pair-correct rate: the fraction answered correctly on **both** members.
+**Ground truth — U-scene.** Accuracy; pair-flip rate (the fraction of
+counterfactual pairs answered differently); pair-correct rate (the fraction
+answered correctly on **both** members). For the model and every query.
 
-**Imitation of the model**
+**Imitation of the model — U-scene.**
 
-- top-1 agreement with the model;
-- total variation distance between the query's distribution and the model's,
-  over the answer vocabulary;
-- Spearman correlation of the two rankings over the answer vocabulary;
-- **agreement conditioned on the model being wrong** — the sharp one. A query
-  that matches the model only where the model is right has matched the task,
-  not the model.
+- top-1 agreement;
+- total variation distance between the query's distribution and the model's;
+- Spearman correlation of the two rankings;
+- **top-1 agreement conditioned on the model being wrong** — the sharp one. A
+  query that matches the model only where the model is right has matched the
+  task, not the model;
+- **pair-response match**: does the query's top-1 flip on the same pairs the
+  model's flips on. The intervention is the only place the two are asked the
+  same question about the same change.
 
-Chance level is stated beside every accuracy, and it is per difficulty cell
-(`1 / facts_per_scene` for a uniform guess among present agents), never a
-single global number.
+Chance is stated beside every accuracy and it is per cell, never one global
+number: `1/F` in U-scene, `1/138` in U-full.
 
 ## 7. The gate
 
-Frozen thresholds are in `preregistration.md`. The shape:
+Frozen thresholds are in `preregistration_b.md` §10. The shape, and the reason
+for each:
 
-**G0 — the dev families, once.** G1 is evaluated on the dev families first and
-on the test families only if it passes there. Dev exists to be spent once, on
-the question "did anything train at all", so that the test families are scored
-under G1/G2 exactly one time. A dev failure stops the run; it does not license
-a second grid.
+**G0 — dev, once.** G1's condition is checked on the dev block before a single
+test-block example is scored, so the test block meets the gate exactly once.
+A dev failure stops the run; it does not license a second grid.
 
 **G1 — the instrument works.** The model must genuinely have the relation on
-held-out families: its accuracy must exceed the best shortcut basis by a frozen
-margin on **both** `novel_combination` and `novel_names`, and its pair-flip
-rate must exceed a frozen floor. If G1 fails, the experiment reports that the
-task was not learned at this grid and **stops**. It does not proceed to
-explain a behaviour that does not exist.
+held-out triples: accuracy over `best_shortcut` by a frozen margin, and a
+pair-flip rate over a frozen floor. If G1 fails at every size, the experiment
+reports that the task was not learned at this grid and **stops**. It does not
+proceed to explain a behaviour that does not exist.
 
-**G2 — something was written down.** At least one structural query family must
-recover a frozen fraction of the model's advantage over the best shortcut
-basis,
+**G2-truth — the query is right.** A structural query must recover a frozen
+fraction of the model's advantage over `best_shortcut`, on the same cells and
+the same examples.
 
-    recovered = (query - best_shortcut) / (model - best_shortcut)
+**G2-imitation — the query is wrong where the model is wrong.** A frozen
+fractional reduction in total variation distance to the model relative to
+`best_shortcut`, **and** a frozen floor on top-1 agreement over the examples
+the model got wrong, **and** a minimum count of such examples. Below that
+count the cell reports `n/a` and never a pass: a gate a small denominator can
+satisfy is not a gate.
 
-measured on the same families, the same cells, and the same examples. Reported
-per cell as well as pooled.
+The two G2 gates are separate because the two goals are separate. A query may
+pass G2-truth and fail G2-imitation — it solves the task without explaining the
+model — and that outcome has to have somewhere to land, or it gets narrated
+into a success after the numbers are in. Pre-registration A had no number at all
+on the imitation side, which is exactly the door this closes.
 
 ### 7.1 The falsifier
 
@@ -305,7 +354,7 @@ The claim under test is: *the model's held-out advantage on this relation is
 reproducible by an explicit target-blind query over the same prefix.*
 
 It is falsified if G1 passes and G2 fails — the model demonstrably has the
-relation on held-out families, every structural query recovers less than half
+relation on held-out triples, every structural query recovers less than half
 of its advantage, and the bootstrap intervals separate them. That outcome is a
 real result and is reported as one: on this task, at this grid, the model's
 behaviour was not written down by any query in the pre-registered list.
@@ -342,8 +391,9 @@ owner's, announced before the run starts.
 
 ## 10. Deliveries
 
-1. **This specification** and `preregistration.md`. No code, no run.
-2. The generator and its tests: families, pairs, splits, difficulty grid, and a
+1. **This specification** and `preregistration_b.md`. No code, no run.
+2. The generator and its tests: the block rule, pairs, difficulty grid, the
+   leakage suite and the manifest hash, and a
    test that a counterfactual pair has an identical token multiset.
 3. The training grid and the frozen model outputs of §4.1.
 4. The query bases and the metrics of §6, read off the frozen outputs.
@@ -355,41 +405,52 @@ recurring defect — and is reported as such.
 
 ## 11. Cost
 
-An estimate, to be replaced by measurement, not to be quoted as one.
+An estimate of the shape, not of the number. The parameter counts are
+deliberately absent: they are read from `ModelBuilder` and written to the
+manifest before the first training step, because a specification that guesses
+its own cost has not costed anything.
 
-    corpus generation            400,000 training + 54,000 evaluation examples,
-                                 host only, minutes
-    training                     9 cells x 20,000 steps, models of 0.3M - 4M
-                                 parameters at seq_len 512, batch 64
-    frozen outputs               9 model cells x 27 evaluation cells x 1,000
-                                 examples = 243,000 forward passes, one pass
-                                 each, written once
-    queries and metrics          host only, reads the frozen outputs
+    corpus generation      400,000 training + 64,000 evaluation + 44,000
+                           calibration scenes, host only
+    optimizer calibration  2 runs x 20,000 steps, size_b, calibration block
+    training               9 cells x 20,000 steps, seq_len 64, batch 64
+    frozen outputs         9 model cells x 16 evaluation cells x 2,000 examples
+                           = 288,000 forward passes, one pass each
+    queries and metrics    host only, reads the frozen outputs
 
-The training grid is the whole GPU cost and it is small by this repository's
-standards — these are toy models, not a scale profile. The number that matters
-for scheduling is not the total but the overlap: no run here may be in flight
-while a timed device run is in flight in the sibling repository.
+`seq_len 64` rather than 512 is most of this budget: the longest scene is 37
+tokens, and the earlier 512 would have spent three quarters of every step on
+padding.
 
-## 12. Open decisions, to be taken before delivery 2
+The number that matters for scheduling is not the total but the overlap: no run
+here may be in flight while a timed device run is in flight in the sibling
+repository.
 
-Listed rather than defaulted, because a default taken silently is a
-pre-registration violation waiting to be discovered. Three of the four were
-taken on 2026-09-12, before any datum existed; the amendment log at the end of
-`preregistration.md` records each one and its reasoning. Only the first is
-still open, because it needs a run.
+## 12. Decisions, and the one still open
 
-1. **Optimizer and schedule.** The pre-registration says "the library's own
-   defaults, recorded with the run". Whether those defaults are appropriate for
-   a 650-token vocabulary and a 2-layer model is not known and must be checked
-   on a single cell before the grid is frozen in flight.
-2. ~~**What dev is for.**~~ **Taken 2026-09-12:** dev carries G0 — G1 is
-   checked there once, before any test family is scored.
-3. ~~**`suffix_backoff`'s classification.**~~ **Taken 2026-09-12:** it is a
-   shortcut and sits in the `best_shortcut` denominator. §5 carries the
-   reasoning.
-4. **Whether one task is enough.** The specification deliberately freezes one
-   relation. If the first result is that `key_exact` recovers the advantage,
-   the honest next question is whether it does so on a relation whose carrier
-   is not a literal adjacency — and that is a second pre-registration, not an
-   extension of this one.
+Taken 2026-09-12, before any datum existed. The full list with reasoning is
+`preregistration_b.md` §11.
+
+1. **No symbol is held out.** Only triples are. A compositional unseen-name
+   test is a second pre-registration.
+2. **Two universes**, U-full and U-scene, each with its own chance level.
+3. **Every query's distribution is fully specified** — selection, smoothing,
+   tie-break, empty match — because TV and Spearman are otherwise undefined.
+4. **G2 splits** into G2-truth and G2-imitation, the second with two numeric
+   thresholds and a power floor.
+5. **`suffix_backoff` is a shortcut**, in the gate's denominator.
+6. **The optimizer is chosen on a dedicated calibration block**, by a frozen
+   two-point grid and a frozen selection rule, then fixed for all nine cells.
+7. **`max_seq_len = 64`**, derived from the grammar; parameter counts recorded
+   from the builder, never estimated.
+8. **The triple split is an arithmetic rule with no seed**, with leakage tests
+   and a manifest hash.
+9. **The composition root is the experiment's own.** `wiring.py` is untouched.
+10. **`distance = 0` is a positive control**, excluded from the gates.
+11. **Dev is spent once**, on G0.
+
+**Still open, because it needs a run this delivery may not make:** nothing in
+the scientific contract. The remaining unknown is whether the calibration grid
+of `preregistration_b.md` §8 finds a setting that trains at all. If neither
+learning rate does, that is the first reportable result and it is a fact about
+the grid, not a licence to widen it without a new pre-registration.

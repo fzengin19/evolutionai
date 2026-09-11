@@ -1,4 +1,19 @@
-# Pre-registration — frozen before any datum exists
+# Pre-registration A — SUPERSEDED 2026-09-12 by `preregistration_b.md`
+
+> **Nothing was ever collected under this file.** No corpus, no model, no
+> query result. It is kept because the repository's rule is that a change is
+> recorded in a new dated file rather than by editing the old one, and because
+> the defect it carried is worth being able to read.
+>
+> **Why it was superseded.** Its `novel_names` condition held out agent and
+> object *symbols*. A symbol absent from training keeps its embedding and
+> unembedding rows at initialisation, so the model cannot select it for any
+> reason connected to the relation. G1 would have failed across all nine model
+> cells and the failure would have meant "this output token was never trained",
+> not "the relation did not generalise". Four further defects are listed in
+> `preregistration_b.md` §10.
+
+# Pre-registration A — original text below, unmodified
 
 Every number in this file was fixed BEFORE the generator was written, before a
 model was trained, and before a query was run. Nothing here may be revised in
