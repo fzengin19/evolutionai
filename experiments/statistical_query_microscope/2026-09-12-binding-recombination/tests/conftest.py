@@ -38,7 +38,12 @@ _load()
 from binding_microscope import corpus as corpus_module  # noqa: E402
 from binding_microscope import generate as generate_module  # noqa: E402
 from binding_microscope import oracle as oracle_module  # noqa: E402
+from binding_microscope import padding as padding_module  # noqa: E402
 from binding_microscope import serialize as serialize_module  # noqa: E402
+from binding_microscope import shortcuts as shortcuts_module  # noqa: E402
+
+
+LANE_ROOT = _LANE_ROOT
 
 
 @pytest.fixture(scope="session")
@@ -79,3 +84,22 @@ def emitted(tmp_path_factory, small_config):
     out = tmp_path_factory.mktemp("emitted")
     manifest = generate_module.generate(out, small_config)
     return out, manifest
+
+
+@pytest.fixture(scope="session")
+def padding():
+    return padding_module
+
+
+@pytest.fixture(scope="session")
+def shortcuts():
+    return shortcuts_module
+
+
+@pytest.fixture(scope="session")
+def corpus_dir():
+    """The generated corpus, or a skip -- the invariant suite never needs it."""
+    where = _LANE_ROOT / "results" / "corpus"
+    if not (where / "dev.jsonl").exists():
+        pytest.skip("the contract-size corpus is not on this machine")
+    return where

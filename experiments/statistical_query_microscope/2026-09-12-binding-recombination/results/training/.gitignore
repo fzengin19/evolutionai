@@ -1,0 +1,7 @@
+# Checkpoints, frozen model outputs and run logs are regenerable from the
+# corpus, the manifest and the seed. What is tracked is the manifest and the
+# per-run result files -- the numbers, not the weights.
+checkpoints/
+*.pt
+*.npz
+*.log

@@ -36,17 +36,18 @@ def _batch(corpus, serializer, small_config):
 
 
 def _pad(scenes, width, pad_id):
-    padded = []
-    targets = []
-    for tokens in scenes:
-        body = tokens + [pad_id] * (width - len(tokens))
-        padded.append(body[:-1])
-        # next-token targets, with the pad positions and the position after the
-        # last real token marked ignore
-        row = body[1:]
-        row = [t if at + 1 < len(tokens) else IGNORE for at, t in enumerate(row)]
-        targets.append(row)
-    return torch.tensor(padded), torch.tensor(targets)
+    """The recipe lives in `code/padding.py`; this only stacks it into tensors.
+
+    It used to hold its own copy, which is how a training batch and a test's
+    claim about one drift apart without either changing.
+    """
+    from binding_microscope.padding import padded_example
+
+    rows = [padded_example(tokens, width, pad_id) for tokens in scenes]
+    return (
+        torch.tensor([x for x, _ in rows]),
+        torch.tensor([y for _, y in rows]),
+    )
 
 
 @pytest.mark.integration
