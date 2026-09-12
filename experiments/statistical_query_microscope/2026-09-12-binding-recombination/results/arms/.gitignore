@@ -1,0 +1,6 @@
+# Control-arm corpora and grids: regenerable from the seed, pinned by hash.
+*.jsonl
+checkpoints/
+*.pt
+*.npz
+*.log

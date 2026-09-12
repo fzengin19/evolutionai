@@ -14,6 +14,7 @@ for all nine cells in one pass -- freezing is not scoring, and a second
 
 from __future__ import annotations
 
+import argparse
 import collections
 import json
 import math
@@ -71,7 +72,7 @@ def _cell_name(cell) -> str:
 def freeze(net, stream, device: str) -> np.ndarray:
     """The full U-full distribution at the `=>` position, one row per example."""
     rows = np.asarray([stream_mod.target_row(r) for r in stream.records])
-    out = np.empty((len(stream), C.VOCAB_SIZE), dtype=np.float32)
+    out = np.empty((len(stream), int(net.lm_head.weight.shape[0])), dtype=np.float32)
     net.eval()
     with torch.no_grad():
         for start in range(0, len(stream), SCORING_BATCH):
@@ -207,10 +208,19 @@ def pooled_shortcuts(records, tables, cells) -> dict:
     return {query_id: total / len(slim) for query_id, total in per_query.items()}
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Freeze dev outputs and read G1.")
+    parser.add_argument("--root", type=pathlib.Path, default=None)
+    parser.add_argument(
+        "--dev-only", action="store_true",
+        help="stop after G1 and never open the test block, whatever G1 says; "
+             "the vocabulary control runs this way in every arm",
+    )
+    args = parser.parse_args(argv)
     lane = _lane()
-    corpus_dir = lane / "results" / "corpus"
-    results_dir = lane / "results" / "training"
+    root = args.root if args.root is not None else lane / "results"
+    corpus_dir = root / "corpus"
+    results_dir = root / "training"
     frozen_dir = results_dir / "frozen"
     frozen_dir.mkdir(parents=True, exist_ok=True)
 
@@ -219,6 +229,7 @@ def main() -> int:
         return 2
     device = "cuda"
     width = instrument.MAX_SEQ_LEN
+    vocab_size = int(json.loads((corpus_dir / "manifest.json").read_text())["vocab_size"])
 
     manifest_path = results_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
@@ -252,7 +263,7 @@ def main() -> int:
             if not checkpoint.exists():
                 report["cells"][name] = {"status": "no checkpoint; the cell did not train"}
                 continue
-            net = instrument.build_net(size, seed, device)
+            net = instrument.build_net(size, seed, device, vocab_size)
             store.load(checkpoint, net)
             probs = freeze(net, dev, device)
             np.savez_compressed(frozen_dir / f"{name}_dev.npz", probs=probs)
@@ -308,8 +319,10 @@ def main() -> int:
         json.dumps(report, indent=1, ensure_ascii=True, sort_keys=True))
     print(f"[G1] {report['g1']} {by_size}", flush=True)
 
-    if not report["g1"]:
-        print("[test] not opened: G1 did not pass at any size", flush=True)
+    if args.dev_only or not report["g1"]:
+        why = ("the run was asked for dev only" if args.dev_only
+               else "G1 did not pass at any size")
+        print(f"[test] not opened: {why}", flush=True)
         manifest["g1"] = report["g1"]
         manifest["test_opened"] = False
         manifest_path.write_text(json.dumps(manifest, indent=1, ensure_ascii=True, sort_keys=True))
@@ -326,7 +339,7 @@ def main() -> int:
             checkpoint = results_dir / "checkpoints" / f"{name}.pt"
             if not checkpoint.exists():
                 continue
-            net = instrument.build_net(size, seed, device)
+            net = instrument.build_net(size, seed, device, vocab_size)
             store.load(checkpoint, net)
             probs = freeze(net, test, device)
             path = frozen_dir / f"{name}_test.npz"

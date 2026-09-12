@@ -63,14 +63,14 @@ WEIGHT_DECAY = 0.0
 FFN_MULT = 4
 
 
-def model_config(size: str) -> ModelConfig:
+def model_config(size: str, vocab_size: int = C.VOCAB_SIZE) -> ModelConfig:
     shape = SIZES[size]
     return ModelConfig(
         dim=shape.dim,
         n_heads=shape.n_heads,
         head_dim=shape.head_dim,
         n_layers=shape.n_layers,
-        vocab_size=C.VOCAB_SIZE,
+        vocab_size=vocab_size,
         max_seq_len=MAX_SEQ_LEN,
     )
 
@@ -87,10 +87,10 @@ def _kuark(config: ModelConfig) -> KuarkConfig:
     )
 
 
-def build_net(size: str, seed: int, device: str):
+def build_net(size: str, seed: int, device: str, vocab_size: int = C.VOCAB_SIZE):
     """Determinism first, then construction: the seed must reach the init."""
     set_best_effort_determinism(seed)
-    net = ModelBuilder().build(_kuark(model_config(size)))
+    net = ModelBuilder().build(_kuark(model_config(size, vocab_size)))
     return net.to(device)
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import hashlib
 import json
 import pathlib
@@ -37,6 +38,31 @@ else:
 
 PREREGISTRATION_ID = "binding_recombination_prereg_d"
 GENERATOR_NAME = "binding_recombination_generator"
+
+# `preregistration_vocabulary_control_amendment.md` section 3. Every arm shares
+# one namespace -- 64 relation slots and 64 object slots, VOCAB_SIZE 197 -- so
+# the softmax width and the parameter count do not move between arms. The
+# default arm is the one already collected and keeps its 6 relation slots, so
+# it regenerates byte for byte.
+def _arm(name, relations, objects, fact_order, index):
+    return C.GeneratorConfig(
+        seed=C.GeneratorConfig.seed + index,
+        arm=name,
+        relations=relations,
+        objects=objects,
+        relation_slots=C.MAX_ROLE_SLOTS,
+        object_slots=C.OBJECTS,
+        fact_order=fact_order,
+    )
+
+
+ARMS = {
+    "arm_observed": C.GeneratorConfig(),
+    "arm_observed_replicated": _arm("arm_observed_replicated", 6, 64, "aro", 1),
+    "arm_balanced": _arm("arm_balanced", 20, 20, "aro", 2),
+    "arm_swapped": _arm("arm_swapped", 64, 6, "aro", 3),
+    "arm_reordered": _arm("arm_reordered", 6, 64, "aor", 4),
+}
 
 EVALUATION_SPLITS = ("dev", "test")
 CONDITIONS = ("seen", "novel_combination")
@@ -158,15 +184,18 @@ def generate(out_dir: pathlib.Path, config: C.GeneratorConfig) -> dict:
         "generator": GENERATOR_NAME,
         "generator_source_sha256": _source_hash(),
         "config": config.as_manifest(),
-        "vocab_size": C.VOCAB_SIZE,
+        "vocab_size": config.vocab_size,
+        "arm": config.arm,
         "counts": counts,
         "tallies": {k: v.as_manifest() for k, v in tallies.items()},
         "distinct_queried_triples": {k: len(v) for k, v in sorted(distinct_queried.items())},
         "symbol_floor": {
             "required": config.symbol_floor,
             "min_agent_as_answer": min(answer_seen.get(a, 0) for a in range(C.AGENTS)),
-            "min_object_in_training": min(object_seen.get(o, 0) for o in range(C.OBJECTS)),
-            "min_relation_in_training": min(relation_seen.get(r, 0) for r in range(C.RELATIONS)),
+            # ACTIVE symbols only: a reserved-but-inactive role slot has a
+            # count of zero by design and is not a leak.
+            "min_object_in_training": min(object_seen.get(o, 0) for o in range(config.objects)),
+            "min_relation_in_training": min(relation_seen.get(r, 0) for r in range(config.relations)),
         },
         "files": {},
     }
@@ -215,10 +244,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Emit the binding corpus and its manifest.")
     parser.add_argument("--out", required=True, type=pathlib.Path)
     parser.add_argument("--training-scenes", type=int, default=None)
+    parser.add_argument(
+        "--arm", default="arm_observed",
+        choices=sorted(ARMS),
+        help="which arm of the vocabulary control to emit; the default is the "
+             "collected configuration and reproduces it byte for byte",
+    )
     args = parser.parse_args(argv)
-    config = C.GeneratorConfig()
+    config = ARMS[args.arm]
     if args.training_scenes is not None:
-        config = C.GeneratorConfig(training_scenes=args.training_scenes)
+        config = dataclasses.replace(config, training_scenes=args.training_scenes)
     manifest = generate(args.out, config)
     print(json.dumps({k: manifest[k] for k in ("counts", "symbol_floor")}, indent=1))
     return 0

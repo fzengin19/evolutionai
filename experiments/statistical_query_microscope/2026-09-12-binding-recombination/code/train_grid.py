@@ -14,6 +14,7 @@ so the step count is checked rather than assumed.
 
 from __future__ import annotations
 
+import argparse
 import json
 import pathlib
 import sys
@@ -92,6 +93,7 @@ def train_one(
     corpus,
     device: str,
     results_dir: pathlib.Path,
+    vocab_size: int,
     holdout=None,
 ) -> dict:
     result_path = results_dir / f"{name}.json"
@@ -99,7 +101,7 @@ def train_one(
         print(f"[skip] {name} already has a result", flush=True)
         return json.loads(result_path.read_text())
 
-    net = instrument.build_net(size, seed, device)
+    net = instrument.build_net(size, seed, device, vocab_size)
     store = instrument.checkpoint_store()
     loop = instrument.build_loop(
         net=net,
@@ -146,6 +148,7 @@ def train_one(
         "wall_seconds": elapsed,
         "batch_order_seeded_by_cell_seed": True,
         "corpus": corpus.path,
+        "vocab_size": vocab_size,
         "objects": record,
     }
     if holdout is not None:
@@ -158,7 +161,7 @@ def train_one(
 
     checkpoint = results_dir / "checkpoints" / f"{name}.pt"
     store.save(checkpoint, net, loop.optimizer, None, int(segment.steps_used), {"name": name})
-    result["checkpoint"] = str(checkpoint.relative_to(_lane()))
+    result["checkpoint"] = str(checkpoint)
     result_path.write_text(json.dumps(result, indent=1, ensure_ascii=True, sort_keys=True))
     print(f"[done] {name} in {elapsed:.0f}s closing_loss={segment.closing_loss:.4f}", flush=True)
     del net, loop
@@ -166,11 +169,23 @@ def train_one(
     return result
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Calibrate, then train the grid.")
+    parser.add_argument(
+        "--root", type=pathlib.Path, default=None,
+        help="directory holding `corpus/` and `training/`; the default is this "
+             "lane's `results/`, which is the arm collected first",
+    )
+    args = parser.parse_args(argv)
     lane = _lane()
-    corpus_dir = lane / "results" / "corpus"
-    results_dir = lane / "results" / "training"
+    root = args.root if args.root is not None else lane / "results"
+    corpus_dir = root / "corpus"
+    results_dir = root / "training"
     (results_dir / "checkpoints").mkdir(parents=True, exist_ok=True)
+    corpus_manifest = json.loads((corpus_dir / "manifest.json").read_text())
+    vocab_size = int(corpus_manifest["vocab_size"])
+    arm = corpus_manifest.get("arm", "arm_observed")
+    print(f"[arm] {arm} vocab {vocab_size}", flush=True)
 
     if not torch.cuda.is_available():
         print("no CUDA device; this lane trains on the GPU only", file=sys.stderr)
@@ -196,6 +211,7 @@ def main() -> int:
             corpus=calibration,
             device=device,
             results_dir=results_dir,
+            vocab_size=vocab_size,
             holdout=holdout,
         ))
 
@@ -209,6 +225,8 @@ def main() -> int:
     manifest = {
         "preregistration_id": PREREGISTRATION_ID,
         "amendment_id": AMENDMENT_ID,
+        "arm": arm,
+        "vocab_size": vocab_size,
         "device": torch.cuda.get_device_name(0),
         "torch": torch.__version__,
         "batch_size": batch,
@@ -257,6 +275,7 @@ def main() -> int:
                 corpus=training,
                 device=device,
                 results_dir=results_dir,
+                vocab_size=vocab_size,
                 holdout=None,
             )
             manifest["cells"][name] = {

@@ -140,7 +140,10 @@ def test_the_donor_search_terminates_when_no_donor_exists(corpus, small_config):
     draw = corpus.Draw(1)
     tally = corpus.Tally()
     with pytest.raises(corpus.SceneRejected):
-        corpus._find_donor(draw, (0, 0, 0), frozenset(), small_config.max_donor_attempts, tally)
+        corpus._find_donor(
+            draw, (0, 0, 0), frozenset(), small_config.max_donor_attempts, tally,
+            small_config.relations, small_config.objects,
+        )
     assert tally.donor_attempts == small_config.max_donor_attempts
 
 

@@ -10,6 +10,7 @@ assert.
 
 from __future__ import annotations
 
+import argparse
 import collections
 import json
 import pathlib
@@ -182,10 +183,14 @@ def diagnose(probs, records) -> dict:
     return out
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="The dev-only asymmetry diagnosis.")
+    parser.add_argument("--root", type=pathlib.Path, default=None)
+    args = parser.parse_args(argv)
     lane = _lane()
-    corpus_dir = lane / "results" / "corpus"
-    results_dir = lane / "results" / "training"
+    root = args.root if args.root is not None else lane / "results"
+    corpus_dir = root / "corpus"
+    results_dir = root / "training"
     frozen_dir = results_dir / "frozen"
 
     print("[load] dev records", flush=True)
@@ -193,8 +198,14 @@ def main() -> int:
         corpus_dir / "dev.jsonl", instrument.MAX_SEQ_LEN,
         instrument.BATCH_SIZE, keep_records=True)
 
+    corpus_manifest = json.loads((corpus_dir / "manifest.json").read_text())
     report = {
         "record_id": RECORD_ID,
+        "arm": corpus_manifest.get("arm", "arm_observed"),
+        "relations_active": corpus_manifest["config"]["relations"],
+        "objects_active": corpus_manifest["config"]["objects"],
+        "fact_order": corpus_manifest["config"]["fact_order"],
+        "vocab_size": corpus_manifest["vocab_size"],
         "status": "exploratory; not a gate; test block not read",
         "top_k": TOP_K,
         "construction_constants": {

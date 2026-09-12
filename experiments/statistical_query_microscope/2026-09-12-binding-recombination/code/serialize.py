@@ -34,6 +34,17 @@ def to_record(scene: C.Scene) -> dict:
     }
 
 
+def order_of(record: dict) -> str:
+    """Read the role order off the record's own tokens, not off a new field.
+
+    The first fact is `agent, X, Y, ;`, so the token after the agent says which
+    role was written first. Inferring it costs one comparison and keeps the
+    record schema -- and therefore every corpus hash frozen before the
+    vocabulary control existed -- exactly as it was.
+    """
+    return "aro" if record["tokens"][2] >= C.RELATION_BASE else "aor"
+
+
 def from_record(record: dict) -> C.Scene:
     return C.Scene(
         facts=tuple(tuple(f) for f in record["facts"]),
@@ -44,6 +55,7 @@ def from_record(record: dict) -> C.Scene:
         distance=record["distance"],
         pair_id=record["pair_id"],
         member=record["member"],
+        fact_order=order_of(record),
     )
 
 

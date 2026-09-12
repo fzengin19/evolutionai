@@ -34,7 +34,15 @@ AGENTS = 64
 OBJECTS = 64
 RELATIONS = 6
 
-VOCAB_SIZE = RELATION_BASE + RELATIONS  # 139
+VOCAB_SIZE = RELATION_BASE + RELATIONS  # 139, the arm this lane collected first
+
+# The vocabulary control needs several arms to share one output layer, so the
+# number of role SLOTS reserved in the vocabulary is a config field and the
+# number of ACTIVE symbols is another. `GeneratorConfig`'s defaults reproduce
+# the collected corpus exactly -- 6 relation slots, 6 active -- and an arm that
+# widens the namespace leaves the agent and object bases where they are, so a
+# token id means the same thing in every arm.
+MAX_ROLE_SLOTS = 64
 
 
 def agent_token(index: int) -> int:
@@ -120,14 +128,44 @@ class GeneratorConfig:
     max_abandoned_share: float = 0.01
     symbol_floor: int = 2_000
     max_seq_len: int = 64
+    # --- role vocabulary and role order, the axes of the vocabulary control ---
+    # `relations`/`objects` are how many symbols the generator SAMPLES;
+    # `relation_slots`/`object_slots` are how many the vocabulary RESERVES.
+    # Reserved-but-inactive slots are never sampled, never a target and never
+    # an answer, which is what makes them safe where a held-out symbol is not.
+    relations: int = RELATIONS
+    objects: int = OBJECTS
+    relation_slots: int = RELATIONS
+    object_slots: int = OBJECTS
+    # "aro" writes each fact as `agent relation object` and the query as
+    # `? r o =>`; "aor" swaps the two roles in BOTH places, so it moves the
+    # global role order and not query adjacency alone.
+    fact_order: str = "aro"
+    arm: str = "arm_observed"
     # NOT specified by preregistration_d. The training difficulty mix is
     # uniform over `cells`, which is the only mix that does not privilege a
     # cell the evaluation grid treats as equal. Recorded here and in the
     # manifest so it is a stated constant and not an accident of the loop.
     training_cell_mix: str = "uniform_over_cells"
 
+    @property
+    def vocab_size(self) -> int:
+        return RELATION_BASE + self.relation_slots
+
+    def __post_init__(self) -> None:
+        if self.fact_order not in ("aro", "aor"):
+            raise ValueError(f"unknown fact order {self.fact_order!r}")
+        if self.relations > self.relation_slots or self.objects > self.object_slots:
+            raise ValueError("more active symbols than reserved slots")
+        if self.relation_slots > MAX_ROLE_SLOTS or self.object_slots > MAX_ROLE_SLOTS:
+            raise ValueError("role slots exceed the reserved namespace")
+        if self.object_slots != OBJECTS:
+            raise ValueError("the object base is fixed at 64 slots; moving it renumbers relations")
+
     def as_manifest(self) -> dict:
-        return asdict(self)
+        out = asdict(self)
+        out["vocab_size"] = self.vocab_size
+        return out
 
 
 # --- deterministic randomness ----------------------------------------------
@@ -175,6 +213,7 @@ class Scene:
     distance: int
     pair_id: int
     member: int
+    fact_order: str = "aro"
 
     @property
     def queried(self) -> Fact:
@@ -191,10 +230,18 @@ class Scene:
         so `target_position` is the prefix length.
         """
         out = [BOS]
+        # `facts` always means (agent, relation, object); only the TOKEN order
+        # moves, in the facts and the query together, so every consumer that
+        # reads roles rather than positions is unaffected by the arm.
+        roles = (
+            (lambda r, o: [relation_token(r), object_token(o)])
+            if self.fact_order == "aro"
+            else (lambda r, o: [object_token(o), relation_token(r)])
+        )
         for agent, relation, obj in self.facts:
-            out += [agent_token(agent), relation_token(relation), object_token(obj), SEP]
+            out += [agent_token(agent)] + roles(relation, obj) + [SEP]
         _, relation, obj = self.queried
-        out += [QUERY, relation_token(relation), object_token(obj), ARROW]
+        out += [QUERY] + roles(relation, obj) + [ARROW]
         out.append(agent_token(self.answer))
         return tuple(out)
 
@@ -222,15 +269,15 @@ class Tally:
 
 # --- scene construction -----------------------------------------------------
 
-def _pick_queried(draw: Draw, blocks: frozenset[int]) -> Fact:
+def _pick_queried(draw: Draw, blocks: frozenset[int], relations: int, objects: int) -> Fact:
     """Agent and relation uniform, object uniform among those in `blocks`.
 
     Drawing the agent first is what keeps the ANSWER distribution uniform over
     the 64 agents, which is the symbol floor the leakage test checks.
     """
     agent = draw.below(AGENTS)
-    relation = draw.below(RELATIONS)
-    legal = [j for j in range(OBJECTS) if block_of(agent, relation, j) in blocks]
+    relation = draw.below(relations)
+    legal = [j for j in range(objects) if block_of(agent, relation, j) in blocks]
     if not legal:
         raise SceneRejected("no object places this (agent, relation) in the block set")
     return (agent, relation, legal[draw.below(len(legal))])
@@ -242,6 +289,8 @@ def _find_donor(
     blocks: frozenset[int],
     limit: int,
     tally: Tally,
+    relations: int,
+    objects: int,
 ) -> tuple[int, Fact]:
     """The agent the counterfactual swaps in, and the fact it is swapped from.
 
@@ -259,8 +308,8 @@ def _find_donor(
     is reproducible from the seed and bounded by `limit`.
     """
     agent_q, relation_q, object_q = queried
-    relation_start = draw.below(RELATIONS)
-    object_start = draw.below(OBJECTS)
+    relation_start = draw.below(relations)
+    object_start = draw.below(objects)
     for step in range(1, limit + 1):
         tally.donor_attempts += 1
         donor_agent = (agent_q + step) % AGENTS
@@ -268,12 +317,12 @@ def _find_donor(
             continue
         if block_of(donor_agent, relation_q, object_q) not in blocks:
             continue
-        for dr in range(RELATIONS):
-            relation_d = (relation_start + dr) % RELATIONS
+        for dr in range(relations):
+            relation_d = (relation_start + dr) % relations
             if relation_d == relation_q:
                 continue
-            for do in range(OBJECTS):
-                object_d = (object_start + do) % OBJECTS
+            for do in range(objects):
+                object_d = (object_start + do) % objects
                 if object_d == object_q:
                     continue
                 if block_of(donor_agent, relation_d, object_d) not in TRAIN_BLOCKS:
@@ -291,6 +340,8 @@ def _train_fact(
     object_q: int | None,
     share_relation: bool,
     share_object: bool,
+    relations: int,
+    objects: int,
 ) -> Fact:
     """A distractor or filler fact for `agent`, always from the train block.
 
@@ -299,14 +350,14 @@ def _train_fact(
     second copy of the queried key, because the other field is forced to
     differ.
     """
-    relation_start = draw.below(RELATIONS)
-    object_start = draw.below(OBJECTS)
-    for dr in range(RELATIONS):
-        relation = relation_q if share_relation else (relation_start + dr) % RELATIONS
+    relation_start = draw.below(relations)
+    object_start = draw.below(objects)
+    for dr in range(relations):
+        relation = relation_q if share_relation else (relation_start + dr) % relations
         if not share_relation and relation_q is not None and relation == relation_q:
             continue
-        for do in range(OBJECTS):
-            obj = object_q if share_object else (object_start + do) % OBJECTS
+        for do in range(objects):
+            obj = object_q if share_object else (object_start + do) % objects
             if not share_object and object_q is not None and obj == object_q:
                 continue
             if share_relation and obj == object_q:
@@ -364,13 +415,14 @@ def attempt_scene(
     paired: bool,
     blocks: frozenset[int],
 ) -> tuple[Scene, Scene | None]:
-    queried = _pick_queried(draw, blocks)
+    queried = _pick_queried(draw, blocks, config.relations, config.objects)
     agent_q, relation_q, object_q = queried
 
     taken = {agent_q}
     if paired:
         donor_agent, donor_fact = _find_donor(
-            draw, queried, blocks, config.max_donor_attempts, tally
+            draw, queried, blocks, config.max_donor_attempts, tally,
+            config.relations, config.objects,
         )
         taken.add(donor_agent)
     else:
@@ -386,13 +438,16 @@ def attempt_scene(
 
     others: list[Fact] = []
     for _ in range(config.relation_distractors):
-        others.append(_train_fact(draw, fresh_agent(), relation_q, object_q, True, False))
+        others.append(_train_fact(draw, fresh_agent(), relation_q, object_q, True, False,
+                                  config.relations, config.objects))
     for _ in range(config.object_distractors):
-        others.append(_train_fact(draw, fresh_agent(), relation_q, object_q, False, True))
+        others.append(_train_fact(draw, fresh_agent(), relation_q, object_q, False, True,
+                                  config.relations, config.objects))
     if donor_fact is not None:
         others.append(donor_fact)
     while len(others) + 1 < facts_per_scene:
-        others.append(_train_fact(draw, fresh_agent(), relation_q, object_q, False, False))
+        others.append(_train_fact(draw, fresh_agent(), relation_q, object_q, False, False,
+                                  config.relations, config.objects))
     if len(others) + 1 != facts_per_scene:
         raise SceneRejected("the distractor structure does not fit this scene size")
 
@@ -412,7 +467,7 @@ def attempt_scene(
     one = Scene(
         facts=built, queried_at=queried_at, split=split, condition=condition,
         facts_per_scene=facts_per_scene, distance=distance,
-        pair_id=pair_id, member=0,
+        pair_id=pair_id, member=0, fact_order=config.fact_order,
     )
     if not paired or donor_agent is None:
         return one, None
@@ -424,6 +479,6 @@ def attempt_scene(
     two = Scene(
         facts=tuple(swapped), queried_at=queried_at, split=split, condition=condition,
         facts_per_scene=facts_per_scene, distance=distance,
-        pair_id=pair_id, member=1,
+        pair_id=pair_id, member=1, fact_order=config.fact_order,
     )
     return one, two
