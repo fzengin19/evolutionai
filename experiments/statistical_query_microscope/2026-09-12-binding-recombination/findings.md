@@ -392,10 +392,14 @@ original arm showed at `VOCAB_SIZE = 139`, on a new corpus draw, a new
 namespace and a recalibrated learning rate. The observation is not a one-off.
 
 **`arm_swapped` reverses it.** With 64 relations and 6 objects, five of the six
-models that cleared the baseline read at or below 1.10, and four of them read
-0.45 to 0.65 — the RELATION-matching distractor is now the over-picked one.
-Read against the pre-registration's section 3 table, that is the row written
-for "vocabulary size drives it".
+models that cleared the baseline read at or below 1.10 — 0.45, 0.53, 0.65,
+0.95 and 1.10 — so **three of the six** are clearly below 1 and two sit at
+about parity. Where it moves, the RELATION-matching distractor is now the
+over-picked one. Read against the pre-registration's section 3 table, that is
+the row written for "vocabulary size drives it", and it is the load-bearing
+arm of this control resting on three models.
+*(The commit message of `11c65d0` says "four read 0.45 to 0.65". It is three:
+0.45, 0.53 and 0.65. The history stands and the correction is here.)*
 
 **`arm_balanced` weakens it.** At 20 relations and 20 objects only three models
 cleared the baseline at all, and they read 1.52, 1.30 and 1.03 — above 1, but
@@ -431,7 +435,7 @@ this control nominates it.
   at all was made after seeing them. The unsplit per-cell rows are printed
   above so the split can be undone by a reader.
 * **`arm_balanced` rests on three models** and `arm_swapped`'s direction on
-  four. Neither is a sample; both are a per-seed reading.
+  three of its six. Neither is a sample; both are a per-seed reading.
 * **`arm_swapped/size_c_seed2` is not evidence either way.** It is the most
   accurate model in the control (0.976) and makes 236 errors in five cells, so
   its 16.83 is a small-denominator artifact. It is reported rather than
