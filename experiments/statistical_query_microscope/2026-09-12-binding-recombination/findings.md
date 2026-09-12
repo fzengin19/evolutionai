@@ -172,3 +172,84 @@ the file hashes, not the source hash, that pin the data.
 **What is not tracked.** The checkpoints and the frozen dev distributions
 (145 MB of `.npz`). What is tracked is every per-run result file, the training
 manifest and `g1.json`.
+
+---
+
+## Exploratory dev diagnosis — 2026-09-12
+
+Run under `exploratory_dev_diagnosis.md`. Dev only; the test block was not
+read. Nothing here is a gate and nothing here is a G2 result.
+
+**The union hypothesis is refuted in its strong form, and the floor I
+pre-registered for it was wrong.** The record said to compare the model's
+top-3 against `key_union` using a uniform random 3-subset as chance, `9/F`.
+That null is too weak: the model's top-3 contains the true agent in 0.999 to
+1.000 of every cell of every model, and the truth is in the union by
+construction, so one of the three slots is spoken for before anything is
+learned. Conditioning on it — asking whether the OTHER two slots fall in the
+union more often than the `2/(F-1)` chance gives — the answer is no, anywhere:
+the ratio runs 0.85 to 1.08 with a median of 1.02, and its correlation with
+accuracy is **negative** (-0.365). The same confound sits inside the mass
+metric: mass on the union includes mass on the truth, so it correlated +0.905
+with accuracy for no structural reason. Split off the truth and the non-truth
+mass on the two distractors sits at 1.0 to 1.25 times chance. The model's small
+candidate set is not the union.
+
+This is the same class of error as the `1/(F-1)` floor corrected in
+pre-registration D, committed by me this time, and it is worth naming: a floor
+that ignores something already measured about the model will make a null result
+look positive.
+
+**What replaced it is sharper than what was proposed.** The two half-matches
+are not symmetric. When a model is wrong, it picks the OBJECT-matching
+distractor far more often than the RELATION-matching one:
+
+    obj / rel ratio among model-wrong top-1 picks, gated cells
+      seven models that trained     1.14 - 2.32, rising with distance and F
+      size_b_seed2 at d = 5         6.56 (F6) and 7.27 (F8)
+      at F = 4                      0.74 - 1.00 of all errors on the object
+                                    distractor, 0.00 - 0.26 on the relation one
+      size_a_seed2, size_c_seed0    0.81 - 1.12, i.e. no asymmetry at all
+
+The last row is the control that makes the rest readable: the two cells that
+failed to train show the measure returning chance, in every cell, on both
+axes. A diagnostic that fires on models that learned nothing would be measuring
+itself.
+
+Stated as a mechanism claim: **these models bind the relation more reliably
+than the object.** Their failure is not "cannot intersect two half-matches"; it
+is closer to "the object half of the key is the one that slips". `key_object`
+is already in the section 9.3 candidate list, so this nominates nothing new and
+costs no post-hoc extension.
+
+**The competing explanation, which this corpus cannot rule out.** There are 6
+relations and 64 objects. The relation distractor shares a token drawn from 6;
+the object distractor shares one drawn from 64. The asymmetry may be a property
+of the alphabet sizes rather than of anything the model computes. Separating
+them needs a corpus with balanced vocabularies, which is a different generator
+and a different pre-registration.
+
+**Most errors are not on either half-match.** At `F = 8` the share of wrong
+top-1 picks landing on neither distractor is 0.60 to 0.70 against a chance of
+0.714. The distractors are over-picked, but only by a little; the asymmetry
+lives inside a minority of the errors. Read the two findings together and the
+honest summary is: the model's error distribution is mildly structured and
+strongly asymmetric, not dominated by a clean union-minus-intersection
+confusion.
+
+**A defect in the pre-registered candidate list, found without opening test.**
+`key_window_k` finds the key exactly when `distance < k` — asserted as a test
+over 8,000 dev records. With `d in {2, 5}` in the gated cells and `k in
+{1, 2, 3}`, `key_window_1` and `key_window_2` never fire and are therefore
+identical to the `presence` shortcut, and `key_window_3` is `key_exact` — the
+oracle — at `d = 2` and `presence` at `d = 5`. So the entire windowed family
+degenerates to a mixture of oracle and uniform in every cell a gate reads, and
+its TV of 0.054 to `size_b_seed2` at `F4/d2` is the model's own confidence
+restated, not imitation. G2 as frozen had two live candidates, `key_relation`
+and `key_object`, and three that cannot say anything. That is a finding about
+the contract, and it was available from dev alone.
+
+**Numbers.** `results/training/dev_diagnosis.json`, per model and per cell: TV,
+top-1 agreement, agreement conditioned on the model being wrong, empty-match
+rate, the top-3/union overlap with both its unconditional and its conditional
+floor, the non-truth mass split, and the three-way error attribution.
