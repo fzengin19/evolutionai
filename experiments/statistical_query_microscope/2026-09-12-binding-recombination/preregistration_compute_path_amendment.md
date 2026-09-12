@@ -118,3 +118,18 @@ The batch is 64 scenes of 37 positions — 2,368 tokens. `size_a` runs at about
 already saturates the device, so neither more parallelism nor a faster kernel
 has much left to take. Getting past ~2.1x needs a bigger batch or fewer steps,
 and both are frozen in D §3.
+
+## 7. The manifest's `generator_source_sha256` moved, and the data did not
+
+`_source_hash()` digests every `.py` in `code/`, not only the modules that
+produce a corpus, so the §1–§2 edits to `instrument.py`, `stream.py`,
+`train_grid.py` and `measure.py` change it. `arm_observed_replicated`'s corpus
+carries `5cc88570b2d3...` and the three arms generated after this amendment
+carry `ca35ddc072d5...`.
+
+The drift is recorded rather than hidden, and it is shown to be cosmetic:
+regenerating `arm_observed_replicated` with the current `code/` reproduces all
+five corpus files bit-for-bit (`training` `fb9215897902c74e`,
+`calibration_training` `f20462b7142baa0d`, `calibration_holdout`
+`bca7ce4ba2e433b0`, `dev` `b5e1d54401224628`, `test` `e785e36e90b1ee37`). All
+four arms therefore come from one generator, whatever the manifest hash says.
