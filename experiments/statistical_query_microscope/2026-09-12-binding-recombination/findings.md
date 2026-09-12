@@ -62,3 +62,109 @@ file. No data was regenerated and no byte changed: the amendment corrects the
 record, and it was written while no model, optimizer or loop existed in this
 lane, so it is frozen against the result it could bias. The amendment also
 states plainly that it was decided during Delivery 2 rather than before it.
+
+---
+
+## Delivery 3 — the learned instrument, 2026-09-12
+
+**What ran.** Two optimizer-calibration cells, then the nine `(size, seed)`
+cells, then the dev freeze and G1. All eleven runs completed the full 20,000
+steps with no non-finite substitution and no cell dropped. Parameter counts,
+read off `ModelBuilder` before the first step: `size_a` 542,464, `size_b`
+4,231,168, `size_c` 14,211,840.
+
+**G1 fails at every size. The test block was not opened.** One seed of three
+at `size_b` clears the gate; the contract requires two of three at one size.
+Per `protocol.md` section 7.1 this is **not** a falsification of anything: it
+says the instrument did not reach the bar, and the experiment stops without a
+claim in either direction. No statistical query was scored, and Delivery 4
+cannot proceed on these models as they stand.
+
+**What failed is the pair-flip floor, not the accuracy margin.** Pooled over
+the five gated cells, eight of nine models clear `model - best_shortcut >=
+0.25`; none but `size_b_seed2` clears `pair-flip >= 0.80`. The models answer
+well above chance and still do not consistently change their answer when the
+binding changes, which is the exact discrimination the pair was built to make.
+
+**The difficulty axis that bites is `F`, not `distance`.** At `F = 4` every
+well-trained model is at 0.95-0.97 with pair-flip 0.96-0.98. At `F = 6` and
+`F = 8` with `d >= 2` the same models sit at 0.28-0.72. Distance beyond 0
+costs almost nothing on top of that: `d = 2` and `d = 5` score within a few
+points of each other everywhere.
+
+**`seen` and `novel_combination` are indistinguishable.** Across all nine
+models and every cell the two conditions differ by less than the seed-to-seed
+spread. The memorisation control finds no memorisation: whatever the models
+do, they do it in context, on a triple they have never been trained on exactly
+as readily as on one they have. That is the apparatus working, and it is the
+one unambiguously good result of this delivery.
+
+**The error has a shape, and it is not noise.** In U-full, top-3 is 0.996 to
+1.000 in every cell of every model while top-1 is 0.66 to 0.97, and the mean
+rank of the true agent is 1.03 to 1.42. The models narrow to a handful of
+in-scene agents and then pick the wrong one. That is precisely the structure
+Delivery 4 exists to explain, and it is visible before any query has been
+scored -- which is why the honest move is to report it rather than to lower a
+gate and go looking for it.
+
+**Two seeds trained badly and are recorded, not dropped.** `size_a_seed2` and
+`size_c_seed0` land at 0.32-0.33 pooled where their siblings reach 0.55-0.75,
+at the same learning rate and the same budget. The grid says nothing about why;
+it says that one seed in three at two of the three sizes did not train to the
+same place.
+
+**The calibration cell is not in the regime it selects for.** D section 5
+freezes the calibration on the 40,000-scene calibration block at the same
+20,000-step, batch-64 budget. That is 32 passes over its data; the nine grid
+cells make 3.2 passes over theirs. The calibration models ended at training
+loss 0.80 with a held-out loss of 4.36 against a chance of 4.93 -- memorisation,
+not generalisation -- and the learning rate `1e-3` was chosen there and applied
+in a regime that never overfits. The rule was run exactly as frozen and the
+number it produced is the number that was used; this paragraph is the caveat
+that belongs beside it, not a change to it.
+
+**The closing training loss says nothing about the binding, by arithmetic.**
+Every grid cell ends at 2.04-2.12. The scene grammar draws its agents, relations
+and objects near-uniformly, so the analytic entropy per loss position at `F = 6`
+is about 2.11 with the answer free, and about 2.17 with the answer at chance.
+The whole binding question lives inside 0.06 nats of mean loss. This is why the
+gate is read at the arrow and not off a loss curve, and it is worth writing down
+because a 2.1 that looks like a failed run is in fact the corpus's own entropy.
+
+**A positive control the contract never named.** `queried_at = F - 1 - d`, so
+`F = 6, d = 5` puts the query on the **first** fact and the `position` shortcut
+is correct there by construction -- measured 1.0000, exactly, on every dev
+example in that cell. The contract names `d = 0` as `recency`'s control and
+excludes it from every gate; it does not name this one. The consequence is that
+the per-cell G1 margin at `F6/d5` cannot be met whatever the model does, and
+that the pooled `best_shortcut_accuracy` is 0.200 rather than the 0.167 the
+chance floors of the five gated cells would give. The gate was left exactly as
+frozen, the cell is read as a control, and the property is asserted as a test
+in `tests/test_shortcuts.py`.
+
+**Where the shortcut accuracies came from, and why they are here at all.** G1
+is defined as `model_accuracy - best_shortcut_accuracy`, so the five section 9.1
+bases had to be implemented to read the gate the delivery was asked for. Their
+dev accuracies are the only query numbers this delivery produced. Total
+variation, model-wrong agreement, pair-response match and the section 9.3
+structural candidates were not computed, and `code/measure.py` does not import
+them.
+
+**Determinism is best-effort in the literal sense.** `set_best_effort_determinism`
+runs with `warn_only=True`, and torch reports that memory-efficient attention's
+backward has no deterministic implementation on this device. The seed controls
+initialisation and, because `TrainLoopImpl` hardcodes its batch sampler to seed
+0, the batch order is set separately from the cell's seed via the loop's own
+`set_rng_state`. Both facts are in the training manifest. Bitwise reproduction
+of a run is not claimed.
+
+**One consequence of adding modules to `code/`.** `generate.py:_source_hash()`
+digests every `*.py` in the directory, so a regeneration now reports a different
+`generator_source_sha256` than the one frozen in
+`preregistration_d_amendment.md`, for byte-identical data. The five generator
+modules were left untouched precisely so the corpus hashes stay checkable; it is
+the file hashes, not the source hash, that pin the data.
+
+**What is not tracked.** The checkpoints and the frozen dev distributions
+(145 MB of `.npz`). What is tracked is every per-run result file, the training
+manifest and `g1.json`.
