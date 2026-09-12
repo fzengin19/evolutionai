@@ -594,3 +594,150 @@ never learned, and that is how they were filed.
 holding every probe point, the extension decision and its movements, both
 prefix checks, and the training-loss curve. The frozen probe sets and their
 line indices are `results/arms/<arm>/trajectory/probe_manifest.json`.
+
+---
+
+## Candidate-logit decomposition — 2026-09-12
+
+Run under `preregistration_decomposition.md`, frozen before the code. **No
+training, no corpus, no optimizer**: this reads checkpoints that already
+existed. Dev only; the test block of both arms stayed closed. Six checkpoints
+a run — the trajectory delivery's 100, 400, 1,000, 2,000, 5,000 plus the grid's
+own 20,000, which closes the gap that delivery named. `arm_balanced` is the
+primary arm, `arm_observed_replicated` the explanatory control. Every row is
+one seed.
+
+### An instrument finding first: max-N is not a neutral robustness check
+
+Section 2 made `N = mean(neither logits)` primary and `N = max` a robustness
+check, with a verdict that moves between them reported as unstable. That rule
+fired on almost every main-effect row, and the reason is mechanical rather than
+substantive: **the maximum of `F - 3` values is larger than their mean by
+construction**, so max-N inflates the baseline, pushes both main effects down
+and the interaction up, in every model including an untrained one. At step 100,
+before anything is learned, max-N already reads `object_effect = -0.126` where
+mean-N reads `-0.003`.
+
+The pre-registered rule stands and the main effects are formally *unstable*.
+But the disagreement it is flagging is an order-statistic bias with a known
+direction and not evidence about the model, so **the substantive reading below
+is taken from the pre-registered primary definition, mean-N, in both its raw and
+scaled forms, which agree with each other in every row reported**. Max-N is
+reported in the result files and is not read.
+
+### 1. The rule is conjunction, not additive matching
+
+At step 20,000, on `dev_novel`, mean-N, with 95% paired-bootstrap intervals:
+
+| | `arm_balanced` | `arm_observed_replicated` |
+|---|---|---|
+| `interaction` = T−O−R+N | **+5.98 to +10.52, positive in 9 of 9** | **+5.01 to +7.34, positive in 9 of 9** |
+| `object_effect` = O−N | +0.70 down to −0.03; positive in **1** of 9 | +0.29 to +0.89; positive in **5** of 9 |
+| `relation_effect` = R−N | −0.54 to +0.22; positive in **0** of 9, negative in 3 | −0.26 to +0.11; positive in **0** of 9 |
+| interaction / largest main effect | **8.7× to 72.9×** | **8.0× to 26.0×** |
+
+**Matching one half of the key alone buys almost nothing. Matching both buys
+five to ten logits.** In three balanced runs the relation main effect is
+significantly *negative*: a candidate that matches the relation and not the
+object is pushed **below** one that matches neither.
+
+The additive-matching hypothesis — two independent cue scores that the truth
+wins by collecting both — does not survive this. If it held, the two main
+effects would carry the work and the interaction would not. The measured
+arrangement is the opposite one, in all eighteen runs, in both arms.
+
+### 2. The conjunction is the first thing that appears, not the last
+
+The interaction's interval clears zero **before either main effect does**. In
+`arm_balanced` the interaction is positive from step 1,000 in three runs while
+the object effect does not clear until 20,000 in one run and the relation
+effect never clears positive at any step in any run.
+
+So these models do not learn two cues and then learn to bind them. **The
+binding is what they learn.** Read against the pre-registration's section 6,
+that is the first of the two histories it named and not the second.
+
+### 3. The step change in behaviour *is* the conjunction appearing
+
+Against each run's onset step from the trajectory delivery — the first step at
+which pooled `dev_novel` accuracy exceeds 0.267:
+
+    arm                      cell            onset   interaction first clears
+    arm_balanced             size_a_seed0      750   1,000
+                             size_a_seed1      600   1,000
+                             size_a_seed2    1,600   2,000
+                             size_b_seed0    4,250   5,000
+                             size_b_seed1    never  20,000
+                             size_b_seed2      950   1,000
+                             size_c_seed0    2,750   5,000
+                             size_c_seed1    1,200   2,000
+                             size_c_seed2    2,250   2,000
+    arm_observed_replicated  size_a_seed0      500   1,000
+                             size_a_seed1      700   1,000
+                             size_a_seed2    never  20,000
+                             size_b_seed0    1,000   1,000
+                             size_b_seed1      700   1,000
+                             size_b_seed2      600   1,000
+                             size_c_seed0    never  20,000
+                             size_c_seed1    3,250   5,000
+                             size_c_seed2    1,950   2,000
+
+In **17 of 18** runs the interaction first clears at the first probed
+checkpoint at or after the onset. The eighteenth, `arm_balanced/size_c_seed2`,
+clears one checkpoint **earlier** than the onset — interaction `+0.04` at step
+2,000 against an onset of 2,250 — which is the instrument seeing the
+conjunction slightly before accuracy crosses a threshold, not a
+counter-example. Two other runs clear at a small value on the checkpoint the
+onset falls in (`+0.13`, `+1.16`), which is the same thing.
+
+### 4. The three runs that "never learned" had learned by 20,000
+
+`arm_balanced/size_b_seed1`, `arm_observed_replicated/size_a_seed2` and its
+`size_c_seed0` were at chance at step 5,000 and are recorded in the trajectory
+entry as never leaving it inside the probed window. All three have a **positive
+interaction at 20,000**, and `arm_balanced/size_b_seed1` has the **largest in
+the whole delivery (+10.52)** together with the highest endpoint accuracy in
+its arm (0.790).
+
+Their onset lies between 5,000 and 20,000. **"Never" in the trajectory entry
+means "not inside 5,000 steps" and must not be read as a model that failed.**
+
+### 5. The vocabulary asymmetry is visible in the main effects, in the arm where it should be
+
+`arm_observed_replicated` has 6 relations and 64 objects. Its object main
+effect is positive in **5 of 9** runs (+0.29 to +0.89) and its relation main
+effect in **0 of 9**. `arm_balanced` has 20 and 20, and there the object effect
+is positive in **1 of 9** and the relation effect is negative in 3.
+
+That is the vocabulary control's conclusion, reproduced by a statistic with no
+connection to the obj/rel error ratio it was originally measured with: the half
+the model gives independent credit to is the half drawn from the larger
+vocabulary, and when the vocabularies are equal that credit largely disappears.
+**The interaction is unaffected by the arm** — +5.0 to +10.5 in both — which is
+what the pre-registration expected of the part not explained by vocabulary size.
+
+### What this does not establish
+
+* **A scoring rule is not a mechanism.** Several circuits produce this 2×2
+  signature. What is measured is that the model's scores behave like a
+  conjunction, not how it computes one.
+* **It does not answer the rule-constructor question.** One corpus carries one
+  hidden relation. Whether a model would construct a *different* rule for a
+  different regularity needs a second generator; nothing here speaks to it.
+* **Dev only, test closed in both arms, no new training.** G1 is False in both
+  arms and was not recomputed; these are checkpoints of models that did not
+  pass their own gate.
+* **`margin` = T − max(O,R) clears at step 100 in every run and does so
+  negatively** (about −0.09): before training the truth sits marginally below
+  the better distractor. It is two orders of magnitude below the effects above
+  and is reported rather than interpreted.
+* The main effects are formally `unstable` under the pre-registered rule, for
+  the max-N reason given above. A reader who rejects that argument should read
+  the main-effect rows as unstable and the interaction rows as they stand,
+  since the interaction is `positive` in all four forms.
+* Eighteen runs is not a sample; no claim above is drawn from an average over
+  models.
+
+**Numbers.** `results/arms/<arm>/decomposition/decomposition.json` — every
+contrast in four forms with its interval, per checkpoint, per probe set, plus
+the per-shape means and the first-clearing steps.
