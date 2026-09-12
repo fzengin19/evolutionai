@@ -45,6 +45,13 @@ class SceneStream:
         with open(path) as handle:
             for line in handle:
                 record = json.loads(line)
+                # The width is trimmed to the longest scene, so state the
+                # bound rather than letting a longer scene fail later as a
+                # ragged-array shape error.
+                if len(record["tokens"]) > width:
+                    raise ValueError(
+                        f"a scene of {len(record['tokens'])} tokens does not "
+                        f"fit width {width} in {path}")
                 x, y = padded_example(record["tokens"], width)
                 xs.append(x)
                 ys.append(y)

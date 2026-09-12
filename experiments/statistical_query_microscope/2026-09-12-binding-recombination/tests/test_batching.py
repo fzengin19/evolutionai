@@ -68,3 +68,21 @@ def test_the_stream_adapter_gives_the_loop_what_it_asks_for(corpus_dir, corpus, 
     record = one.records[0]
     row = stream_mod.target_row(record)
     assert int(one.y[0][row]) == record["target"]
+
+
+@pytest.mark.integration
+def test_the_trimmed_width_holds_every_scene_and_changes_nothing(corpus_dir, padding):
+    """Width 38 is the exact minimum, and the columns it drops are all pad."""
+    from binding_microscope import instrument
+
+    width = instrument.STREAM_WIDTH
+    widest = 0
+    for record in _sample(corpus_dir, "dev.jsonl", limit=40_000):
+        tokens = record["tokens"]
+        widest = max(widest, len(tokens))
+        narrow_x, narrow_y = padding.padded_example(tokens, width)
+        wide_x, wide_y = padding.padded_example(tokens, 64)
+        assert wide_x[:len(narrow_x)] == narrow_x
+        assert wide_y[:len(narrow_y)] == narrow_y
+        assert all(t == padding.IGNORE for t in wide_y[len(narrow_y):])
+    assert widest == width, "the width is not the longest scene"

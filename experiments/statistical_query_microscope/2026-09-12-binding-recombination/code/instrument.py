@@ -55,6 +55,14 @@ CALIBRATION_SEED = 0
 LEARNING_RATES = (3e-4, 1e-3)
 
 MAX_SEQ_LEN = 64
+# The batch is only as wide as the longest scene: `<bos>` + 4*F + `? r o => -> a`
+# at F = 8 is 38 tokens, so `x` is 37 wide. Causal attention plus right padding
+# plus `ignore_index` makes every trailing pad position inert, so this is the
+# same arithmetic on fewer columns, not a different one. The model's
+# `max_seq_len` stays 64 -- RoPE has no table, so the parameter count is
+# untouched and the frozen section 8 shape still reads as written. (C derives
+# `1 + 4*8 + 4 = 37`, which is one short: the answer token is the 38th.)
+STREAM_WIDTH = 4 * max(f for f, _ in C.GeneratorConfig().cells) + 6
 BATCH_SIZE = 64
 TOTAL_STEPS = 20_000
 WARMUP_STEPS = 500
@@ -109,6 +117,7 @@ def build_loop(
     eval_every: int = 0,
     evaluator_seed: int | None = None,
     checkpoint_store=None,
+    precision_ctx=None,
 ) -> TrainLoopImpl:
     """The loop, with every argument `TrainLoopImpl` requires and no others.
 
@@ -135,7 +144,7 @@ def build_loop(
         eval_every=eval_every,
         evaluator=None if evaluator_seed is None else EvalDriver(seed=evaluator_seed),
         val_corpus=val_corpus,
-        precision_ctx=None,
+        precision_ctx=precision_ctx,
         accum_steps=1,
     )
 

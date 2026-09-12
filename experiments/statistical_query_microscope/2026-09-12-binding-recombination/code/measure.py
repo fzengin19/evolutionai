@@ -228,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         print("no CUDA device; this lane measures on the GPU only", file=sys.stderr)
         return 2
     device = "cuda"
-    width = instrument.MAX_SEQ_LEN
+    width = instrument.STREAM_WIDTH
     vocab_size = int(json.loads((corpus_dir / "manifest.json").read_text())["vocab_size"])
 
     manifest_path = results_dir / "manifest.json"

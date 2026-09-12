@@ -44,10 +44,16 @@ else:
 import numpy as np
 import torch
 
+from evolutionai.core.types.records import PrecisionContext, PrecisionKind
 from evolutionai.training.losses import CrossEntropyLoss
 
 PREREGISTRATION_ID = "binding_recombination_prereg_d"
 AMENDMENT_ID = "binding_recombination_prereg_d_amendment"
+COMPUTE_AMENDMENT_ID = "binding_recombination_compute_path_amendment"
+# Declared in `preregistration_compute_path_amendment.md` and identical in
+# every arm. TF32 is a process-global torch flag, so it is set HERE and
+# never at import: `measure.py` runs in its own process and stays fp32.
+BF16 = PrecisionContext(kind=PrecisionKind.BF16, scaler_enabled=False, scaler=None)
 EVAL_EVERY = 2_000
 PROGRESS_EVERY = 1_000
 SCORING_BATCH = 256
@@ -108,6 +114,7 @@ def train_one(
         corpus=corpus,
         learning_rate=learning_rate,
         device=device,
+        precision_ctx=BF16,
         val_corpus=holdout,
         eval_every=EVAL_EVERY if holdout is not None else 0,
         evaluator_seed=0 if holdout is not None else None,
@@ -192,7 +199,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     device = "cuda"
 
-    width = instrument.MAX_SEQ_LEN
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.set_float32_matmul_precision("high")
+    width = instrument.STREAM_WIDTH
     batch = instrument.BATCH_SIZE
     print("[load] calibration streams", flush=True)
     calibration = stream_mod.SceneStream(
@@ -230,7 +239,11 @@ def main(argv: list[str] | None = None) -> int:
         "device": torch.cuda.get_device_name(0),
         "torch": torch.__version__,
         "batch_size": batch,
-        "max_seq_len": width,
+        "compute_amendment_id": COMPUTE_AMENDMENT_ID,
+        "max_seq_len": instrument.MAX_SEQ_LEN,
+        "stream_width": width,
+        "tf32": True,
+        "autocast": "bf16",
         "total_steps": instrument.TOTAL_STEPS,
         "warmup_steps": instrument.WARMUP_STEPS,
         "plateau_end": instrument.PLATEAU_END,
