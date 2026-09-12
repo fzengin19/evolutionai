@@ -216,18 +216,30 @@ failed to train show the measure returning chance, in every cell, on both
 axes. A diagnostic that fires on models that learned nothing would be measuring
 itself.
 
-Stated as a mechanism claim: **these models bind the relation more reliably
-than the object.** Their failure is not "cannot intersect two half-matches"; it
-is closer to "the object half of the key is the one that slips". `key_object`
-is already in the section 9.3 candidate list, so this nominates nothing new and
-costs no post-hoc extension.
+Stated as a mechanism claim -- **and the direction here was written backwards
+the first time, so it is spelled out.** The object-matching distractor is the
+agent of a fact that shares the query's OBJECT and not its relation. A model
+that picks it has kept the object and lost the relation. So the measured
+asymmetry says: **these models hold the object half of the key and drop the
+relation half**, not the reverse. The failure is not "cannot intersect two
+half-matches"; it is closer to "the relation is the half that slips".
+`test_candidates.py` now pins this on a hand-written scene whose roles are
+visible in the source, because it is the one claim in this lane that a sign
+error would invert without changing a single number. `key_object` is already in
+the section 9.3 candidate list, so this nominates nothing new and costs no
+post-hoc extension. (The sentence in 37cf5be's message and title has the
+inversion; the history stands and the correction is here.)
 
-**The competing explanation, which this corpus cannot rule out.** There are 6
-relations and 64 objects. The relation distractor shares a token drawn from 6;
-the object distractor shares one drawn from 64. The asymmetry may be a property
-of the alphabet sizes rather than of anything the model computes. Separating
-them needs a corpus with balanced vocabularies, which is a different generator
-and a different pre-registration.
+**The competing explanation, which this corpus cannot rule out, and which
+predicts the direction that was measured.** There are 6 relations and 64
+objects. The half the model holds is the one drawn from 64 -- the rare,
+discriminative token -- and the half it drops is the one drawn from 6, which
+collides across facts constantly. A retrieval that leans on whichever cue
+carries more information would produce exactly this asymmetry with no binding
+algorithm behind it at all. That the confound predicts the observed sign makes
+it more pressing, not less. Separating them needs a corpus with balanced
+vocabularies and a swapped-size control, which is a different generator and a
+different pre-registration.
 
 **Most errors are not on either half-match.** At `F = 8` the share of wrong
 top-1 picks landing on neither distractor is 0.60 to 0.70 against a chance of

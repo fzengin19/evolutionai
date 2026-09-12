@@ -91,3 +91,59 @@ def test_total_variation_is_zero_against_a_query_repeated_as_the_model(corpus_di
         distribution, _ = candidates.key_union(record, agents)
         view = np.asarray([distribution.get(agent, 0.0) for agent in agents])
         assert diagnose.total_variation(distribution, view, agents) == pytest.approx(0.0)
+
+
+@pytest.mark.integration
+def test_which_half_a_named_distractor_actually_shares():
+    """The direction of the mechanism sentence, pinned on a hand-built scene.
+
+    This is the one claim in this lane that a sign error would invert without
+    changing any number: if the model's wrong pick shares the OBJECT, then the
+    model held the object and lost the relation, not the other way round. The
+    scene is written out here rather than taken from the corpus so the intended
+    roles are visible in the source.
+    """
+    from binding_microscope import candidates
+
+    #        agent  relation  object
+    truth = (10, 3, 61)          # both halves match -> the answer
+    same_relation = (17, 3, 5)   # relation matches, object does not
+    same_object = (51, 0, 61)    # object matches, relation does not
+    neither = (13, 4, 30)
+    record = {
+        "facts": [list(same_relation), list(same_object), list(neither), list(truth)],
+        "queried": list(truth),
+        "condition": "novel_combination", "facts_per_scene": 4, "distance": 0,
+    }
+
+    by_relation, by_object = candidates.distractors(record)
+    assert by_relation == 17, "the relation-matching distractor is the one sharing r"
+    assert by_object == 51, "the object-matching distractor is the one sharing o"
+    assert record["facts"][0][1] == record["queried"][1]
+    assert record["facts"][0][2] != record["queried"][2]
+    assert record["facts"][1][2] == record["queried"][2]
+    assert record["facts"][1][1] != record["queried"][1]
+
+
+@pytest.mark.integration
+def test_an_error_on_the_object_matcher_is_counted_as_one():
+    """The whole chain: a model that always picks agent 51 is reported as
+    wrong-on-the-object-distractor, which means it KEPT the object."""
+    import numpy as np
+
+    from binding_microscope import corpus as C
+    from binding_microscope import diagnose
+
+    truth, same_relation, same_object, neither = (10, 3, 61), (17, 3, 5), (51, 0, 61), (13, 4, 30)
+    record = {
+        "facts": [list(same_relation), list(same_object), list(neither), list(truth)],
+        "queried": list(truth),
+        "condition": "novel_combination", "facts_per_scene": 4, "distance": 0,
+    }
+    probs = np.full((1, C.VOCAB_SIZE), 1e-9, dtype=np.float32)
+    probs[0, C.agent_token(51)] = 1.0
+
+    out = diagnose.diagnose(probs, [record])["novel_combination/F4/d0"]
+    assert out["n_model_wrong"] == 1
+    assert out["wrong_on_object_distractor"] == 1.0
+    assert out["wrong_on_relation_distractor"] == 0.0
