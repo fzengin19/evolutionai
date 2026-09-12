@@ -81,8 +81,12 @@ claim in either direction. No statistical query was scored, and Delivery 4
 cannot proceed on these models as they stand.
 
 **What failed is the pair-flip floor, not the accuracy margin.** Pooled over
-the five gated cells, eight of nine models clear `model - best_shortcut >=
-0.25`; none but `size_b_seed2` clears `pair-flip >= 0.80`. The models answer
+the five gated cells, seven of nine models clear `model - best_shortcut >=
+0.25` -- `size_a_seed2` (+0.130) and `size_c_seed0` (+0.120) do not, and they
+are the same two cells that trained badly; none but `size_b_seed2` clears
+`pair-flip >= 0.80`. (This paragraph first said eight of nine. It was seven;
+the commit message of 2d7ba5f carries the wrong count and the history is left
+as it stands, with the correction here.) The models answer
 well above chance and still do not consistently change their answer when the
 binding changes, which is the exact discrimination the pair was built to make.
 
