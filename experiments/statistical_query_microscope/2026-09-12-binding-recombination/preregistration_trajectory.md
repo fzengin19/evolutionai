@@ -221,3 +221,47 @@ extension, and an extension costs 2.5× one run.
 
 No vocabulary or order arm runs in this delivery. When the balanced and
 replicated trajectories are measured and committed, this delivery stops.
+
+---
+
+## 11. Correction to sections 4, 5 and 6 — 2026-09-12, before the first run
+
+Sections 4 to 6 are left as written. One of their assumptions is false and was
+found by a smoke test of the probe path, before any training step was taken.
+
+**The training split has no pairs.** Every record in `corpus/training.jsonl`
+carries `member = 0` and a `pair_id` of its own: 20,000 records, 20,000
+distinct `pair_id`s, **zero complete pairs**. Pair structure exists only in the
+evaluation splits — `corpus/dev.jsonl` gives 10,000 complete pairs in the same
+number of lines. Section 4's rule, "the first 100 complete pairs in file
+order", therefore selects **nothing at all** from `train_exact`, and section 5
+asks for a `pair_flip` that cannot be computed there.
+
+Three changes, and no others:
+
+1. **Selection.** `dev_seen` and `dev_novel` keep section 4's rule unchanged:
+   the first 100 complete pairs per F/d shape, 200 records each. `train_exact`
+   takes the **first 200 records per F/d shape in file order** — the same
+   count, the same shapes, the same absence of an RNG, and matched composition
+   is preserved, which is what section 4 wanted the rule for.
+2. **`pair_flip` on `train_exact` is `n/a`.** Not 0, not `nan`, not omitted:
+   the same discipline section 5 already applies to the obj/rel floor. It is a
+   quantity the split cannot carry, not a quantity that measured zero.
+   Everything else in section 5 — arrow accuracy, top-3, the obj/rel counts and
+   ratio, and the dev loss — is computed on `train_exact` unchanged.
+3. **The extension rule skips a metric that is `n/a`.** Section 6 reads pooled
+   arrow accuracy **or** pooled `pair_flip` on any of the three sets. On
+   `train_exact` only accuracy exists, so only accuracy is read there. The
+   threshold, the comparison steps and the run-level scope are unchanged, and
+   an absent metric never counts as movement.
+
+This does not change what the delivery measures. `pair_flip` was never the
+instrument for the memorisation question; it is a consistency check on the two
+evaluation splits, where the pairs are, and it stays there.
+
+**One further note on the threshold, recorded here rather than discovered
+later.** Section 6's rule is "more than 0.02". In f64, `0.52 - 0.50` is
+`0.020000000000000018`, so a strict comparison would extend a run on a movement
+that *is* the threshold, and which runs got 5,000 steps would depend on which
+two floats happened to subtract. The comparison carries a `1e-9` slack, which
+is float noise and is not a change to the frozen 0.02.
