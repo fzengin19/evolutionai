@@ -1,0 +1,65 @@
+{
+ "amendment_id": "binding_recombination_prereg_d_amendment",
+ "arm": "arm_observed_replicated",
+ "batch_size": 64,
+ "calibration": {
+  "calibration_lr_0.0003": {
+   "holdout_exact_loss": 4.855798714192709,
+   "holdout_sampled_loss_evaldriver": 5.034647524356842,
+   "learning_rate": 0.0003,
+   "steps_used": 20000
+  },
+  "calibration_lr_0.001": {
+   "holdout_exact_loss": 4.57937060546875,
+   "holdout_sampled_loss_evaldriver": 4.880452275276184,
+   "learning_rate": 0.001,
+   "steps_used": 20000
+  }
+ },
+ "cells": {
+  "size_a_seed0": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_observed_replicated/training/checkpoints/size_a_seed0.pt",
+   "closing_loss": 2.133952487244898,
+   "parameters": 549888,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 113.92502641677856
+  }
+ },
+ "device": "NVIDIA GeForce RTX 5060 Ti",
+ "learning_rate_chosen": 0.001,
+ "learning_rate_chosen_by": "lowest exact loss on the 4000 held-out calibration scenes; exact tie -> smaller rate",
+ "max_seq_len": 64,
+ "plateau_end": 16000,
+ "preregistration_id": "binding_recombination_prereg_d",
+ "seeds": [
+  0,
+  1,
+  2
+ ],
+ "sizes": {
+  "size_a": {
+   "dim": 128,
+   "head_dim": 32,
+   "n_heads": 4,
+   "n_layers": 2
+  },
+  "size_b": {
+   "dim": 256,
+   "head_dim": 64,
+   "n_heads": 4,
+   "n_layers": 4
+  },
+  "size_c": {
+   "dim": 384,
+   "head_dim": 64,
+   "n_heads": 6,
+   "n_layers": 6
+  }
+ },
+ "torch": "2.13.0+cu130",
+ "total_steps": 20000,
+ "vocab_size": 197,
+ "warmup_steps": 500
+}

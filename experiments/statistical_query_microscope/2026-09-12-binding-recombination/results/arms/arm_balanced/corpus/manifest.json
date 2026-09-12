@@ -1,0 +1,376 @@
+{
+ "arm": "arm_balanced",
+ "config": {
+  "arm": "arm_balanced",
+  "calibration_holdout_scenes": 4000,
+  "calibration_training_scenes": 40000,
+  "cells": [
+   [
+    4,
+    0
+   ],
+   [
+    4,
+    2
+   ],
+   [
+    6,
+    0
+   ],
+   [
+    6,
+    2
+   ],
+   [
+    6,
+    5
+   ],
+   [
+    8,
+    0
+   ],
+   [
+    8,
+    2
+   ],
+   [
+    8,
+    5
+   ]
+  ],
+  "fact_order": "aro",
+  "max_abandoned_share": 0.01,
+  "max_donor_attempts": 64,
+  "max_scene_attempts": 32,
+  "max_seq_len": 64,
+  "object_distractors": 1,
+  "object_slots": 64,
+  "objects": 20,
+  "pairs_per_evaluation_cell": 1000,
+  "relation_distractors": 1,
+  "relation_slots": 64,
+  "relations": 20,
+  "seed": 20260914,
+  "symbol_floor": 2000,
+  "training_cell_mix": "uniform_over_cells",
+  "training_scenes": 400000,
+  "vocab_size": 197
+ },
+ "counts": {
+  "calibration_holdout": 4000,
+  "calibration_training": 40000,
+  "dev": 32000,
+  "dev/novel_combination/F4/d0": 2000,
+  "dev/novel_combination/F4/d2": 2000,
+  "dev/novel_combination/F6/d0": 2000,
+  "dev/novel_combination/F6/d2": 2000,
+  "dev/novel_combination/F6/d5": 2000,
+  "dev/novel_combination/F8/d0": 2000,
+  "dev/novel_combination/F8/d2": 2000,
+  "dev/novel_combination/F8/d5": 2000,
+  "dev/seen/F4/d0": 2000,
+  "dev/seen/F4/d2": 2000,
+  "dev/seen/F6/d0": 2000,
+  "dev/seen/F6/d2": 2000,
+  "dev/seen/F6/d5": 2000,
+  "dev/seen/F8/d0": 2000,
+  "dev/seen/F8/d2": 2000,
+  "dev/seen/F8/d5": 2000,
+  "test": 32000,
+  "test/novel_combination/F4/d0": 2000,
+  "test/novel_combination/F4/d2": 2000,
+  "test/novel_combination/F6/d0": 2000,
+  "test/novel_combination/F6/d2": 2000,
+  "test/novel_combination/F6/d5": 2000,
+  "test/novel_combination/F8/d0": 2000,
+  "test/novel_combination/F8/d2": 2000,
+  "test/novel_combination/F8/d5": 2000,
+  "test/seen/F4/d0": 2000,
+  "test/seen/F4/d2": 2000,
+  "test/seen/F6/d0": 2000,
+  "test/seen/F6/d2": 2000,
+  "test/seen/F6/d5": 2000,
+  "test/seen/F8/d0": 2000,
+  "test/seen/F8/d2": 2000,
+  "test/seen/F8/d5": 2000,
+  "training": 400000
+ },
+ "distinct_queried_triples": {
+  "dev/novel_combination/F4/d0": 683,
+  "dev/novel_combination/F4/d2": 710,
+  "dev/novel_combination/F6/d0": 683,
+  "dev/novel_combination/F6/d2": 709,
+  "dev/novel_combination/F6/d5": 708,
+  "dev/novel_combination/F8/d0": 701,
+  "dev/novel_combination/F8/d2": 699,
+  "dev/novel_combination/F8/d5": 701,
+  "dev/seen/F4/d0": 980,
+  "dev/seen/F4/d2": 976,
+  "dev/seen/F6/d0": 973,
+  "dev/seen/F6/d2": 976,
+  "dev/seen/F6/d5": 982,
+  "dev/seen/F8/d0": 971,
+  "dev/seen/F8/d2": 973,
+  "dev/seen/F8/d5": 976,
+  "test/novel_combination/F4/d0": 835,
+  "test/novel_combination/F4/d2": 836,
+  "test/novel_combination/F6/d0": 833,
+  "test/novel_combination/F6/d2": 842,
+  "test/novel_combination/F6/d5": 819,
+  "test/novel_combination/F8/d0": 827,
+  "test/novel_combination/F8/d2": 811,
+  "test/novel_combination/F8/d5": 842,
+  "test/seen/F4/d0": 978,
+  "test/seen/F4/d2": 973,
+  "test/seen/F6/d0": 978,
+  "test/seen/F6/d2": 975,
+  "test/seen/F6/d5": 968,
+  "test/seen/F8/d0": 977,
+  "test/seen/F8/d2": 973,
+  "test/seen/F8/d5": 965
+ },
+ "files": {
+  "calibration_holdout.jsonl": {
+   "bytes": 1867775,
+   "sha256": "018b0f5139f9b9df646f96d5ea17bed0a1e24dfb176185c6f4c2fb172f0c56ff"
+  },
+  "calibration_training.jsonl": {
+   "bytes": 18718311,
+   "sha256": "51b25e3420c5d13ec63a83afce70b7e884b4b12c45bd12a6b58b5d3a344df02c"
+  },
+  "dev.jsonl": {
+   "bytes": 14633177,
+   "sha256": "4d103467fa1f35954f0fdbdc16851b1ffa271a81697de2e4c5bed96712d9e78b"
+  },
+  "test.jsonl": {
+   "bytes": 14665605,
+   "sha256": "81dd837d5095ae776ae19e4fdd4e649e11ef39a878a33205e83695ab63a472c4"
+  },
+  "training.jsonl": {
+   "bytes": 183333586,
+   "sha256": "8f9cb133f05fe07d954b1850a5299243a9b330047b72436f058f3b6d62edd04a"
+  }
+ },
+ "generator": "binding_recombination_generator",
+ "generator_source_sha256": "ca35ddc072d551de5ba765842d6e001509c65873ec351186d69c635dea88fd5d",
+ "preregistration_id": "binding_recombination_prereg_d",
+ "symbol_floor": {
+  "min_agent_as_answer": 6084,
+  "min_object_in_training": 124370,
+  "min_relation_in_training": 124189,
+  "required": 2000
+ },
+ "tallies": {
+  "calibration_holdout": {
+   "abandoned": 0,
+   "donor_attempts": 0,
+   "requested": 4000,
+   "scene_attempts": 4000
+  },
+  "calibration_training": {
+   "abandoned": 0,
+   "donor_attempts": 0,
+   "requested": 40000,
+   "scene_attempts": 40000
+  },
+  "dev/novel_combination/F4/d0": {
+   "abandoned": 0,
+   "donor_attempts": 19912,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/novel_combination/F4/d2": {
+   "abandoned": 0,
+   "donor_attempts": 19948,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/novel_combination/F6/d0": {
+   "abandoned": 0,
+   "donor_attempts": 20032,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/novel_combination/F6/d2": {
+   "abandoned": 0,
+   "donor_attempts": 20064,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/novel_combination/F6/d5": {
+   "abandoned": 0,
+   "donor_attempts": 19912,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/novel_combination/F8/d0": {
+   "abandoned": 0,
+   "donor_attempts": 20044,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/novel_combination/F8/d2": {
+   "abandoned": 0,
+   "donor_attempts": 19984,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/novel_combination/F8/d5": {
+   "abandoned": 0,
+   "donor_attempts": 19920,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/seen/F4/d0": {
+   "abandoned": 0,
+   "donor_attempts": 1246,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/seen/F4/d2": {
+   "abandoned": 0,
+   "donor_attempts": 1248,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/seen/F6/d0": {
+   "abandoned": 0,
+   "donor_attempts": 1284,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/seen/F6/d2": {
+   "abandoned": 0,
+   "donor_attempts": 1254,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/seen/F6/d5": {
+   "abandoned": 0,
+   "donor_attempts": 1225,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/seen/F8/d0": {
+   "abandoned": 0,
+   "donor_attempts": 1261,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/seen/F8/d2": {
+   "abandoned": 0,
+   "donor_attempts": 1242,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "dev/seen/F8/d5": {
+   "abandoned": 0,
+   "donor_attempts": 1265,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/novel_combination/F4/d0": {
+   "abandoned": 0,
+   "donor_attempts": 9958,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/novel_combination/F4/d2": {
+   "abandoned": 0,
+   "donor_attempts": 10571,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/novel_combination/F6/d0": {
+   "abandoned": 0,
+   "donor_attempts": 9927,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/novel_combination/F6/d2": {
+   "abandoned": 0,
+   "donor_attempts": 9758,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/novel_combination/F6/d5": {
+   "abandoned": 0,
+   "donor_attempts": 9417,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/novel_combination/F8/d0": {
+   "abandoned": 0,
+   "donor_attempts": 9655,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/novel_combination/F8/d2": {
+   "abandoned": 0,
+   "donor_attempts": 10067,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/novel_combination/F8/d5": {
+   "abandoned": 0,
+   "donor_attempts": 9903,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/seen/F4/d0": {
+   "abandoned": 0,
+   "donor_attempts": 1236,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/seen/F4/d2": {
+   "abandoned": 0,
+   "donor_attempts": 1251,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/seen/F6/d0": {
+   "abandoned": 0,
+   "donor_attempts": 1275,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/seen/F6/d2": {
+   "abandoned": 0,
+   "donor_attempts": 1216,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/seen/F6/d5": {
+   "abandoned": 0,
+   "donor_attempts": 1262,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/seen/F8/d0": {
+   "abandoned": 0,
+   "donor_attempts": 1243,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/seen/F8/d2": {
+   "abandoned": 0,
+   "donor_attempts": 1206,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "test/seen/F8/d5": {
+   "abandoned": 0,
+   "donor_attempts": 1285,
+   "requested": 1000,
+   "scene_attempts": 1000
+  },
+  "training": {
+   "abandoned": 0,
+   "donor_attempts": 0,
+   "requested": 400000,
+   "scene_attempts": 400000
+  }
+ },
+ "vocab_size": 197
+}

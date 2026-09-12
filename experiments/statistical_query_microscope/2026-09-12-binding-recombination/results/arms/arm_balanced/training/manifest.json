@@ -1,0 +1,143 @@
+{
+ "amendment_id": "binding_recombination_prereg_d_amendment",
+ "arm": "arm_balanced",
+ "autocast": "bf16",
+ "batch_size": 64,
+ "calibration": {
+  "calibration_lr_0.0003": {
+   "holdout_exact_loss": 4.892847509765625,
+   "holdout_sampled_loss_evaldriver": 5.101770341396332,
+   "learning_rate": 0.0003,
+   "steps_used": 20000
+  },
+  "calibration_lr_0.001": {
+   "holdout_exact_loss": 3.2541275146484376,
+   "holdout_sampled_loss_evaldriver": 3.320432096719742,
+   "learning_rate": 0.001,
+   "steps_used": 20000
+  }
+ },
+ "cells": {
+  "size_a_seed0": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_a_seed0.pt",
+   "closing_loss": 2.122457449776786,
+   "parameters": 549888,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 119.25156259536743
+  },
+  "size_a_seed1": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_a_seed1.pt",
+   "closing_loss": 2.1112688480581276,
+   "parameters": 549888,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 120.46350812911987
+  },
+  "size_a_seed2": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_a_seed2.pt",
+   "closing_loss": 2.147655456046748,
+   "parameters": 549888,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 120.48978519439697
+  },
+  "size_b_seed0": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_b_seed0.pt",
+   "closing_loss": 2.143904954559949,
+   "parameters": 4246016,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 193.36258673667908
+  },
+  "size_b_seed1": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_b_seed1.pt",
+   "closing_loss": 2.117222915461034,
+   "parameters": 4246016,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 194.4294834136963
+  },
+  "size_b_seed2": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_b_seed2.pt",
+   "closing_loss": 2.1326601602197663,
+   "parameters": 4246016,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 195.38957142829895
+  },
+  "size_c_seed0": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_c_seed0.pt",
+   "closing_loss": 2.1588672871492345,
+   "parameters": 14234112,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 335.94032621383667
+  },
+  "size_c_seed1": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_c_seed1.pt",
+   "closing_loss": 2.157318491994599,
+   "parameters": 14234112,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 336.28303503990173
+  },
+  "size_c_seed2": {
+   "checkpoint": "/home/cachyos/projects/evolutionai/experiments/statistical_query_microscope/2026-09-12-binding-recombination/results/arms/arm_balanced/training/checkpoints/size_c_seed2.pt",
+   "closing_loss": 2.156225188960874,
+   "parameters": 14234112,
+   "ran_to_budget": true,
+   "steps_used": 20000,
+   "substituted_zero_losses": 0,
+   "wall_seconds": 335.05545926094055
+  }
+ },
+ "compute_amendment_id": "binding_recombination_compute_path_amendment",
+ "device": "NVIDIA GeForce RTX 5060 Ti",
+ "g1": false,
+ "learning_rate_chosen": 0.001,
+ "learning_rate_chosen_by": "lowest exact loss on the 4000 held-out calibration scenes; exact tie -> smaller rate",
+ "max_seq_len": 64,
+ "plateau_end": 16000,
+ "preregistration_id": "binding_recombination_prereg_d",
+ "seeds": [
+  0,
+  1,
+  2
+ ],
+ "sizes": {
+  "size_a": {
+   "dim": 128,
+   "head_dim": 32,
+   "n_heads": 4,
+   "n_layers": 2
+  },
+  "size_b": {
+   "dim": 256,
+   "head_dim": 64,
+   "n_heads": 4,
+   "n_layers": 4
+  },
+  "size_c": {
+   "dim": 384,
+   "head_dim": 64,
+   "n_heads": 6,
+   "n_layers": 6
+  }
+ },
+ "stream_width": 38,
+ "test_opened": false,
+ "tf32": true,
+ "torch": "2.13.0+cu130",
+ "total_steps": 20000,
+ "vocab_size": 197,
+ "warmup_steps": 500
+}

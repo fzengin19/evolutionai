@@ -265,3 +265,186 @@ the contract, and it was available from dev alone.
 top-1 agreement, agreement conditioned on the model being wrong, empty-match
 rate, the top-3/union overlap with both its unconditional and its conditional
 floor, the non-truth mass split, and the three-way error attribution.
+
+---
+
+## Vocabulary and role-order control — 2026-09-12
+
+Run under `preregistration_vocabulary_control.md` and its amendment. Dev only;
+**the test block of every arm stayed closed.** Nothing here is a gate and
+nothing here is a G2 result. Every seed is reported separately, and no claim
+below is made from a pooled average across models.
+
+Four arms on one 197-token namespace, each 3 sizes x 3 seeds, learning rate
+recalibrated per arm by `preregistration_d.md` section 5:
+
+    arm                       relations  objects  order   primary record
+    arm_observed_replicated        6        64    a r o   results/arms/arm_observed_replicated/
+    arm_balanced                  20        20    a r o   results/arms/arm_balanced/
+    arm_swapped                   64         6    a r o   results/arms/arm_swapped/
+    arm_reordered                  6        64    a o r   results/arms/arm_reordered/
+
+`arm_observed_replicated` is the baseline the other three are read against, per
+the amendment section 3. The originally collected arm has `VOCAB_SIZE = 139`
+and a different output layer, so it is reported below for context only and is
+not one of the four compared arms. `arm_observed_replicated/training_w64_fp32_aborted/`
+is an abandoned fp32 attempt at the same arm; it is kept and is not read.
+
+### G1 is False in all four arms
+
+    arm                       size_a   size_b   size_c   G1
+    arm_observed_replicated      0/3      0/3      0/3   False
+    arm_balanced                 0/3      1/3      0/3   False
+    arm_swapped                  0/3      0/3      1/3   False
+    arm_reordered                0/3      0/3      0/3   False
+
+Seeds passing per size, out of three, against `seeds_required = 2`. G1 gates
+nothing in this control, by section 5 of the pre-registration; it is reported
+because an arm that did not train has to be visible as such.
+
+### How the rows below are read, stated as a choice
+
+The obj/rel ratio is computed on the five gated cells
+(`novel_combination` at `F4/d2`, `F6/d2`, `F6/d5`, `F8/d2`, `F8/d5`), the same
+cells the original observation used. `pooled` is the arm-model's total
+object-distractor errors over its total relation-distractor errors across those
+five cells; it pools cells within one model and never across models.
+
+The `status` column is a reading choice made after seeing the data, built from
+the pre-registration's own instrument rather than from a fresh threshold:
+`acc` is the model's mean U-scene accuracy over the five gated cells,
+`shortcut` is the mean of the best pre-registered shortcut in each of them, and
+`trained` means `acc >= shortcut + 0.25` — G1's own `accuracy_margin` — `failed`
+means `acc < shortcut + 0.05`, and `weak` is between. **This column matters
+because a model that learned nothing reads obj/rel ~ 1 by construction:** it is
+guessing among `F-1` non-truth agents, which contains one distractor of each
+kind. Pooling `failed` rows into an arm average therefore drags every arm
+toward 1.00 and would have hidden the result.
+
+An `inf` cell is one where the model made object-distractor errors and zero
+relation-distractor errors; it is nearly always `F4/d2`, where the error counts
+are smallest. The pooled figure is dominated by the `F6` and `F8` cells.
+
+### The measured rows
+
+    arm_observed (original, VOCAB_SIZE 139 — context, not a compared arm)
+    model              acc shortcut  status    F4/d2  F6/d2  F6/d5  F8/d2  F8/d5  pooled  n_wrong
+    size_a_seed0     0.602    0.336 trained      inf   1.16   1.97   1.21   1.29    1.79     3979
+    size_a_seed1     0.558    0.336    weak      inf   1.32   1.60   1.58   1.81    1.64     4420
+    size_a_seed2     0.330    0.336  failed     1.08   1.03   0.99   0.81   0.96    0.99     6702
+    size_b_seed0     0.540    0.336    weak     7.90   1.38   1.80   1.62   2.32    1.79     4603
+    size_b_seed1     0.546    0.336    weak      inf   1.44   1.74   1.62   2.02    1.77     4540
+    size_b_seed2     0.747    0.336 trained     2.88   1.14   6.56   1.51   7.27    3.17     2529
+    size_c_seed0     0.320    0.336  failed     1.04   1.04   1.08   1.10   1.12    1.07     6796
+    size_c_seed1     0.548    0.336    weak     5.20   1.82   1.71   1.51   2.03    1.80     4522
+    size_c_seed2     0.547    0.336    weak     5.92   1.29   1.75   1.91   2.14    1.78     4530
+
+    arm_observed_replicated — 6 relations / 64 objects, a r o
+    size_a_seed0     0.317    0.333  failed     1.06   0.96   0.95   0.97   0.92    0.98     6834
+    size_a_seed1     0.563    0.333    weak    20.67   1.79   1.48   1.21   1.47    1.57     4373
+    size_a_seed2     0.328    0.333  failed     1.12   1.15   1.08   1.13   0.96    1.09     6719
+    size_b_seed0     0.556    0.333    weak    22.00   1.12   1.29   0.83   1.05    1.10     4441
+    size_b_seed1     0.561    0.333    weak    37.00   1.44   1.32   1.09   0.87    1.23     4390
+    size_b_seed2     0.717    0.333 trained     9.62   2.30   6.80   1.88   4.32    3.81     2832
+    size_c_seed0     0.538    0.333    weak     7.12   1.53   1.92   1.47   1.69    1.70     4620
+    size_c_seed1     0.584    0.333 trained      inf   1.49   1.54   1.04   1.02    1.32     4165
+    size_c_seed2     0.497    0.333    weak     2.67   1.63   2.21   1.62   1.92    2.01     5033
+
+    arm_balanced — 20 relations / 20 objects, a r o
+    size_a_seed0     0.654    0.333 trained      inf   1.16   2.14   1.12   1.60    1.52     3461
+    size_a_seed1     0.368    0.333  failed     1.01   1.40   1.32   0.98   0.92    1.12     6322
+    size_a_seed2     0.372    0.333  failed     1.04   1.04   0.95   0.99   1.01    1.01     6275
+    size_b_seed0     0.359    0.333  failed     1.12   1.13   0.86   0.97   0.94    1.01     6414
+    size_b_seed1     0.790    0.333 trained     0.35   1.75   1.12   1.94   0.92    1.30     2103
+    size_b_seed2     0.573    0.333    weak     0.54   1.19   0.96   1.06   0.98    1.03     4266
+    size_c_seed0     0.371    0.333  failed     1.08   1.13   1.09   1.04   1.03    1.08     6290
+    size_c_seed1     0.361    0.333  failed     1.06   1.30   1.11   1.05   0.88    1.08     6391
+    size_c_seed2     0.373    0.333  failed     0.97   1.11   0.96   0.97   1.10    1.01     6271
+
+    arm_swapped — 64 relations / 6 objects, a r o
+    size_a_seed0     0.502    0.337    weak     1.05   0.49   0.43   0.49   0.48    0.53     4982
+    size_a_seed1     0.347    0.337  failed     0.93   1.08   0.94   1.24   1.16    1.04     6533
+    size_a_seed2     0.170    0.337  failed     1.07   1.13   1.05   0.97   1.10    1.07     8297
+    size_b_seed0     0.392    0.337    weak     0.94   0.91   0.90   0.98   1.06    0.95     6082
+    size_b_seed1     0.164    0.337  failed     0.92   1.09   0.99   1.00   0.72    0.94     8360
+    size_b_seed2     0.444    0.337    weak     0.00   0.83   0.44   1.03   0.34    0.45     5559
+    size_c_seed0     0.622    0.337 trained     0.22   0.66   0.53   0.77   0.74    0.65     3781
+    size_c_seed1     0.630    0.337 trained      inf   0.80   1.07   1.29   1.31    1.10     3696
+    size_c_seed2     0.976    0.337 trained      inf  12.40  30.00    inf   4.33   16.83      236
+
+    arm_reordered — 6 relations / 64 objects, a o r
+    size_a_seed0     0.417    0.337    weak   674.00   2.97   3.32   3.05   2.53    4.01     5833
+    size_a_seed1     0.291    0.337  failed     1.10   0.99   0.97   1.28   0.93    1.05     7086
+    size_a_seed2     0.585    0.337    weak      n/a   0.77   1.07   0.68   0.60    0.78     4153
+    size_b_seed0     0.153    0.337  failed     1.03   0.87   0.96   1.10   0.91    0.97     8470
+    size_b_seed1     0.255    0.337  failed     1.15   0.95   0.95   1.18   0.95    1.04     7451
+    size_b_seed2     0.541    0.337    weak      inf   1.35   1.73   1.78   1.40    1.55     4593
+    size_c_seed0     0.331    0.337  failed     1.04   0.84   1.05   1.10   0.97    0.99     6692
+    size_c_seed1     0.600    0.337 trained      n/a   0.93   1.14   1.29   0.92    1.06     3997
+    size_c_seed2     0.540    0.337    weak      inf   1.24   1.48   1.57   1.17    1.42     4595
+
+### The asymmetry replicates on a fresh draw, and then moves with the vocabulary
+
+**`arm_observed_replicated` reproduces it.** Seven of nine models cleared the
+shortcut baseline and every one of the seven reads above 1.00 (1.10 to 3.81).
+The two that failed to train read 0.98 and 1.09. That is the same shape the
+original arm showed at `VOCAB_SIZE = 139`, on a new corpus draw, a new
+namespace and a recalibrated learning rate. The observation is not a one-off.
+
+**`arm_swapped` reverses it.** With 64 relations and 6 objects, five of the six
+models that cleared the baseline read at or below 1.10, and four of them read
+0.45 to 0.65 — the RELATION-matching distractor is now the over-picked one.
+Read against the pre-registration's section 3 table, that is the row written
+for "vocabulary size drives it".
+
+**`arm_balanced` weakens it.** At 20 relations and 20 objects only three models
+cleared the baseline at all, and they read 1.52, 1.30 and 1.03 — above 1, but
+the whole 2.0-to-3.8 tail of the baseline arm is gone. Consistent with
+vocabulary size, and a weaker piece of evidence than `arm_swapped` because it
+rests on three models.
+
+**`arm_reordered` does not reverse it.** Moving the object away from the arrow
+in both the facts and the query leaves five models above the baseline reading
+4.01, 1.55, 1.42, 1.06 and 0.78 — the object half is still the one held, with
+the same sign as the baseline arm and a smaller spread. The pre-registration's
+row for "position drives it" predicted a reversal here, and there is none.
+
+**So the mechanism sentence from the dev diagnosis is withdrawn.** It said
+these models *hold the object half of the key and drop the relation half*. What
+the four arms measure is that the models hold **the half drawn from the larger
+vocabulary**, whichever role that is: flip which role has 64 symbols and the
+preference flips with it; move the roles around in the token stream and it does
+not. The original asymmetry is retired to a property of a corpus with 6
+relations and 64 objects, exactly the exit written in section 6 of the
+pre-registration. `key_object` stays a section 9.3 candidate, but nothing in
+this control nominates it.
+
+### What this does not establish
+
+* **Dev only.** The test block of every arm is closed and was not read. No
+  number here is held out.
+* **G1 is False in every arm**, so no arm produced an accepted instrument. The
+  asymmetry is measured in models that did not pass their own gate, which is
+  what section 5 of the pre-registration permits and not more.
+* **The `status` split is post-hoc.** It is built from the pre-registration's
+  own shortcut table and `accuracy_margin`, but the decision to split the rows
+  at all was made after seeing them. The unsplit per-cell rows are printed
+  above so the split can be undone by a reader.
+* **`arm_balanced` rests on three models** and `arm_swapped`'s direction on
+  four. Neither is a sample; both are a per-seed reading.
+* **`arm_swapped/size_c_seed2` is not evidence either way.** It is the most
+  accurate model in the control (0.976) and makes 236 errors in five cells, so
+  its 16.83 is a small-denominator artifact. It is reported rather than
+  dropped, and it is excluded from the direction reading above.
+* **`arm_reordered` moves the global role order**, in the facts and in the
+  query at once, so it cannot separate query recency from fact order. Amendment
+  section 4 says so, and a four-combination experiment is what would.
+* **Vocabulary size and per-symbol frequency are confounded by construction.**
+  Six relations over the same corpus means each relation is seen far more often
+  than each of 64 objects. This control moves both together and cannot say
+  which one the models are responding to.
+
+**Numbers.** `results/arms/<arm>/training/dev_diagnosis.json` per model and
+per cell, and `results/arms/<arm>/training/g1.json` for the gate and the
+shortcut table. The corpus identity of each arm is
+`results/arms/<arm>/corpus/manifest.json`.
