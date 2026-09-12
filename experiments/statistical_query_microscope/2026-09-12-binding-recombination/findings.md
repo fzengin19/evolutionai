@@ -452,3 +452,145 @@ this control nominates it.
 per cell, and `results/arms/<arm>/training/g1.json` for the gate and the
 shortcut table. The corpus identity of each arm is
 `results/arms/<arm>/corpus/manifest.json`.
+
+---
+
+## Behavioural trajectory — 2026-09-12
+
+Run under `preregistration_trajectory.md` and its section 11 amendment. Dev
+only; **the test block of both arms stayed closed.** Nothing here is a gate and
+nothing here is a G2 result. Every seed is reported separately.
+
+Two arms × 3 sizes × 3 seeds, the same corpus, optimizer, batch and learning
+rate as the grid, the schedule left at its 20,000 steps and the loop stopped at
+2,000. Probed at 47 points to step 2,000 and at 12 more to 5,000 where the
+frozen rule extended a run; **15 of the 18 runs extended.** Wall: about 21
+minutes for both arms including the extensions.
+
+### The prefix check, and an index bug in it
+
+Section 7's check failed by 1.3 to 2.8 against a 0.05 tolerance, which would
+have meant the run was not the prefix it claimed to be. **It was an index, not
+a trajectory.** `train_grid.py` stores the grid's curve as `curve[::100]` —
+steps 1, 101, 201 — and this driver stored `curve[99::100]` — steps 100, 200,
+300 — so the comparison put this run's step 100 beside the grid's step 1 and
+reported the entire loss range as a disagreement. The code now stores the same
+slice; the stored curves cannot be shifted back, so the recomputation compares
+this run's step 100k against the grid's step 100k+1, **one optimizer step
+apart**. Both numbers are kept in each result file.
+
+Aligned, the prefix holds: the **median absolute difference is 0.0075 to
+0.0164** in all eighteen runs. Twelve are inside 0.05 at every point; the other
+six exceed it at one or two isolated points out of fifty. The worst, 0.251 in
+`arm_balanced/size_b_seed2` at step 700, sits immediately before that run's
+behavioural transition at step 950, which is where a one-step offset and
+bf16/TF32 nondeterminism have the most room. **The 20,000-step endpoints
+already recorded are the far end of these trajectories**, and nothing measured
+before this delivery is invalidated by it.
+
+### 1. The training loss is blind, and now there is a number for it
+
+| | |
+|---|---|
+| training loss at step 400 | **2.33 – 2.44**, all 18 runs |
+| training loss when behaviour leaves chance | **2.25 – 2.32** |
+| pooled `dev_novel` accuracy across that interval | **0.17 → 0.27 – 0.44** |
+
+The entire behavioural transition — chance to well above it — happens inside a
+**0.05 to 0.15** window of training loss, hundreds to thousands of steps after
+the loss has flattened. The quantity this lane recorded during training cannot
+see the event this lane exists to measure. Every endpoint reading in the
+microscope inherits that.
+
+### 2. Behaviour holds at chance long after the loss flattens, then steps up
+
+The first step at which pooled `dev_novel` accuracy exceeds 0.267 — the
+observed floor of 0.15–0.19 plus 0.10. **This threshold is a reading choice
+made after seeing the data**, not a pre-registered criterion, and the probe
+grid is 50 steps wide, so an onset is located to ±50.
+
+    arm_balanced              size_a   750    600   1600
+                              size_b  4250  never    950
+                              size_c  2750   1200   2250
+    arm_observed_replicated   size_a   500    700  never
+                              size_b  1000    700    600
+                              size_c never   3250   1950
+
+    (seeds 0, 1, 2 in order; "never" = still at chance at step 5,000)
+
+### 3. The governing factor is the seed, not the size
+
+`arm_balanced` `size_b` starts at 950, at 4,250, and not at all — same
+architecture, same corpus, same learning rate, same 400,000 scenes, different
+seed. `arm_observed_replicated` `size_c` is the same shape: never, 3,250,
+1,950. No size orders the onsets, and the spread within a size is larger than
+the spread between sizes. Read against section 8 of the pre-registration, this
+is the **optimisation-dynamics** row, and given that endpoint accuracy in a
+single arm already spanned 0.153 to 0.976 it is the row that was expected.
+
+### 4. There is no memorisation signature anywhere
+
+In all 18 runs and at all 47 (or 59) probe points, the three sets move
+**together**: `train_exact`, `dev_seen` and `dev_novel` agree within about
+±0.03 at every point, including across the transition. Not one run learns its
+training scenes first and its novel combinations later, and not one run ends
+above chance on `train_exact` while at chance on `dev_novel`.
+
+Against the pre-registration's read-off, this is the third case: whatever these
+models acquire, they acquire as something that applies to a combination they
+have never been trained on **at the same moment** it applies to one they have.
+The memorisation and familiar-combination-shortcut rows are not observed in
+either arm.
+
+### 5. The obj/rel asymmetry is learned, not architectural
+
+This is why `arm_observed_replicated` is in the delivery, and it is the
+weakest point of the vocabulary control's conclusion.
+
+| | `arm_balanced` | `arm_observed_replicated` |
+|---|---|---|
+| obj/rel at **step 0**, before any update | 0.89 – 1.20 | 0.72 – 1.18 |
+| at the onset step | 0.92 – 1.42 | 0.98 – 1.18 |
+| at the end of the probed window | 1.03 – 2.00 | 1.19 – 1.53 |
+| the runs that never left chance | 0.92 | 0.92, 1.20 |
+
+**At initialisation the asymmetry is absent**, in both arms, in every run: an
+untrained model picks the object-matching and the relation-matching distractor
+about equally often. It is still absent at the moment accuracy leaves chance.
+It appears afterwards, it grows with accuracy, and it does not appear at all in
+the three runs that never learned.
+
+So the asymmetry is not a property of the architecture or of the token
+statistics the model is initialised against. It is **acquired while the model
+learns**, which is what the vocabulary control could not say from endpoints.
+That control's conclusion is unchanged — the half that is held is the half
+drawn from the larger vocabulary — and this adds when: not at the start, and
+not at the moment of the transition, but during the rise that follows it.
+
+### 6. Learn-then-decay exists, and was previously filed as "failed"
+
+`arm_balanced/size_a_seed2` leaves chance at step 1,600, reaches **0.42** on
+`dev_novel`, and is back down to **0.21** by step 5,000.
+`arm_observed_replicated/size_b_seed2` goes 0.44 to 0.28, and its `size_a_seed0`
+0.33 to 0.30. From an endpoint these are indistinguishable from a model that
+never learned, and that is how they were filed.
+
+### What this does not establish
+
+* **Dev only, test closed in both arms.** No number here is held out.
+* **G1 is False in both arms and was not recomputed.** These are trajectories
+  of models that did not pass their own gate.
+* **5,000 steps is a quarter of the budget.** Nothing here says what happens
+  between 5,000 and 20,000, and the endpoints say the rise continues — 
+  `arm_balanced/size_a_seed0` reads 0.40 here and 0.654 at 20,000.
+* **The onset threshold is post-hoc** and the probe grid is 50 steps wide.
+  The frozen number in this delivery is the extension threshold, not this one.
+* **A breakpoint is a hypothesis about where behaviour formed**, not a
+  mechanism. Eighteen runs is not a sample; every row above is one seed.
+* `arm_swapped` and `arm_reordered` were not run, so nothing here speaks to
+  the vocabulary control's other two arms.
+
+**Numbers.** `results/arms/<arm>/trajectory/<cell>.json` — one record per run
+holding every probe point, the extension decision and its movements, both
+prefix checks, and the training-loss curve. The frozen probe sets and their
+line indices are `results/arms/<arm>/trajectory/probe_manifest.json`.

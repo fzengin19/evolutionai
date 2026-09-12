@@ -138,7 +138,12 @@ def run_one(
                      "plateau_end": instrument.PLATEAU_END,
                      "warmup": instrument.WARMUP_STEPS,
                      "note": "the long schedule, with the loop stopped early"},
-        "training_loss_curve_every_100": curve[99::100],
+        # `curve[::100]`, NOT `curve[99::100]`: `train_grid.py` stores the
+        # grid's curve with that exact slice, and section 7 compares the two
+        # positionally. A different slice here puts this run's step 100 beside
+        # the grid's step 1 and reports a 2.8 disagreement that is an index,
+        # not a trajectory. See section 12.
+        "training_loss_curve_every_100": curve[::100],
         "trajectory": points,
         "wall_seconds": elapsed,
         "corpus": corpus.path,
